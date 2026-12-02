@@ -280,7 +280,8 @@ class Collected(WriteCase):
         fails = {n for n, rows in grouped.items() if any(s == "FAIL" for s, _ in rows)}
         self.assertEqual(fails - {"shim", "plugin root", "settings"}, set())
         self.assertEqual(
-            warns - {"plugin", "shim", "settings", "settings merge", "autoMemoryEnabled"}, set()
+            warns - {"plugin", "shim", "settings", "settings merge", "autoMemoryEnabled", "repos"},
+            set(),
         )
 
     def test_json_skips_the_probe(self) -> None:

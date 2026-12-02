@@ -4,7 +4,7 @@ import time
 import unittest
 
 from juno import config
-from tests.support.hooks import OTHER_SID, HookCase, git
+from tests.support.hooks import OTHER_SID, SID, HookCase, git
 
 TASK = (
     "---\ntitle: Zebra task\nstatus: open\nrepos: [alpha]\n---\n\n## Notes\n- remember the zebra\n"
@@ -370,9 +370,32 @@ class SessionEvents(HookCase):
     def test_retention_prunes_old_ledgers(self) -> None:
         from tests.test_ledger import write_ledger
 
-        write_ledger(self.sb.state, OTHER_SID, 1, age=9 * 86400)
+        write_ledger(self.sb.state, OTHER_SID, 0, age=9 * 86400)
         self.hook("session_start", self.payload("SessionStart", source="startup"))
         self.assertEqual(self.ledger(OTHER_SID), [])
+
+    def test_old_ended_segment_is_stubbed_before_retention_can_drop_it(self) -> None:
+        from tests.test_ledger import write_ledger
+
+        write_ledger(self.sb.state, OTHER_SID, 1, age=9 * 86400)
+        self.hook("session_start", self.payload("SessionStart", source="startup"))
+        self.assertIn("stub", self.read("handoffs/r.md"))
+        self.assertEqual(self.ledger(OTHER_SID)[-1]["ev"], "card")
+
+    def test_compact_start_keeps_a_segment_that_still_owes_a_card(self) -> None:
+        from tests.test_ledger import write_ledger
+
+        write_ledger(self.sb.state, OTHER_SID, 1, age=9 * 86400)
+        self.hook("session_start", self.payload("SessionStart", source="compact"))
+        self.assertEqual(len(self.ledger(OTHER_SID)), 2)
+        self.assertFalse(os.path.exists(self.vp("handoffs/r.md")))
+
+    def test_resumed_session_keeps_its_own_old_ledger(self) -> None:
+        from tests.test_ledger import write_ledger
+
+        write_ledger(self.sb.state, SID, 0, age=9 * 86400)
+        self.hook("session_start", self.payload("SessionStart", source="resume"))
+        self.assertEqual([e["ev"] for e in self.ledger()][:2], ["start", "start"])
 
     def test_unrelated_git_repo_does_not_break_start(self) -> None:
         stray = os.path.join(self.work, "stray")

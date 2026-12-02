@@ -1,3 +1,4 @@
+import contextlib
 import glob
 import json
 import os
@@ -23,6 +24,8 @@ SESSION_VARS = (
 CARD_PENDING_SECONDS = 120
 SESSION_END_DEADLINE = 1.0
 RUNS_FILE = "runs.jsonl"
+ENDS_FILE = "ends.jsonl"
+ENDS_MAX_BYTES = 256 * 1024
 
 
 def cards_dir(cfg: config.Config) -> str:
@@ -88,6 +91,45 @@ def read_runs(cfg: config.Config) -> list[dict[str, Any]]:
             continue
         if isinstance(row, dict) and isinstance(row.get("t"), (int, float)):
             rows.append(row)
+    return rows
+
+
+def log_decision(
+    cfg: config.Config,
+    sid: object,
+    source: str,
+    decision: str,
+    reason: str,
+    seg: Segment | None = None,
+) -> None:
+    """Append one durable row saying what happened to a segment's card and why."""
+    row: dict[str, Any] = {
+        "t": ledgerio.stamp(),
+        "sid": sid,
+        "source": source,
+        "decision": decision,
+        "reason": reason,
+    }
+    if seg is not None:
+        row.update(tools=seg.tools, turns=seg.turns, edits=seg.edit_total)
+    with contextlib.suppress(OSError):
+        fs.append_log(
+            os.path.join(cards_dir(cfg), ENDS_FILE),
+            json.dumps(row, ensure_ascii=False, sort_keys=True),
+            ENDS_MAX_BYTES,
+        )
+
+
+def read_decisions(cfg: config.Config) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for name in (ENDS_FILE + ".1", ENDS_FILE):
+        for line in store.read_text(os.path.join(cards_dir(cfg), name)).splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and isinstance(row.get("t"), (int, float)):
+                rows.append(row)
     return rows
 
 
@@ -171,7 +213,12 @@ def start_run(cfg: config.Config, sid: str, reason: str, transcript: str | None)
         "max_budget_usd": run_budget(cfg),
     }
     write_job(cfg, sid, job)
-    spawn(cfg, sid, token)
+    try:
+        spawn(cfg, sid, token)
+    except OSError as exc:
+        job.update(status="failed", error=f"spawn: {type(exc).__name__}")
+        write_job(cfg, sid, job)
+        raise
     return token
 
 
@@ -182,15 +229,28 @@ def on_session_end(
     if ledgerio.ledger_path(cfg, sid) is None:
         return "bad session id"
     assert isinstance(sid, str)
+    mode = cfg.get_str("handoff", "mode")
+    if mode != "end":
+        log_decision(cfg, sid, "end", "skipped", f"handoff mode {mode}")
+        return f"handoff mode {mode}"
     reason = str(payload.get("reason"))[:20]
-    skip = skip_reason(cfg, ledgerio.fold(cfg, sid))
+    seg = ledgerio.fold(cfg, sid)
+    skip = skip_reason(cfg, seg)
     if skip is None and (now or time.monotonic()) - started > SESSION_END_DEADLINE:
         skip = "deadline"
     ledgerio.append(cfg, sid, {"ev": "end", "reason": reason, "skip": skip})
     if skip:
+        log_decision(cfg, sid, "end", "skipped", skip, seg)
         return skip
     transcript = payload.get("transcript_path")
-    start_run(cfg, sid, reason, transcript if isinstance(transcript, str) else None)
+    try:
+        start_run(cfg, sid, reason, transcript if isinstance(transcript, str) else None)
+    except OSError as exc:
+        failed = f"launch failed: {type(exc).__name__}"
+        ledgerio.append(cfg, sid, {"ev": "end", "reason": reason, "skip": failed})
+        log_decision(cfg, sid, "end", "failed", failed, seg)
+        return failed
+    log_decision(cfg, sid, "end", "launched", reason, seg)
     return None
 
 
@@ -236,7 +296,12 @@ def late_run(cfg: config.Config, seg: Segment) -> bool:
     transcript = late_transcript(cfg, seg)
     if not transcript:
         return False
-    start_run(cfg, seg.sid, "late", transcript)
+    try:
+        start_run(cfg, seg.sid, "late", transcript)
+    except OSError as exc:
+        log_decision(cfg, seg.sid, "late", "failed", f"launch failed: {type(exc).__name__}", seg)
+        return False
+    log_decision(cfg, seg.sid, "late", "launched", "quiet segment", seg)
     return True
 
 

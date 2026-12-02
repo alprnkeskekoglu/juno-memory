@@ -509,6 +509,36 @@ def card_run_checks(rows: Sequence[Mapping[str, Any]], mode: str, now: float) ->
     return out
 
 
+def session_end_checks(rows: Sequence[Mapping[str, Any]], now: float, last: int = 3) -> list[Check]:
+    if not rows:
+        return [("INFO", "session end", "no session-end card decisions recorded yet")]
+    recent = [r for r in rows if now - number(r.get("t")) <= 7 * 86400]
+    launched = [r for r in recent if r.get("decision") in ("launched", "stubbed")]
+    failed = [r for r in recent if r.get("decision") == "failed"]
+    skipped = Counter(str(r.get("reason")) for r in recent if r.get("decision") == "skipped")
+    why = ", ".join(f"{n} {reason}" for reason, n in skipped.most_common(3)) or "none"
+    out: list[Check] = [
+        (
+            "WARN" if failed else "INFO",
+            "session end",
+            f"card decisions (7 days): {len(launched)} launched or stubbed, "
+            f"{sum(skipped.values())} skipped ({why}), {len(failed)} failed",
+        )
+    ]
+    for row in [r for r in rows if r.get("decision") in ("skipped", "failed")][-last:]:
+        stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(number(row.get("t"))))
+        counts = ", ".join(f"{k} {int(number(row.get(k)))}" for k in ("tools", "turns", "edits"))
+        out.append(
+            (
+                "WARN" if row.get("decision") == "failed" else "INFO",
+                "session end",
+                f"{str(row.get('sid'))[:8]} {row.get('decision')} at {stamp}: "
+                f"{row.get('reason')}" + (f" ({counts})" if "tools" in row else ""),
+            )
+        )
+    return out
+
+
 def learning_checks(
     rows: Sequence[Mapping[str, Any]], pending: Mapping[str, int], now: float
 ) -> list[Check]:

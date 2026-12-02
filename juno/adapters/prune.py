@@ -1,16 +1,29 @@
 import contextlib
 import os
 import time
+from collections.abc import Collection
 
 from juno import config
-from juno.adapters import agentcalls, armsio, asklog, cardjob, queues, shadowio, usageio
+from juno.adapters import (
+    agentcalls,
+    armsio,
+    asklog,
+    cardjob,
+    ledgerio,
+    queues,
+    shadowio,
+    usageio,
+)
 
 DAY = 86400
 JOB_DAYS = 8
+STUB_GRACE_DAYS = 30
 TMP_PREFIX = ".juno-tmp-"
 
 
-def remove_older(directory: str, cutoff: float, prefix: str = "") -> None:
+def remove_older(
+    directory: str, cutoff: float, prefix: str = "", keep: Collection[str] = ()
+) -> None:
     import shutil
 
     try:
@@ -18,7 +31,7 @@ def remove_older(directory: str, cutoff: float, prefix: str = "") -> None:
     except OSError:
         return
     for name in names:
-        if not name.startswith(prefix):
+        if not name.startswith(prefix) or name in keep:
             continue
         path = os.path.join(directory, name)
         try:
@@ -32,11 +45,27 @@ def remove_older(directory: str, cutoff: float, prefix: str = "") -> None:
             continue
 
 
-def prune_state(cfg: config.Config, now: float | None = None) -> None:
+def held_ledgers(cfg: config.Config, now: float, keep: Collection[str]) -> set[str]:
+    cutoff = now - cfg.get_int("retention", "ledger_days") * DAY
+    grace = now - max(STUB_GRACE_DAYS, cfg.get_int("retention", "ledger_days")) * DAY
+    held: set[str] = set()
+    for sid in ledgerio.ledger_ids(cfg):
+        stamp = ledgerio.mtime(cfg, sid)
+        if stamp >= cutoff:
+            continue
+        if sid in keep or (stamp >= grace and cardjob.needs_stub(ledgerio.fold(cfg, sid))):
+            held.add(sid + ".jsonl")
+    return held
+
+
+def prune_state(cfg: config.Config, now: float | None = None, keep: Collection[str] = ()) -> None:
+    """Retention sweep; a ledger whose card is still owed, or that is `keep`, outlives it."""
     now = now or time.time()
     ledger_days = cfg.get_int("retention", "ledger_days")
     state = cfg.state
-    remove_older(os.path.join(state, "ledgers"), now - ledger_days * DAY)
+    remove_older(
+        os.path.join(state, "ledgers"), now - ledger_days * DAY, keep=held_ledgers(cfg, now, keep)
+    )
     remove_older(
         os.path.join(state, "backups"), now - cfg.get_int("retention", "backup_days") * DAY
     )

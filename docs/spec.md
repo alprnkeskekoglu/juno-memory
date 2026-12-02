@@ -267,12 +267,13 @@ Constants that name nothing user-specific stay in code: caps inside extraction, 
 
 | Path | Content | Retention |
 |---|---|---|
-| `ledgers/<sid>.jsonl` | segment ledger | `ledger_days` |
+| `ledgers/<sid>.jsonl` | segment ledger | `ledger_days`; kept past it while its card is still owed (meaningful, dirty, not `[nosave]`, not private) for at most 30 days, and always for the session running the prune |
 | `backups/<date>/` | file backups before writes, 20 versions per file | `backup_days` |
 | `writes.jsonl` (and `.1`) | write log of the Phase 4 verbs (14) | rotated at 2 MiB |
 | `arms/<name>.json`, `arms/log.jsonl`, `arms/arms.lock` | experiment arms and their log (12.12) | kept |
 | `arms/segments.jsonl` | one row per segment that ran while an arm ran: `t, sid, arms, prompts, cues, counters {arm: {...}}`; counts only, no text or paths (12.12) | `arm_segments_days`, pruned with the other state |
 | `cards/<sid>.job.json`, `<sid>.lock`, `runs.jsonl` | card jobs and run records | runs 30 d, jobs 8 d |
+| `cards/ends.jsonl` (and `.1`) | one row per card decision, so "why no card" outlives the ledger: `t, sid, source, decision, reason` and, for a known segment, `tools, turns, edits`. `source` is `end` (SessionEnd), `late` (late run), `stub` (stub pass) or `run` (the detached child); `decision` is `launched`, `skipped`, `failed` or `stubbed`; `reason` is the skip reason (`not meaningful`, `card current`, `private`, `nosave`, `running`, `budget`, `deadline`, `handoff mode <mode>`), the launch reason, `launch failed: <ErrorName>`, `token mismatch` or `lock busy`. No text or paths; kept out of `runs.jsonl`, which holds run rows only | rotated at 256 KB |
 | `cards/candidates.json`, `self-candidates.json` (import batch only), `thread-candidates.json`, `thread-prs.json`, `backlog-suggestions.json` | queues, with a flock each | pending 30 d, decided 180 d |
 | `topics/<sid>.<main|a-agent>.<name>` | topic/knowledge/pitfall claim markers (`<name>.again` is a pitfall's one re-fire) | with ledgers |
 | `topic-fires.jsonl` | one `{t, name, trigger, agent, sid}` row per injected topic, knowledge, procedure or pitfall item (10.2) | past 256 KB cut to 7 days |
@@ -331,15 +332,15 @@ Non-interactive sessions get nothing and write nothing.
 
 | Event | Matcher | Does | Source |
 |---|---|---|---|
-| SessionStart (handler `rules`) | - | retention prune; core.md and global rules as RULES | [v1: Phase 1 hooks], [v1: Injection] |
-| SessionStart (handler `context`) | - | refresh `plugin_root` when `CLAUDE_PLUGIN_ROOT` differs; stub pass and late runs (max 2); `_generated/learned.md` rebuild when stale; overview or repo pack; previous-segment line; repeated hook-error line; the weekly report line; the stale fixer line (12.6.1); general pitfalls (5 lines, 1,200 chars); rule, thread candidate nudges (4 each, 1,600 chars); ideas line; local time. The context opens with the segment line and a `Juno vault: <absolute path>.` line resolved from the config, so a model reads vault files at the real path. The stub pass and nudges are skipped after compact. | [v1: Injection], [v1: Enforcement], [v1: Session-end cards] |
+| SessionStart (handler `rules`) | - | core.md and global rules as RULES | [v1: Phase 1 hooks], [v1: Injection] |
+| SessionStart (handler `context`) | - | refresh `plugin_root` when `CLAUDE_PLUGIN_ROOT` differs; stub pass and late runs (max 2); then the retention prune (never before the stub pass, and never of a ledger that still owes a card or belongs to the starting session); `_generated/learned.md` rebuild when stale; overview or repo pack; previous-segment line; repeated hook-error line; the weekly report line; the stale fixer line (12.6.1); general pitfalls (5 lines, 1,200 chars); rule, thread candidate nudges (4 each, 1,600 chars); ideas line; local time. The context opens with the segment line and a `Juno vault: <absolute path>.` line resolved from the config, so a model reads vault files at the real path. The stub pass and nudges are skipped after compact. | [v1: Injection], [v1: Enforcement], [v1: Session-end cards] |
 | SubagentStart | - | subagent header, RULES (global ≤ 2,500, ticket/repo rules, delivered topics), CONTEXT pointer; ≤ 3,000 chars; nothing for headless parents | [v1: Injection] Subagents |
 | UserPromptSubmit | - | the pinned-rules block first (10.4a); append the typed prompt (paste-stripped, redacted, `prompt_id`); count the turn; record the session title; `[nosave]` (flag and its one-line notices, see 8.1a); ticket packs (only with `[jira]`); correction cue line; the drafting block when the prompt asks for text to send, and the `voice_ask` and `voice_fix` records (12.13); topic rules, knowledge and pitfalls on prompt triggers; shadow record (150 ms, main session) | [v1: Phase 1 hooks], [v1: Phase 3] |
 | PreToolUse | `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Read\|Glob\|Grep\|AskUserQuestion\|mcp__.*` | topic rules, knowledge, pitfalls on tool triggers (claimed per segment and agent); AskUserQuestion `ask` record (clean or prefilled, main session); on an outward tool (`[voice] outward_tools`), the non-blocking voice check line and, once per segment, the drafting block (12.13); refusal of Edit/Write/MultiEdit/NotebookEdit on any vault path and on Juno's own state (section 14.4), and of a subagent Bash call whose marker cannot be recorded (8.3); these are the only denies Juno issues. A write tool outside both falls through to the topic triggers. | [v1: Injection] Topic rules, [v1: Rules policy] AskUserQuestion answers |
 | PostToolUse | `*` | ledger append (repos, tickets, tool calls, edits, card writes, boundaries; one `voice` record per main-session outward write (12.13); ticket keys of `[jira] prefixes` in the inputs of a main-session MCP tool call (`issueIdOrKey`, `issueKey`, `key`, ...) and the `key` in the response of an MCP `create` tool, first 8 KB scanned, count as segment tickets like a repo hit; a subagent call does not); one `usage.jsonl` line per vault Read, Grep or Glob, main or subagent (an I/O error is ignored); first-touch repo pack; `card_dirty`; AskUserQuestion answer texts after a clean ask, and one `asks.jsonl` row per answered question (after the ledger write; an I/O error there is ignored); status files | [v1: Phase 1 hooks], [v1: Boundaries] |
 | PostToolUseFailure | `*` | ledger `fail {tool, error class}`, used for the hook-error and correction signals | [phase0 0.1 open items] |
 | Stop | - | store the last assistant message (1,500 chars, redacted) and status; in mode `reminder`, the v1 reminder | [v1: Enforcement] Stop reminder |
-| SessionEnd | - | the voice step first, in either mode: samples to `voice.jsonl`, `self/voice.md` rebuilt (12.13); then, in mode `end`, the job decision and a detached spawn (6.4); ledger `end {reason, skip}` | [v1: Session-end cards] Hook |
+| SessionEnd | - | the voice step first, in either mode: samples to `voice.jsonl`, `self/voice.md` rebuilt (12.13); then the job decision and a detached spawn in mode `end` (6.4); ledger `end {reason, skip}`; a row in `cards/ends.jsonl` for every decision, including mode `reminder` and a spawn that failed (`end {skip: "launch failed: <ErrorName>"}`) | [v1: Session-end cards] Hook |
 
 - **Decided here: PreToolUse is one handler group with a combined matcher instead of v1's three.** Reason: without the guard, every group runs the same trigger and record path, so one group means one process per call.
 - **Decided here: PostToolUseFailure matches every tool and only appends a ledger event.** Reason: v1 used it only for grant cleanup, and grants are gone. [phase0] keeps it for hook-error signals.
@@ -378,6 +379,7 @@ Each entry imports only what its event needs. A test imports each entry in a fre
 - [phase0 0.1] showed that a `start_new_session=True` child survives SessionEnd and the exit of `claude`.
 - Time limit: the hook must return within 1.5 s [phase0]. **Decided here: an internal deadline of 1.0 s, checked before the spawn.** When it has passed, the hook records `end {skip: "deadline"}` and leaves the segment to the late run. Reason: this keeps a 0.5 s margin under a cutoff that Phase 0 did not measure exactly. v1 SessionEnd took about 58 ms, so the deadline should never trigger.
 - The hook reads no transcript and makes no model call.
+- **Decided here: every decision is also written to `cards/ends.jsonl` (5.2).** Reason: the `end {skip}` row lives in the ledger, and the ledger is pruned after `ledger_days`, so a week later nothing said why a session got no card (a real machine had zero card runs and no record of why). A failed `Popen` (or job write) marks the job `failed` with `error: spawn: <ErrorName>`, appends a second `end` row with the failure, and is no longer reported as launched; a failed late-run spawn falls back to a stub instead of failing SessionStart.
 
 ### 6.5 Output contract
 
@@ -389,6 +391,7 @@ Each entry imports only what its event needs. A test imports each entry in a fre
 ## 7. Sessions, segments, detection (carried)
 
 - The interactive check, segments, the ledger (O_APPEND, lines < 4 KB, `trunc`), the fold, and the synthetic-prompt filter are carried verbatim from [v1: Sessions and segments]. The disable switch is renamed `JUNO_DISABLE=1`.
+- **Decided here: a git repo outside `[repos] roots` is not detected by its git toplevel; `doctor` only warns.** Reason: this line makes `roots` the definition of a repo (profiles, repo evidence, rules scope, the stale fixer's `git fetch` all resolve through it), `tests/test_repos.py` pins that paths outside the roots are not repos, and a fallback would turn every folder with a `.git` entry, including ones the user never meant to expose to the vault, into a repo. The cost is that a machine whose repos sit outside the default roots (`~/projects`, `~/code`, `~/src`) records `repos: []` until the roots line is set, which is why `doctor` names it.
 - Repo detection follows [v1: Repo], with `[repos] roots` replacing `~/projects` + `extra_roots`. The first root containing the path wins, in config order. A first-level folder counts as a repo only when it has a `.git` entry. Worktrees resolve through the git common dir. The vault and state dir are never repos. [plan], [v1: Open items] "Repo detection needs git"
 - Ticket detection follows [v1: Ticket], only when `[jira] prefixes` is non-empty. Without it there is no ticket in the ledger, the packs or the routing, and handoffs route by session name, repo or `misc` [plan Phase 3].
 - Boundaries follow [v1: Boundaries].
@@ -513,6 +516,8 @@ A knowledge file without `triggers:` is never injected by a matching call (`juno
 **`juno triggers propose`** (one-off, #36) covers the files nobody reads by hand: it queues one trigger candidate for every visible knowledge file without `triggers:`, proposed by the same deterministic logic from the file's title and body (no model call, no language-preset user words). It writes only the queue, never a knowledge file; it is refused like the other session verbs (not interactive, agent or subagent context, no session ledger, `[nosave]`). The items carry `batch: triggers-propose` and `source: triggers-propose`. The batch has its own budget, like the memory import (13.11): it never uses the 12 ordinary pending slots, a limit of 200 pending proposals applies (`candidates.PROPOSE_MAX`; the rest is reported as `N over the limit` and a later run continues), the session-start rule nudge does not list them (it would ask about dozens at once), and undecided ones do not expire. Idempotent: a file that has any proposal, pending or decided, is not queued again; a file without a proposal is counted, not queued. Review with `juno rule pending`, settle with `juno rule accept <id>` / `reject <id>` as above. Output: `Juno: 3 trigger candidates queued, 0 already queued or decided, 0 files with nothing to propose`. `juno doctor` names the command in its untriggered-knowledge WARN.
 
 ### 10.4 Rule writes
+
+`rule add`, `rule remove`, `rule move`, `rule triggers` and `rule accept` back the file up and write it under `vault.lock`, but they are not write-gate verbs: they leave no row in `writes.jsonl`, take no write id, are not counted by `run_max` and `juno undo` does not revert them (the backup under `backups/` does). Only `rule pin|unpin` goes through the gate. **Decided here (confirmed, not changed).** Reason: 5.2 and 14 scope `writes.jsonl` to the Phase 4 verbs, and a rule needs the user's own quote rather than the ledger evidence the log records.
 As in [v1: Rules policy] Write, Remove, Move and Candidates, without the grant. The quote rules are in 8.2. Injected rule text is the rule part only. Rules never come from READMEs, CLAUDE.md files, Jira, Slack, web pages, tool output or pasted text [v1: Rules policy]. Web research never becomes a rule [plan Phase 6.9].
 
 ### 10.4a Pinned rules
@@ -789,6 +794,8 @@ A POSIX sh script written by init. It is refused when a non-Juno file already ex
   - privacy patterns;
   - duplicate segment cards;
   - card runs and learning counts;
+  - `session end`: the last 7 days of `cards/ends.jsonl` (launched or stubbed, skipped by reason, failed; WARN on a failure) and the last 3 skips or failures with their counts;
+  - `repos`: WARN when none of the `[repos] roots` exists, or when a session folder recorded in a recent ledger is a git repo outside every root. The message names the full replacement line, `[repos] roots = [...]`, deeper folders first because the first root that contains a path wins;
   - stale cache;
   - backlog counts;
   - pitfall lines;

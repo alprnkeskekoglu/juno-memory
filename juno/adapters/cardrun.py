@@ -282,6 +282,10 @@ def run(cfg: config.Config, sid: str, token: str, call: Call = modelcall.call_mo
 
     job = cardjob.read_job(cfg, sid)
     if not job.get("token") or not hmac.compare_digest(str(job["token"]), token):
+        cardjob.log_decision(cfg, sid, "run", "failed", "token mismatch")
         return 1
     with segment_lock(cfg, sid) as held:
-        return run_locked(cfg, sid, job, call) if held else 1
+        if held:
+            return run_locked(cfg, sid, job, call)
+    cardjob.log_decision(cfg, sid, "run", "failed", "lock busy")
+    return 1

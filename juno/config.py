@@ -357,11 +357,13 @@ class Config:
     def claude_dir(self) -> str:
         return paths.claude_dir(self.env, self.get_str("paths", "claude_dir"))
 
-    def repo_roots(self) -> list[str]:
+    def configured_roots(self) -> list[str]:
         override = self.env.get("JUNO_REPO_ROOTS", "")
         raw = override.split(os.pathsep) if override else self.get_list("repos", "roots")
-        roots = [paths.expand(item, self.env) for item in raw if item]
-        return [root for root in roots if os.path.isdir(root)]
+        return [paths.expand(item, self.env) for item in raw if item]
+
+    def repo_roots(self) -> list[str]:
+        return [root for root in self.configured_roots() if os.path.isdir(root)]
 
     def overview_roots(self) -> list[str]:
         configured = [

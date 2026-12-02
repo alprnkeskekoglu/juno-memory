@@ -139,8 +139,6 @@ def session_context(
     sid = str(payload.get("session_id") or "")
     cwd = payload_cwd(payload)
     source = str(payload.get("source") or "startup")[:20]
-    with steps.step("prune"):
-        prune.prune_state(cfg)
     refresh_plugin_root(cfg)
     with steps.step("fold"):
         seg = ledgerio.fold(cfg, sid)
@@ -165,6 +163,8 @@ def session_context(
         topicsio.reset(cfg, sid)
     with steps.step("stub_pass"):
         previous = None if compact else stubs.stub_ended_segments(cfg, sid)
+    with steps.step("prune"):
+        prune.prune_state(cfg, keep={sid})
     lines = [segment_line(sid), f"Juno vault: {cfg.vault}."]
     if previous:
         lines.append(

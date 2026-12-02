@@ -3,10 +3,13 @@ import os
 import re
 import unittest
 
+from juno import config
+from juno.adapters import cardjob, ledgerio
 from tests.support import SandboxCase, settings_variants
+from tests.support.hooks import SID, git
 
 
-class Doctor(SandboxCase):
+class DoctorCase(SandboxCase):
     def doctor(self, *extra: str) -> tuple[int, str]:
         return self.sb.cli("doctor", *self.sb.install_args(), *extra)
 
@@ -20,6 +23,8 @@ class Doctor(SandboxCase):
         self.assertEqual(code, 0 if data["ok"] else 1)
         return {c["name"]: c["status"] for c in data["checks"]}
 
+
+class Doctor(DoctorCase):
     def test_clean_after_init(self) -> None:
         self.installed()
         code, out = self.doctor()
@@ -121,6 +126,89 @@ class Doctor(SandboxCase):
         self.installed()
         os.unlink(os.path.join(self.sb.bin, "juno"))
         self.assertEqual(self.statuses()["shim"], "WARN")
+
+
+class DoctorRepos(DoctorCase):
+    def details(self) -> dict[str, str]:
+        code, out = self.doctor("--json")
+        self.assertEqual(code, 0, out)
+        return {c["name"]: c["detail"] for c in json.loads(out)["checks"]}
+
+    def session_in(self, cwd: str) -> None:
+        cfg = config.load(dict(self.sb.env))
+        ledgerio.append(cfg, SID, {"ev": "start", "cwd": cwd, "repos": []})
+
+    def make_repo(self, *parts: str) -> str:
+        path = os.path.join(self.sb.home, *parts)
+        os.makedirs(path)
+        git(path, "init", "-q")
+        return path
+
+    def test_no_existing_root_warns(self) -> None:
+        self.installed()
+        found = self.statuses()
+        self.assertEqual(found["repos"], "WARN")
+        self.assertIn("none of the configured [repos] roots exists", self.details()["repos"])
+
+    def test_session_repo_outside_every_root_names_the_roots_line(self) -> None:
+        self.installed()
+        os.makedirs(os.path.join(self.sb.home, "projects"))
+        repo = self.make_repo("claude", "iris")
+        os.makedirs(os.path.join(repo, "src"))
+        self.session_in(os.path.join(repo, "src"))
+        detail = self.details()["repos"]
+        self.assertIn("outside every [repos] roots entry (~/claude/iris)", detail)
+        self.assertIn('`[repos] roots = ["~/claude", "~/projects"]`', detail)
+
+    def test_repo_directly_in_home_never_suggests_home_as_a_root(self) -> None:
+        self.installed()
+        os.makedirs(os.path.join(self.sb.home, "projects"))
+        repo = self.make_repo("juno-memory")
+        self.session_in(repo)
+        detail = self.details()["repos"]
+        self.assertIn("outside every [repos] roots entry (~/juno-memory)", detail)
+        self.assertNotIn('`[repos] roots = ["~"', detail)
+        self.assertIn("directly in your home folder", detail)
+        self.assertIn("[repos] exclude", detail)
+
+    def test_repo_under_a_configured_root_is_quiet(self) -> None:
+        self.installed()
+        repo = self.make_repo("claude", "iris")
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write(f'\n[repos]\nroots = ["{os.path.dirname(repo)}"]\n')
+        self.session_in(repo)
+        self.assertNotIn("repos", self.statuses())
+
+    def test_folder_that_is_no_repo_is_quiet(self) -> None:
+        self.installed()
+        os.makedirs(os.path.join(self.sb.home, "projects"))
+        plain = os.path.join(self.sb.home, "scratch")
+        os.makedirs(plain)
+        self.session_in(plain)
+        self.assertNotIn("repos", self.statuses())
+
+
+class DoctorSessionEnd(DoctorCase):
+    def test_no_decisions_yet_is_info(self) -> None:
+        self.installed()
+        self.assertEqual(self.statuses()["session end"], "INFO")
+
+    def test_last_skip_reasons_are_listed(self) -> None:
+        self.installed()
+        cfg = config.load(dict(self.sb.env))
+        cardjob.log_decision(cfg, SID, "end", "launched", "other")
+        cardjob.log_decision(cfg, SID, "end", "skipped", "not meaningful")
+        cardjob.log_decision(cfg, SID, "end", "failed", "launch failed: OSError")
+        code, out = self.doctor()
+        self.assertEqual(code, 0, out)
+        self.assertIn(
+            "WARN session end: card decisions (7 days): 1 launched or stubbed, 1 skipped "
+            "(1 not meaningful), 1 failed",
+            out,
+        )
+        self.assertIn(f"INFO session end: {SID[:8]} skipped at", out)
+        self.assertIn(": not meaningful", out)
+        self.assertIn("WARN session end: " + SID[:8] + " failed at", out)
 
 
 if __name__ == "__main__":
