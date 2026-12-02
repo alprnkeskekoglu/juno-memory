@@ -10,7 +10,7 @@ from typing import Any
 from juno import config
 from juno.adapters import env as envmod
 from juno.adapters import fs, steps, store
-from juno.core import ledger
+from juno.core import inject, ledger
 
 Handler = Callable[[dict[str, Any], config.Config], dict[str, Any] | None]
 
@@ -51,7 +51,12 @@ def read_payload() -> dict[str, Any]:
 
 
 def context_output(event: str, text: str) -> dict[str, Any]:
-    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": event,
+            "additionalContext": inject.defang_tags(text),
+        }
+    }
 
 
 def emit(out: dict[str, Any]) -> None:

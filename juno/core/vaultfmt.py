@@ -99,14 +99,17 @@ def strip_comment(value: str) -> str:
 
 
 def parse_frontmatter(text: str) -> tuple[Fields, str]:
-    lines = text.split("\n")
-    if not lines or lines[0].rstrip() != "---":
+    lines = text.removeprefix("\ufeff").split("\n")
+    first = next((i for i, line in enumerate(lines) if line.strip()), None)
+    if first is None or lines[first].rstrip() != "---":
         return {}, text
-    end = next((i for i in range(1, len(lines)) if lines[i].rstrip() in ("---", "...")), None)
+    end = next(
+        (i for i in range(first + 1, len(lines)) if lines[i].rstrip() in ("---", "...")), None
+    )
     if end is None:
         return {}, text
     body = "\n".join(lines[end + 1 :])
-    return parse_fields(lines[1:end]), body
+    return parse_fields(lines[first + 1 : end]), body
 
 
 def block_list(lines: list[str], start: int) -> tuple[list[str], bool, int]:
@@ -182,6 +185,25 @@ def field_items(fields: Fields, name: str) -> list[str]:
 
 def is_private(fields: Fields) -> bool:
     return field_str(fields, "visibility") == "private"
+
+
+IGNORED_PRIVACY_KEYS = ("private", "gizli")
+IGNORED_PRIVACY_TAGS = ("private", "gizli")
+TRUTHY = ("true", "yes", "on", "1", "evet")
+
+
+def ignored_privacy_key(fields: Fields) -> str | None:
+    """The privacy-looking frontmatter key Juno does not read, or None."""
+    if is_private(fields):
+        return None
+    for key in IGNORED_PRIVACY_KEYS:
+        if field_str(fields, key) in TRUTHY:
+            return f"{key}: {field_str(fields, key)}"
+    tags = fields.get("tags")
+    for tag in tags if isinstance(tags, list) else [tags or ""]:
+        if str(tag).strip().lstrip("#").casefold() in IGNORED_PRIVACY_TAGS:
+            return f"tags: {str(tag).strip()}"
+    return None
 
 
 def is_finished(status: str) -> bool:

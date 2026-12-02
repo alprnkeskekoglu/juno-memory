@@ -18,27 +18,76 @@ SECRET_PATTERNS = [
     ("sendgrid", r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}"),
     ("jwt", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     ("bearer", r"\bBearer\s+[A-Za-z0-9._~+/=-]{20,}"),
+    (
+        "discord",
+        r"discord(?:app)?\.com/api(?:/v[0-9]{1,2})?/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,80}",
+    ),
+    ("gitlab", r"\bglpat-[A-Za-z0-9_-]{20,}"),
+    ("planetscale", r"\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_=.-]{32,64}"),
+    ("huggingface", r"\bhf_[A-Za-z0-9]{30,}"),
     ("sk", r"\bsk-[A-Za-z0-9_-]{20,}"),
 ]
 SECRET_RES = [(kind, re.compile(pattern)) for kind, pattern in SECRET_PATTERNS]
+SECRET_NAMES = (
+    r"api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|auth[_-]?token|"
+    r"signing[_-]?key|encryption[_-]?key|master[_-]?key|account[_-]?key|shared[_-]?access[_-]?key|"
+    r"secret|token|password|passwd|[sş]ifre|parola(?:s[\u0131i])?"
+)
+CAMEL_PREFIX = r"(?-i:[a-z][a-z0-9]*(?=[A-Z]))?"
+VALUE = r"((?<=\")[^\"\s]+(?=\")|(?<=')[^'\s]+(?=')|(?<=`)[^`\s]+(?=`)|[^\s\"'`,;]+)"
 ASSIGN_RE = re.compile(
-    r"(?i)(?<![A-Za-z0-9])((?:api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|"
-    r"private[_-]?key|auth[_-]?token|secret|token|password|passwd)[\"']?\]?\s*[:=]\s*[\"']?)([^\s\"'`,;]+)"
+    r"(?i)(?<![A-Za-z0-9])("
+    + CAMEL_PREFIX
+    + r"(?:"
+    + SECRET_NAMES
+    + r")[\"']?\]?\s*[:=]\s*[\"'`]?)"
+    + VALUE
 )
 SETX_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9_-])((?:setx|set\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*x[A-Za-z]*)\s+[\"']?"
-    r"[A-Za-z0-9_]*(?:api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|"
-    r"auth[_-]?token|secret|token|password|passwd)[\"']?\s+[\"']?)([^\s\"'`,;]+)"
+    r"[A-Za-z0-9_]*(?:" + SECRET_NAMES + r")[\"']?\s+[\"'`]?)" + VALUE
 )
+FLAG_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_-])(--(?!no-)(?:[a-z][a-z0-9]*-){0,3}(?:"
+    + SECRET_NAMES
+    + r")(?![A-Za-z0-9_-])[ \t]+[\"'`]?)(?!-)"
+    + VALUE
+)
+AUTH_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(authorization[\"']?\s*[:=]\s*[\"']?(?:api[_-]?key|token|key)\s+[\"'`]?)"
+    + VALUE
+)
+URL_CREDENTIALS_RE = re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s/:@\"'`]+:)([^\s/@\"'`]+)(?=@)")
+SAS_RE = re.compile(r"(?i)(?<=[?&])(sig=)([^&\s#<>\"'`)]{16,})")
 BASIC_RE = re.compile(r"\b(Basic\s+)([A-Za-z0-9+/]{12,}={0,2})(?![A-Za-z0-9+/=])")
 TICKET_SHAPE_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,9}-[0-9]+")
 
 
+PLACEHOLDER_RE = re.compile(
+    r"(?i)[x*.#_-]{3,}|change[_-]?me|placeholder|redacted|(?:your|my|example|dummy|fake|sample)[_-].+"
+)
+ENV_NAME_RE = re.compile(r"[A-Z][A-Z]*(?:_[A-Z]+)+")
+PLACEHOLDER_STARTS = ("$", "<", "{", "%", "(", "[")
+
+
 def assign_value_is_secret(value: str) -> bool:
-    if value.startswith(("$", "<", "{", "%", "(")) or TICKET_SHAPE_RE.fullmatch(value):
+    if (
+        value.startswith(PLACEHOLDER_STARTS)
+        or TICKET_SHAPE_RE.fullmatch(value)
+        or PLACEHOLDER_RE.fullmatch(value)
+        or ENV_NAME_RE.fullmatch(value)
+    ):
         return False
     mixed = re.search(r"[0-9]", value) is not None and re.search(r"[A-Za-z]", value) is not None
     return (len(value) >= 12 and mixed) or len(value) >= 20
+
+
+def url_password_is_secret(value: str) -> bool:
+    return not value.startswith(PLACEHOLDER_STARTS) and PLACEHOLDER_RE.fullmatch(value) is None
+
+
+def signature_is_secret(value: str) -> bool:
+    return True
 
 
 def basic_value_is_secret(value: str) -> bool:
@@ -52,6 +101,10 @@ def basic_value_is_secret(value: str) -> bool:
 ASSIGN_KINDS = (
     ("key=value", ASSIGN_RE, assign_value_is_secret),
     ("key=value", SETX_RE, assign_value_is_secret),
+    ("key=value", FLAG_RE, assign_value_is_secret),
+    ("key=value", AUTH_RE, assign_value_is_secret),
+    ("url-credentials", URL_CREDENTIALS_RE, url_password_is_secret),
+    ("sas-signature", SAS_RE, signature_is_secret),
     ("basic-auth", BASIC_RE, basic_value_is_secret),
 )
 

@@ -9,7 +9,9 @@ from juno.core import cardcopies, linkcheck, pitfalldup, privacy, threadscan, to
 from juno.core.vaultfmt import (
     CARD_HEAD_RE,
     card_field,
+    ignored_privacy_key,
     injected_rules,
+    parse_frontmatter,
     rule_entries,
 )
 
@@ -220,6 +222,22 @@ def privacy_checks(files: Mapping[str, str], prefixes: Sequence[str] | None = No
             )
         )
     return out or [("PASS", "privacy", "no secret, email, phone or id pattern in the vault")]
+
+
+def privacy_key_checks(files: Mapping[str, str]) -> list[Check]:
+    out: list[Check] = []
+    for rel, text in sorted(files.items()):
+        found = ignored_privacy_key(parse_frontmatter(text)[0])
+        if found:
+            out.append(
+                (
+                    "WARN",
+                    "privacy",
+                    f"{rel}: `{found}` is not read by Juno, so the file is treated as public; "
+                    "use `visibility: private`",
+                )
+            )
+    return out
 
 
 def note_checks(notes: Mapping[str, str]) -> list[Check]:

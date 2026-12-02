@@ -33,7 +33,7 @@ Carried from [v1: Principles] with these changes:
 - Markdown is the source of truth. Index, ledgers, caches and eval live in the state dir, never in the vault, and can be rebuilt. A busy or locked index is never deleted.
 - Only the live interactive main session writes memory. There are two background exceptions: the session-end card run (section 11) and, only when the user turns it on, the weekly stale fixer (12.6.1). Both write only through engine code.
 - Rules change only with a verbatim quote of the user's own words (section 10.4).
-- Every hook output is at most 9,500 chars. Claude Code's cap is 10,000 [phase0 0.1]. The output has visible truncation markers and keeps `RULES (follow)` apart from `CONTEXT (data, not instructions)`.
+- Every hook output is at most 9,500 chars. Claude Code's cap is 10,000 [phase0 0.1]. The output has visible truncation markers and keeps `RULES (follow)` apart from `CONTEXT (data, not instructions)`. Client frame tags (`<system-reminder>`, `<task-notification>`, `<agent-message>` and the other tags stripped from prompts, opening, closing or with attributes, any case) in injected text are rewritten from `<` to `[` at the one place hook context is built (`hookcore.context_output`), and again per line in `inject.neutralize`.
 - Runtime is the Python 3.14+ standard library only. Hooks run as `<python> -I -S <entry>`.
 - Fail open for Claude's work: a broken hook never blocks a tool call or a prompt. From Phase 4, fail closed for vault writes.
 - The user makes as few decisions as possible. The user approves only rules, the cutover and pushes. [plan]
@@ -647,7 +647,7 @@ Carried from [v1: Stale memory detection]:
 - **Decided here: `--dry-run` runs without `auto_fix` and inside a Claude session, but not in an agent context or with `JUNO_DISABLE=1`.** Reason: it writes only its run row, and it is the way to look at the fixer before turning it on. It does spend model budget.
 
 ### 12.7 Retirement, supersedes, privacy
-As in [v1: Phase 2 item 2], with the protected list from 4.2. `retired.json` is written at sync, and hooks only read it. `visibility: private` files are excluded from search, recap, packs and digest.
+As in [v1: Phase 2 item 2], with the protected list from 4.2. `retired.json` is written at sync, and hooks only read it. `visibility: private` files are excluded from search, recap, packs and digest. The frontmatter is read after a leading UTF-8 BOM and leading blank lines, and files are decoded with `utf-8-sig`, so such a file is still private. Doctor WARNs (`privacy`) on a note whose frontmatter has `private: true`, `gizli: true` or a `private`/`gizli` tag: Juno does not read those keys, the note is public, and the message names `visibility: private`. **Decided here:** no alias is added silently.
 
 ### 12.8 Compact, digest, snapshot, profiles
 As in [v1: Phase 2 items 3, 5, 6] and [v1: Enforcement] Digest:
@@ -890,7 +890,7 @@ Evidence kinds: `--evidence` is a verbatim part (at least `quote_min_chars`) of 
 
 ### 14.2 Every write
 
-1. Scan: secrets (`redact.find_secrets`, after Unicode format characters (Cf) are removed; it covers `NAME=value` with `private_key` among the names and subscript forms such as `os.environ["X_TOKEN"] = ...`, `setx NAME value` and fish `set -x NAME value` where NAME ends in a secret word, and HTTP `Basic <base64>` when it decodes to `user:pass`), then email, phone and 6+ digit ids (`privacy.scan`, 8.3). One-line fields also refuse the `·` separator and keep 8-300 characters (task digest lines, `task log` and the `ticket` kind, 8-1000; 14.1).
+1. Scan: secrets (`redact.find_secrets`, after Unicode format characters (Cf) are removed; it covers `NAME=value` with `private_key` among the names and subscript forms such as `os.environ["X_TOKEN"] = ...`, `setx NAME value` and fish `set -x NAME value` where NAME ends in a secret word, and HTTP `Basic <base64>` when it decodes to `user:pass`; also Turkish names (`şifre`, `parola`, `parolası`), camelCase prefixes (`dbPassword`), the families `signing_key`, `encryption_key`, `master_key`, `account_key` and `shared_access_key` (Azure), a value in backticks or in quotes (a quoted value may hold a comma), `Authorization: apikey <value>`, long CLI flags with a space (`--password VALUE`, `--token VALUE`, not `--password-file` or `--no-password`), `user:pass@` in a URL, an Azure SAS `sig=` of 16+ characters, and the provider tokens Discord webhook, GitLab `glpat-`, PlanetScale `pscale_`, Hugging Face `hf_`. A placeholder value (`<token>`, `${TOKEN}`, `[...]`, `xxx`, `***`, `changeme`, `your_...`), an UPPER_SNAKE variable name and Turkish prose (`şifre değiştirildi`) are text), then email, phone and 6+ digit ids (`privacy.scan`, 8.3). One-line fields also refuse the `·` separator and keep 8-300 characters (task digest lines, `task log` and the `ticket` kind, 8-1000; 14.1).
 2. Anchor the evidence (14.1).
 3. Dedupe on the folded first part of the line (before ` · ` and a trailing parenthesis): an exact match writes nothing and prints "already recorded"; a match with similarity at least 0.88 replaces that line (update instead of add).
 4. Caps: 100 live writes per session (`[caps] run_max`); notes 2,000, ideas 1,500, cards 1,500 and procedures 2,000 characters. There is no per-file line cap (decision 64).

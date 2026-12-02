@@ -248,6 +248,7 @@ def content_checks(
     }
     out = dv.privacy_checks(scanned, prefixes)
     out += [("INFO", "privacy", ack_core.count_line(acks))] if acks else []
+    out += dv.privacy_key_checks(files)
     out += dv.link_checks(files)
     out += doctor_links.info_checks(
         files, {f"handoffs/{n}": view.read(f"handoffs/{n}") for n in view.names("handoffs")}
