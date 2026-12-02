@@ -200,6 +200,22 @@ class SessionStartNotice(Seeded):
         self.assertNotIn(self.LINE, self.start())
         self.assertNotIn("silent", self.status())
 
+    def test_automatic_and_stale_fixer_writes_do_not_clear_it(self) -> None:
+        self.seed()
+        for i, actor in enumerate(("auto", "job:stale-weekly")):
+            writelog.append(
+                self.cfg,
+                {
+                    "t": time.time(),
+                    "id": f"w-0000000{i}",
+                    "verb": "note",
+                    "sid": "x",
+                    "actor": actor,
+                },
+            )
+        self.assertIn(self.LINE, self.start())
+        self.assertIn("silent", self.status())
+
 
 class DoctorLine(Seeded):
     def doctor(self) -> dict[str, tuple[str, str]]:

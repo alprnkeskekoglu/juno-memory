@@ -33,8 +33,17 @@ def meaningful_sids(cfg: config.Config, now: float, days: int, current: str) -> 
     return found
 
 
+NOT_OUTPUT_ACTORS = frozenset({"auto", "job:stale-weekly"})
+
+
 def write_times(cfg: config.Config) -> list[float]:
-    return [health.stamp(r) for r in writelog.read(cfg)]
+    """Writes that show the memory pipeline is alive: automatic settling and the stale fixer
+    write without any session's work, so they never count."""
+    return [
+        health.stamp(r)
+        for r in writelog.read(cfg)
+        if str(r.get("actor") or "") not in NOT_OUTPUT_ACTORS
+    ]
 
 
 def inputs(cfg: config.Config, current: str = "", now: float | None = None) -> health.Inputs:
