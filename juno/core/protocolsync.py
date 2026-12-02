@@ -40,6 +40,7 @@ SHIPPED: dict[str, tuple[str, ...]] = {
         "76d6ceb995b89730bc4d2a9a6245057b123d2a739fdd4d94430343c6b0fa7f29",
         "4376bb5d3942d44237e7ae8ca668ff8a67ae468fca274d08aae948e8a0dad659",
         "d1c2e6618ace586f5306d3fd628ebf79dbd9e179e8dd891cc4f4008072a9a488",
+        "5077b1f7f0848f094f2321371128513dc229debb4403020abfe3c044946f8bcb",
     ),
 }
 

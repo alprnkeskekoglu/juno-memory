@@ -46,6 +46,22 @@ def near_groups(items: list[tuple[int, str]], preset: str) -> list[list[int]]:
     return [g for g in found.values() if len(g) > 1]
 
 
+MOVE_RE = re.compile(
+    r"^projects/(?P<repo>[^/:\n]+)\.md:(?P<nums>[1-9][0-9]{0,5}(?:,[1-9][0-9]{0,5})*)$"
+)
+
+
+def split_move_ref(ref: str) -> tuple[str, list[int]]:
+    """(repo, line numbers) of `projects/<repo>.md:3,7`."""
+    match = MOVE_RE.match(ref.strip())
+    if not match:
+        raise Refused("give the lines as projects/<repo>.md:<line>[,<line>...]")
+    numbers = [int(x) for x in match["nums"].split(",")]
+    if len(set(numbers)) != len(numbers):
+        raise Refused("the move lists a line more than once")
+    return match["repo"], numbers
+
+
 def split_merge_ref(ref: str) -> tuple[str, list[int]]:
     match = MERGE_RE.match(ref.strip())
     if not match:

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from unittest import mock
 
 from juno.core.privacy import span_hash
+from tests import test_gotchas_fit as gotchas
 from tests import test_protocolsync as protocolsync
 from tests.support import REPO, decision_vault, fakeclaude
 from tests.support import legacy_vault as legacy
@@ -64,6 +65,24 @@ def edit(case: WriteCase, rel: str, change: Callable[[str], str]) -> None:
 
 def legacy_vault(case: WriteCase) -> None:
     legacy.build(case.sb.vault)
+
+
+def oversized_gotchas(case: WriteCase) -> None:
+    case.put("projects/alpha.md", gotchas.profile())
+
+
+MOVE_ARGV = (
+    "knowledge",
+    "move",
+    "projects/alpha.md:" + ",".join(str(n) for n in range(4, 26)),
+    "--topic",
+    "flags",
+    "--triggers",
+    "flag-one, flag-two",
+    *[x for n in range(1, 23) for x in ("--was", f"Gotcha {n:02d} alpha{n:02d}")],
+    "--evidence",
+    QUOTE,
+)
 
 
 def cut_config(case: WriteCase, prefix: str) -> None:
@@ -417,6 +436,14 @@ ROWS = (
         "juno keys backfill",
         ("keys", "backfill"),
         unkeyed_passages,
+    ),
+    Row(
+        "knowledge move",
+        "juno knowledge move",
+        "pack fit",
+        "knowledge move",
+        MOVE_ARGV,
+        oversized_gotchas,
     ),
     # the command only lists: the message stays and says that it lists
     Row(
