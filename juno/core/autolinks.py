@@ -3,10 +3,7 @@
 from collections.abc import Callable, Iterable
 
 from juno.core import cardfmt, linkline, links
-
-PROFILE_REASON = "repo profile"
-TICKET_REASON = "ticket file"
-SOURCE_REASON = "source handoff"
+from juno.core.linkreasons import ENTRY_RE, PROFILE_REASON, SOURCE_REASON, TICKET_REASON
 
 Entry = tuple[str, str]
 
@@ -33,7 +30,7 @@ def same(have: str, want: str) -> bool:
 def missing(entries: list[str], add: list[Entry]) -> list[str]:
     have = []
     for entry in entries:
-        found = linkline.ENTRY_RE.match(entry)
+        found = ENTRY_RE.match(entry)
         if found:
             have.append(links.link_target(found.group(1)))
     return [f"[[{t}]] ({why})" for t, why in add if not any(same(h, t) for h in have)]

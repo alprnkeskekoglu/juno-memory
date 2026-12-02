@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import learned, ledgerio
+from juno.adapters import hubsio, learned, ledgerio
 from juno.cmd import write
 from juno.core.errors import Refused
 
@@ -22,9 +22,15 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     def body(cfg: config.Config) -> int:
         seg = write.guard(cfg)
         count = rebuild(cfg)
+        made = hubsio.rebuild(cfg, write.VIEW_LOCK_SECONDS)
+        if made is None:
+            raise Refused("the hubs could not be written; see hook-errors.log and retry")
         ledgerio.record(cfg, seg, {"ev": "digest"})
         write.emit(
-            args, {"entries": count}, f"Juno: _generated/learned.md rebuilt with {count} entries."
+            args,
+            {"entries": count, "hubs": {"written": made.written, "removed": made.removed}},
+            f"Juno: _generated/learned.md rebuilt with {count} entries; hubs and folder maps "
+            f"updated ({made.written} written, {made.removed} removed).",
         )
         return 0
 

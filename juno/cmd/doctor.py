@@ -375,6 +375,8 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             "ok": not failed,
             "checks": [{"status": s, "name": n, "detail": d} for s, n, d in checks],
         }
+        if vault.status(cfg.vault) == "juno":
+            payload.update(doctor_vault.link_counts(cfg))
         print(json.dumps(payload, ensure_ascii=False))
     else:
         for level, name, detail in checks:

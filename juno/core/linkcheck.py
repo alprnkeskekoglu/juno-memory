@@ -15,7 +15,13 @@ ORPHAN_KINDS = frozenset({"decision", "knowledge", "procedure", "project", "note
 
 
 def link_checks(files: Mapping[str, str]) -> list[Check]:
-    """Wikilinks and local Markdown links (see links.refs): missing files WARN with a ghost
+    return scan_links(files)[0]
+
+
+def scan_links(files: Mapping[str, str]) -> tuple[list[Check], list[str]]:
+    """The link checks and the notes nothing links to (sorted by folder).
+
+    Wikilinks and local Markdown links (see links.refs): missing files WARN with a ghost
     summary, missing #headings WARN separately, and INFO counts (never names) for links into
     private or archived notes and for notes nothing links to."""
     by_rel = {r[:-3].casefold(): r for r in files}
@@ -119,4 +125,4 @@ def link_checks(files: Mapping[str, str]) -> list[Check]:
                 '--link "<target>:<reason>"',
             )
         )
-    return out
+    return out, orphans

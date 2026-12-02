@@ -34,6 +34,7 @@ SCANNED = (
     "juno/core/doctor_runs.py",
     "juno/core/doctor_summary.py",
     "juno/core/doctor_fit.py",
+    "juno/core/doctor_hubs.py",
     "juno/core/doctor_decisions.py",
     "juno/core/doctor_links.py",
     "juno/core/doctor_pinned.py",
@@ -329,6 +330,7 @@ ROWS = (
     ),
     Row("compact", "juno compact", "handoffs", "juno compact", ("compact",), many_cards),
     Row("digest", "juno digest", "learned", "not built yet", ("digest",), drifted_digest),
+    Row("hubs", "juno digest", "hubs", "stale", ("digest",), lambda c: c.put("notes/n.md", "x\n")),
     Row(
         "decisions",
         "juno migrate --decisions",

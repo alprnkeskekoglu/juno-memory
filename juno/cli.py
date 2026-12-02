@@ -41,7 +41,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "backlog": ("backlog", "the personal work list"),
     "ideas": ("ideas", "list ideas"),
     "tasks": ("tasks", "list ticket files (needs [jira])"),
-    "digest": ("digest", "rebuild _generated/learned.md"),
+    "digest": ("digest", "rebuild _generated/learned.md and the hubs"),
     "compact": ("compact", "archive old cards"),
     "profiles": ("profiles", "regenerate the tickets blocks of repo profiles (needs [jira])"),
     "snapshot": ("snapshot", "commit the vault (signed)"),

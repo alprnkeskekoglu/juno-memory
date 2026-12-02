@@ -10,6 +10,7 @@ from juno.adapters import (
     cardjob,
     decisionmoveio,
     firesio,
+    hubsio,
     learned,
     ledgerio,
     privacyack,
@@ -28,6 +29,7 @@ from juno.core import (
     consolidate,
     doctor_decisions,
     doctor_fit,
+    doctor_hubs,
     doctor_links,
     doctor_pinned,
     doctor_profiles,
@@ -101,6 +103,16 @@ def all_cards(view: DiskVault) -> list[dict[str, Any]]:
         if not view.hidden(rel, text):
             cards.extend(parse_cards(text, rel))
     return cards
+
+
+def link_counts(cfg: config.Config) -> dict[str, object]:
+    files = {
+        rel: text
+        for rel, text in markdown_files(cfg.vault, []).items()
+        if kind_of(rel) not in NEVER_INJECTED_KINDS and kind_of(rel) != "archive"
+    }
+    found = doctor_hubs.counts(files, dv.scan_links(files)[1], DiskVault(cfg).retired)
+    return found.as_json()
 
 
 def learned_stale(cfg: config.Config) -> bool | None:
@@ -250,7 +262,10 @@ def content_checks(
     out = dv.privacy_checks(scanned, prefixes)
     out += [("INFO", "privacy", ack_core.count_line(acks))] if acks else []
     out += dv.privacy_key_checks(files)
-    out += dv.link_checks(files)
+    link_out, unlinked = dv.scan_links(files)
+    out += link_out
+    out += [doctor_hubs.check(doctor_hubs.counts(files, unlinked, view.retired))]
+    out += doctor_hubs.stale_check(hubsio.stale(cfg))
     out += doctor_links.info_checks(
         files, {f"handoffs/{n}": view.read(f"handoffs/{n}") for n in view.names("handoffs")}
     )

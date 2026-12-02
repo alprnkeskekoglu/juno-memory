@@ -13,6 +13,7 @@ from juno.adapters import (
     cardjob,
     cardwrite,
     fs,
+    hubsio,
     learnio,
     learnkinds,
     ledgerio,
@@ -246,6 +247,8 @@ def run_locked(
     except Exception as exc:
         row["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
         store.log_error(cfg, "card-run", exc)
+    if row["status"] != "skipped":
+        hubsio.rebuild(cfg)
     row["thread_scan"] = scan_threads(cfg)
     row["seconds"] = round(time.time() - start, 1)
     append_run(cfg, row)

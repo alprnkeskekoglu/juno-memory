@@ -98,12 +98,15 @@ def stalefix_line(cfg: config.Config) -> str:
 def extra_blocks(cfg: config.Config, source: str) -> list[str]:
     if source == "compact":
         return []
-    from juno.adapters import learned, queues
+    from juno.adapters import hubsio, learned, queues
     from juno.core import candidates
 
     with steps.step("learned_rebuild"):
         if learned.stale(cfg):
             learned.rebuild(cfg)
+    with steps.step("hubs_rebuild"):
+        if hubsio.stale(cfg):
+            hubsio.rebuild(cfg)
     with steps.step("nudges"):
         rules = queues.pending(cfg, queues.RULES)
         nudges = [

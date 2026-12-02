@@ -454,6 +454,10 @@ def link_checks(files: Mapping[str, str]) -> list[Check]:
     return linkcheck.link_checks(files)
 
 
+def scan_links(files: Mapping[str, str]) -> tuple[list[Check], list[str]]:
+    return linkcheck.scan_links(files)
+
+
 def percentile(values: Sequence[float], q: float) -> float:
     ordered = sorted(values)
     return ordered[min(len(ordered) - 1, int(q * len(ordered)))]
