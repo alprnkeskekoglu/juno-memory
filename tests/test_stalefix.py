@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import unittest
 from typing import Any
 
@@ -17,6 +18,7 @@ from tests.support.stalefix import (
     PLAIN_LINE,
     REL,
     RETRY_LINE,
+    VERIFIED_DAYS,
     Calls,
     StaleCase,
     day,
@@ -284,11 +286,133 @@ class Selection(StaleCase):
         self.assertEqual(calls.prompts, [])
         self.assertEqual(out.row["files_checked"], 0)
 
+    def test_an_answer_that_is_not_json_is_kept_in_the_skip_entry(self) -> None:
+        answer = "x" * 5000
+        out = cmd.execute(self.cfg(), cmd.Options(dry=True), Calls(answer))
+        entry = out.row["skipped"][0]
+        self.assertEqual(entry["reason"], "model: answer is not JSON")
+        self.assertEqual(entry["raw"], answer[:4000])
+        self.assertEqual(runs.read_runs(self.cfg())[-1]["skipped"][0]["raw"], answer[:4000])
+
     def test_model_failure_twice_fails_the_run(self) -> None:
         self.put("knowledge/two.md", knowledge_text())
         out = cmd.execute(self.cfg(), cmd.Options(), Calls("not json"))
         self.assertEqual(out.row["status"], "failed")
         self.assertEqual(out.row["files_checked"], 0)
+
+
+def many_lines(count: int) -> tuple[str, list[str]]:
+    lines = [f"- Fact number {n} is set in `src/retry.py`" for n in range(count)]
+    text = (
+        f"---\nrepo: app\nverified: {day(VERIFIED_DAYS)}\n---\n# app\n\n" + "\n".join(lines) + "\n"
+    )
+    return text, lines
+
+
+class Batching(StaleCase):
+    BIG = "projects/app.md"
+
+    def big(self, count: int, extra: str = "") -> list[str]:
+        self.world.config(f"max_lines_per_file = 200\n{extra}")
+        text, lines = many_lines(count)
+        self.put(self.BIG, text)
+        self.put(REL, "---\ntopic: x\n---\n- nothing\n")
+        return lines
+
+    def answering(self, cost: float = 0.05) -> Calls:
+        world = self.world
+
+        class Each(Calls):
+            def __call__(self, cfg: config.Config, prompt: str, budget: float, workdir: str):  # type: ignore[no-untyped-def]
+                super().__call__(cfg, prompt, budget, workdir)
+                found = re.findall(r"^line (\d+): (\".*\")$", prompt, re.M)
+                entries = [
+                    {"line": int(n), "was": json.loads(was), "verdict": "UNSURE"}
+                    for n, was in found
+                ]
+                return world.answer(entries), self.cost
+
+        return Each("", cost)
+
+    def test_ninety_lines_take_several_calls_and_all_get_a_verdict(self) -> None:
+        self.big(90)
+        calls = self.answering()
+        out = cmd.execute(self.cfg(), cmd.Options(dry=True, only=self.BIG), calls)
+        self.assertEqual(len(calls.prompts), 4)
+        for prompt in calls.prompts:
+            self.assertLessEqual(len(re.findall(r"^line \d+: ", prompt, re.M)), core.BATCH_LINES)
+        self.assertEqual(out.row["skipped"], [])
+        self.assertEqual(out.row["rejected"], [])
+        self.assertEqual((out.row["files_checked"], out.row["unsure"]), (1, 90))
+        self.assertAlmostEqual(out.row["cost_usd"], 0.2)
+
+    def test_twenty_lines_take_one_call(self) -> None:
+        self.big(20)
+        calls = self.answering()
+        cmd.execute(self.cfg(), cmd.Options(dry=True, only=self.BIG), calls)
+        self.assertEqual(len(calls.prompts), 1)
+
+    def test_line_numbers_stay_file_absolute_and_outside_answers_are_rejected(self) -> None:
+        lines = self.big(30)
+        first = [
+            {"line": 7 + n, "was": lines[n], "verdict": "OK", "evidence": [self.world.evidence()]}
+            for n in range(25)
+        ]
+        stray = {"line": 7 + 27, "was": lines[27], "verdict": "UNSURE"}
+        second = [
+            {"line": 7 + n, "was": lines[n], "verdict": "OK", "evidence": [self.world.evidence()]}
+            for n in range(25, 30)
+        ]
+        answers = iter([self.world.answer([*first, stray]), self.world.answer(second)])
+
+        def call(cfg: config.Config, prompt: str, budget: float, workdir: str) -> tuple[str, float]:
+            return next(answers), 0.05
+
+        out = cmd.execute(self.cfg(), cmd.Options(dry=True, only=self.BIG), call)
+        self.assertEqual([r["reason"] for r in out.row["rejected"]], ["line is not a candidate"])
+        self.assertEqual(out.row["rejected"][0]["line"], 34)
+        self.assertEqual(out.row["unsure"], 0)
+
+    def test_fixes_from_every_batch_land_in_one_write_pass(self) -> None:
+        lines = self.big(30, "max_changes_per_file = 30")
+        evidence = [self.world.evidence()]
+        entries = [
+            {
+                "line": 7 + n,
+                "was": lines[n],
+                "verdict": "WRONG" if n in (0, 28) else "OK",
+                "new": lines[n].replace("is set", "was set"),
+                "evidence": evidence,
+            }
+            for n in range(30)
+        ]
+        answers = iter([self.world.answer(entries[:25]), self.world.answer(entries[25:])])
+
+        def call(cfg: config.Config, prompt: str, budget: float, workdir: str) -> tuple[str, float]:
+            return next(answers), 0.05
+
+        out = cmd.execute(self.cfg(), cmd.Options(only=self.BIG), call)
+        self.assertEqual(out.row["fixed"], 2, out.row)
+        text = self.get(self.BIG)
+        self.assertIn("- Fact number 0 was set in `src/retry.py` · src: repo app@", text)
+        self.assertIn("- Fact number 28 was set in `src/retry.py` · src: repo app@", text)
+
+    def test_max_usd_stops_after_the_batch_that_crosses_it(self) -> None:
+        self.big(90)
+        calls = self.answering(cost=0.06)
+        out = cmd.execute(self.cfg(), cmd.Options(only=self.BIG, max_usd=0.13), calls)
+        self.assertEqual(len(calls.prompts), 2)
+        self.assertEqual(out.row["status"], "budget")
+        self.assertEqual(out.row["files_checked"], 1)
+        self.assertEqual(out.row["unsure"], 90)
+        self.assertAlmostEqual(out.row["cost_usd"], 0.12)
+
+    def test_max_usd_below_the_floor_after_the_first_batch_stops_there(self) -> None:
+        self.big(90)
+        calls = self.answering(cost=0.06)
+        out = cmd.execute(self.cfg(), cmd.Options(only=self.BIG, max_usd=0.08), calls)
+        self.assertEqual(len(calls.prompts), 1)
+        self.assertEqual(out.row["status"], "budget")
 
 
 class JobIdentity(StaleCase):
@@ -380,6 +504,15 @@ class Pure(unittest.TestCase):
         for bad in ("nope", "[]", '{"lines": 1}', '{"lines": [], "x": 1}'):
             with self.assertRaises(core.Malformed):
                 core.parse_answer(bad)
+
+    def test_parse_answer_finds_the_object_inside_text(self) -> None:
+        self.assertEqual(core.parse_answer('Here is the result:\n{"lines": []}\nDone.'), [])
+        self.assertEqual(core.parse_answer('{"lines": ["a}"]} trailing {"x": 1}'), ["a}"])
+        self.assertEqual(core.parse_answer('{"x": {oops} {"lines": [1]}'), [1])
+        with self.assertRaises(core.Malformed):
+            core.parse_answer("no braces {here}")
+        with self.assertRaises(core.Malformed):
+            core.parse_answer('see {"other": 1}')
 
     def test_duplicate_lines_are_all_rejected(self) -> None:
         entry = {"line": 3, "was": "- x `a/b.py`", "verdict": "UNSURE"}
