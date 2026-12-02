@@ -30,6 +30,7 @@ PITFALL_LINE_CHARS = 800
 GENERAL_LINES = 5
 GENERAL_CHARS = 1200
 PITFALL_CAP = 3
+PITFALL_PREFIX = "pitfall-"
 EVIDENCE_TOKEN = re.compile(r"[\w./-]+")
 EVIDENCE_TAIL = re.compile(r";\s*segment\b.*$", re.I)
 # Interpreters and tools: their name in a pitfall's evidence says nothing about the error.
@@ -38,6 +39,10 @@ EXECUTABLE_RE = re.compile(
     r"|go|cargo|uvx?|pip[\d.]*|make|sudo|env|git|gh|juno)$"
 )
 PHRASE_CHARS = (8, 80)
+HYPHEN_WORD = re.compile(r"[^\W_]+(?:-[^\W_]+)+")
+SYSTEM_DIRS = frozenset(
+    "tmp var usr etc bin sbin opt home dev proc sys lib root srv mnt private users".split()
+)
 GLOB_MARKS = re.compile(r"[*?\[\]{}]")
 # Plain words common enough that hitting them says nothing, alone or together: a pitfall
 # fires only when one of its triggers is NOT in this set. Everything else (multi-word terms, flags,
@@ -99,14 +104,14 @@ def is_specific(trigger: str) -> bool:
 
 def plain_triggers_problem(triggers: list[str]) -> str | None:
     """Doctor warning: no trigger is specific by shape and exactly one is a non-stoplist word."""
-    if any(is_specific(t) for t in triggers):
+    if any(pitfall_strong(t, frozenset()) for t in triggers):
         return None
-    if sum(t not in GENERIC_TRIGGERS for t in triggers) != 1:
+    if sum(pitfall_counts(t) for t in triggers) != 1:
         return None
     return (
         "triggers are plain words (" + ", ".join(triggers) + "); the pitfall fires only when one "
-        "is the command's executable or two of them match; add a flag, path, file name or "
-        "hyphenated/underscored term"
+        "is the command's executable or two of them match; add a flag, a path with a directory "
+        "part or a file name"
     )
 
 
@@ -178,7 +183,7 @@ def pitfall_lines(text: str, preset: str = "none") -> list[dict[str, Any]]:
 
 def pitfall_name(text: str, preset: str = "none") -> str:
     digest = hashlib.sha256(fold.fold(text, preset).encode("utf-8")).hexdigest()[:8]
-    return "pitfall-" + digest
+    return PITFALL_PREFIX + digest
 
 
 def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[Entry]:
@@ -293,7 +298,7 @@ def plain_pitfalls_warning(text: str, preset: str = "none") -> str | None:
     return (
         f"pitfalls.md: {len(rows)} line{'s' if len(rows) > 1 else ''} ({shown}) with only a "
         "plain-word trigger; it fires only when that word is the command's executable or a "
-        "second trigger matches; add a flag, path, file name or hyphenated/underscored trigger"
+        "second trigger matches; add a flag, a path with a directory part or a file name"
     )
 
 
@@ -301,15 +306,43 @@ def is_exe(trigger: str, execs: frozenset[str]) -> bool:
     return trigger in execs and trigger not in GENERIC_TRIGGERS
 
 
-def pitfall_score(found: list[str], execs: frozenset[str] = frozenset()) -> int:
-    return sum(3 if is_specific(t) or is_exe(t, execs) else 1 for t in found)
+def lone_hyphen(trigger: str) -> bool:
+    """A single hyphenated word (tool, plugin or repository name), not a flag or a path."""
+    return bool(HYPHEN_WORD.fullmatch(trigger))
 
 
-def pitfall_fires(found: list[str], execs: frozenset[str] = frozenset()) -> bool:
-    """One trigger specific by shape or equal to an executable, or two plain non-generic ones."""
-    if any(is_specific(t) or is_exe(t, execs) for t in found):
+def system_dir(trigger: str) -> bool:
+    """A bare system directory like ``/tmp``: it matches any path under it."""
+    return "/" in trigger and trigger.strip("/") in SYSTEM_DIRS
+
+
+def pitfall_strong(trigger: str, execs: frozenset[str]) -> bool:
+    """Fires a pitfall alone: not a tool executable, a bare system directory or a lone
+    hyphenated word, even when the call runs it as its own executable."""
+    if EXECUTABLE_RE.match(trigger) or lone_hyphen(trigger):
+        return False
+    if is_exe(trigger, execs):
         return True
-    return sum(t not in GENERIC_TRIGGERS for t in found) >= 2
+    return is_specific(trigger) and not system_dir(trigger)
+
+
+def pitfall_counts(trigger: str) -> bool:
+    return not (trigger in GENERIC_TRIGGERS or EXECUTABLE_RE.match(trigger) or system_dir(trigger))
+
+
+def pitfall_score(found: list[str], execs: frozenset[str] = frozenset()) -> int:
+    return sum(3 if pitfall_strong(t, execs) else 1 for t in found)
+
+
+def pitfall_fires(
+    found: list[str], execs: frozenset[str] = frozenset(), repeated: bool = False
+) -> bool:
+    """One strong trigger, or two counted ones; a lone hyphenated word also fires when the call
+    repeats the pitfall's error."""
+    if any(pitfall_strong(t, execs) for t in found):
+        return True
+    counted = [t for t in found if pitfall_counts(t)]
+    return len(counted) >= 2 or (repeated and any(lone_hyphen(t) for t in counted))
 
 
 Judge = Callable[[Entry, list[str], str], bool]
@@ -338,7 +371,10 @@ def matches(
         if not found:
             continue
         if len(entry) > 3:
-            if not pitfall_fires(found, execs):
+            repeated = any(map(lone_hyphen, found)) and repeats(
+                entry, " ".join([text, *paths]), preset
+            )
+            if not pitfall_fires(found, execs, repeated):
                 continue
             spots.append(len(hits))
             scores.append(pitfall_score(found, execs))

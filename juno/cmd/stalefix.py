@@ -24,6 +24,7 @@ from juno.core.ledger import Segment
 LOCK_SECONDS = 10.0
 MAX_REJECTS = 50
 MAX_FAILURES = 2
+RAW_MAX = 4000
 Call = Callable[[config.Config, str, float, str], tuple[str, float]]
 
 
@@ -126,37 +127,50 @@ def vet(
 
 
 class ModelFailed(Exception):
-    def __init__(self, reason: str, cost: float) -> None:
+    def __init__(self, reason: str, cost: float, raw: str | None = None) -> None:
         super().__init__(reason)
         self.cost = cost
+        self.raw = raw
 
 
 def ask_model(
-    cfg: config.Config, scan: adapter.FileScan, call: Call, budget: float
-) -> tuple[list[core.Verdict], list[core.Reject], float]:
+    cfg: config.Config, scan: adapter.FileScan, call: Call, per_call: float, run_left: float
+) -> tuple[list[core.Verdict], list[core.Reject], float, bool]:
     workdir = tempfile.mkdtemp(prefix="juno-stale-")
     cost = 0.0
+    verdicts: list[core.Verdict] = []
+    rejects: list[core.Reject] = []
+    stopped = False
+    floor = cfg.get_float("handoff", "min_run_usd")
     try:
         if not adapter.export_scan(scan, workdir):
             raise cardfmt.Failed("repository export failed")
-        prompt = core.build_prompt(
-            scan.rel,
-            scan.baseline,
-            {n: p.sha for n, p in scan.pins.items()},
-            [(c, facts_of(scan, c)) for c in scan.candidates],
-            "data-" + os.urandom(6).hex(),
-        )
-        text, cost = call(cfg, prompt, budget, workdir)
+        for batch in core.batches(scan.candidates):
+            left = run_left - cost
+            if left < floor:
+                stopped = True
+                break
+            prompt = core.build_prompt(
+                scan.rel,
+                scan.baseline,
+                {n: p.sha for n, p in scan.pins.items()},
+                [(c, facts_of(scan, c)) for c in batch],
+                "data-" + os.urandom(6).hex(),
+            )
+            text, spent = call(cfg, prompt, min(per_call, left), workdir)
+            cost += spent
+            try:
+                entries = core.parse_answer(text)
+            except core.Malformed as error:
+                raise ModelFailed(str(error), cost, text[:RAW_MAX]) from None
+            found, refused = core.check_entries(entries, {c.line: c for c in batch})
+            verdicts += found
+            rejects += refused
     except cardfmt.Failed as error:
-        raise ModelFailed(str(error), error.cost) from None
+        raise ModelFailed(str(error), cost + error.cost) from None
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
-    try:
-        entries = core.parse_answer(text)
-    except core.Malformed as error:
-        raise ModelFailed(str(error), cost) from None
-    verdicts, rejects = core.check_entries(entries, {c.line: c for c in scan.candidates})
-    return vet(cfg, scan, verdicts, rejects), rejects, cost
+    return vet(cfg, scan, verdicts, rejects), rejects, cost, stopped
 
 
 def commit_changes(
@@ -229,18 +243,24 @@ def process_file(
     seg: Segment | None,
     scan: adapter.FileScan,
     call: Call,
-    budget: float,
+    per_call: float,
+    run_left: float,
     row: dict[str, Any],
     room: int,
     notes: list[str],
 ) -> int:
     try:
-        accepted, rejects, cost = ask_model(cfg, scan, call, budget)
+        accepted, rejects, cost, stopped = ask_model(cfg, scan, call, per_call, run_left)
     except ModelFailed as error:
         row["cost_usd"] += error.cost
-        row["skipped"].append({"file": scan.rel, "reason": f"model: {error}"[:200]})
+        skip = {"file": scan.rel, "reason": f"model: {error}"[:200]}
+        if error.raw is not None:
+            skip["raw"] = error.raw
+        row["skipped"].append(skip)
         raise
     row["cost_usd"] += cost
+    if stopped and not row["dry"]:
+        row["status"] = "budget"
     row["files_checked"] += 1
     for item in rejects:
         reject(row, scan.rel, item.line, item.reason)
@@ -334,7 +354,8 @@ def execute(
                 seg,
                 scan,
                 call,
-                min(cfg.get_float("stale", "file_budget_usd"), left),
+                cfg.get_float("stale", "file_budget_usd"),
+                left,
                 row,
                 room,
                 out.notes,

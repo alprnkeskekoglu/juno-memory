@@ -4,9 +4,17 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from juno import config
-from juno.adapters import gate
-from juno.cmd import gateio, linkargs, write
-from juno.core import linkline, privacy, writegate
+from juno.adapters import gate, knowledgetriggers, queues
+from juno.cmd import fix, gateio, linkargs, write
+from juno.core import (
+    candidates,
+    consolidate,
+    linkline,
+    privacy,
+    rulepolicy,
+    topics,
+    writegate,
+)
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -39,6 +47,27 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     add.add_argument("--evidence", help="needed for --source session")
     linkargs.add_option(add)
     add.add_argument("text", help="one fact that stays true for a month")
+    trig = sub.add_parser("triggers", help="set the triggers of a knowledge file")
+    trig.add_argument("file", help="knowledge/<topic>.md")
+    trig.add_argument(
+        "--set",
+        required=True,
+        help='comma separated, e.g. "a, b, c" (a lone value starting with -- needs --set=VALUE)',
+    )
+    gateio.evidence_option(trig)
+    move = sub.add_parser(
+        "move", help="move Gotchas lines of a profile into knowledge/<repo>-<topic>.md"
+    )
+    move.add_argument("ref", help="projects/<repo>.md:<line>[,<line>...] (see juno consolidate)")
+    move.add_argument("--topic", required=True, help="topic slug; the file is <repo>-<topic>.md")
+    move.add_argument("--triggers", required=True, help='comma separated, e.g. "a, b, c"')
+    move.add_argument(
+        "--was",
+        action="append",
+        required=True,
+        help="a fragment of each line as it is now, one per line, in the order of the lines",
+    )
+    gateio.evidence_option(move)
 
 
 def provenance(cfg: config.Config, seg: Segment, args: argparse.Namespace) -> str:
@@ -82,5 +111,96 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     return gateio.report(res, "fact written to")
 
 
+def triggers_check(cfg: config.Config, raw: str) -> list[str]:
+    found = rulepolicy.clean_triggers(raw, write.preset(cfg))
+    problem = topics.triggers_problem(found)
+    if problem:
+        raise Refused(problem)
+    if len(found) > topics.MAX_TRIGGERS:
+        raise Refused(f"{len(found)} triggers (cap {topics.MAX_TRIGGERS})")
+    return found
+
+
+def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
+    seg = write.guard(cfg)
+    rel = args.file
+    head, _, name = rel.partition("/")
+    if head != "knowledge" or not topics.KNOWLEDGE_RE.match(name):
+        raise Refused("give a knowledge file as knowledge/<topic>.md")
+    found = triggers_check(cfg, args.set)
+    src = gate.anchor(cfg, seg, args.evidence, user_only=False)
+    with write.locked(cfg):
+        old = gate.read(cfg, rel)
+        if not old:
+            raise Refused(f"{rel} does not exist")
+        res = gate.commit(
+            cfg, seg, "knowledge", rel, knowledgetriggers.with_triggers(old, found), src
+        )
+
+    def settle(queue: list[queues.Item]) -> None:
+        queue[:] = [i for i in queue if not (candidates.is_triggers(i) and i.get("file") == rel)]
+
+    queues.update(cfg, queues.RULES, settle)
+    return gateio.report(res, "triggers set in")
+
+
+def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
+    """Gotchas lines out of a profile into a triggered knowledge file: one write, one undo."""
+    repo, numbers = consolidate.split_move_ref(args.ref)
+    if len(args.was) != len(numbers):
+        raise Refused(f"give one --was per line ({len(numbers)}), in the order of the lines")
+    seg = write.guard(cfg)
+    slug = writegate.check_slug(args.topic, "topic")
+    found = triggers_check(cfg, args.triggers)
+    src = gate.anchor(cfg, seg, args.evidence, user_only=False)
+    profile = f"projects/{repo}.md"
+    rel = f"knowledge/{repo}-{slug}.md"
+    if not topics.KNOWLEDGE_RE.match(rel.partition("/")[2]):
+        raise Refused(f"{rel} is not a valid knowledge file name")
+    with write.locked(cfg):
+        if gate.read(cfg, rel):
+            raise Refused(f"{rel} already exists; pick another --topic")
+        moved: list[str] = []
+        lines: list[str] = []
+        for number, was in zip(numbers, args.was, strict=True):
+            _, lines, _ = fix.locate(cfg, f"{profile}:{number}", was, forget=True)
+        for number in numbers:
+            line = lines[number - 1]
+            if (
+                not line.startswith("- ")
+                or consolidate.section_of(lines, number - 1) != "## Gotchas"
+            ):
+                raise Refused(f"line {number} of {profile} is not a bullet under ## Gotchas")
+            moved.append(line)
+        day = write.today()
+        head = writegate.frontmatter(
+            {
+                "title": f"{repo} {slug}",
+                "topic": f"{repo}-{slug}",
+                "repos": f"[{repo}]",
+                "sources": f"[{src}]",
+                "valid_from": day,
+                "verified": day,
+            }
+        )
+        body = f"{head}\n# {repo}-{slug}\n\n" + "\n".join(moved) + "\n"
+        for number in sorted(numbers, reverse=True):
+            del lines[number - 1]
+        res = gate.commit(cfg, seg, "move", profile, writegate.join(lines), src)
+        gate.commit(
+            cfg,
+            seg,
+            "move-knowledge",
+            rel,
+            knowledgetriggers.with_triggers(body, found),
+            src,
+            extra={"link": res.id},
+            run_cap=False,
+        )
+    return gateio.report(res, f"{len(numbers)} lines moved to {rel} from")
+
+
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
-    return gateio.run_verb(args, env, do)
+    return gateio.run_verb(
+        args, env, {"triggers": do_triggers, "move": do_move}.get(args.action, do)
+    )

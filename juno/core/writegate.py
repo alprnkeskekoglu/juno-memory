@@ -200,3 +200,25 @@ def set_field(text: str, name: str, value: str) -> str:
             return join(lines)
     lines.insert(end, f"{name}: {value}")
     return join(lines)
+
+
+def with_field(text: str, name: str, value: str) -> str:
+    """The text with front matter key `name` set to `value` (one line): replaced in place with
+    any list lines under it, added before the closing `---`, or the front matter made."""
+    lines = text.splitlines()
+    end = (
+        next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
+        if lines and lines[0].rstrip() == "---"
+        else None
+    )
+    if end is None:
+        return frontmatter({name: value}) + "\n" + text
+    for i in range(1, end):
+        if lines[i].startswith(name + ":"):
+            stop = i + 1
+            while stop < end and (lines[stop][:1] in (" ", "\t") or lines[stop].startswith("- ")):
+                stop += 1
+            lines[i:stop] = [f"{name}: {value}"]
+            return join(lines)
+    lines.insert(end, f"{name}: {value}")
+    return join(lines)

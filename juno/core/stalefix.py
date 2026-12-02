@@ -14,6 +14,7 @@ EVIDENCE_RE = re.compile(r"^repo:([A-Za-z0-9._-]+)@([0-9a-f]{7,40}):(.+):(\d+)$"
 FENCE_LINE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 ANSWER_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\n(.*)\n\s*```\s*$", re.S)
 MAX_EVIDENCE = 5
+BATCH_LINES = 25
 WHY_MAX = 200
 RATIO_MIN = 0.3
 SUBJECT_MAX = 120
@@ -174,6 +175,17 @@ def build_prompt(
     return "\n".join(lines) + "\n"
 
 
+def first_object(text: str) -> object:
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            return decoder.raw_decode(text, start)[0]
+        except ValueError:
+            start = text.find("{", start + 1)
+    raise Malformed("answer is not JSON")
+
+
 def parse_answer(text: str) -> list[object]:
     body = text.strip()
     fenced = ANSWER_FENCE_RE.match(body)
@@ -182,10 +194,14 @@ def parse_answer(text: str) -> list[object]:
     try:
         data = json.loads(body)
     except ValueError:
-        raise Malformed("answer is not JSON") from None
+        data = first_object(body)
     if not isinstance(data, dict) or set(data) != {"lines"} or not isinstance(data["lines"], list):
         raise Malformed('answer is not {"lines": [...]}')
     return data["lines"]
+
+
+def batches(candidates: list[Candidate]) -> list[list[Candidate]]:
+    return [candidates[i : i + BATCH_LINES] for i in range(0, len(candidates), BATCH_LINES)]
 
 
 def check_entries(

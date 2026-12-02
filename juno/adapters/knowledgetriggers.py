@@ -140,9 +140,4 @@ def merged_triggers(cfg: config.Config, text: str, wanted: list[str]) -> list[st
 def with_triggers(text: str, triggers: list[str]) -> str:
     """The file text with its `triggers:` front matter line set (the front matter made if
     the file has none)."""
-
-    value = "[" + ", ".join(triggers) + "]"
-    fields, _ = vaultfmt.parse_frontmatter(text)
-    if text.startswith("---") and fields:
-        return writegate.set_field(text, "triggers", value)
-    return writegate.frontmatter({"triggers": value}) + "\n" + text
+    return writegate.with_field(text, "triggers", "[" + ", ".join(triggers) + "]")

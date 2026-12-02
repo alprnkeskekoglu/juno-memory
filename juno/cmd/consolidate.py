@@ -1,12 +1,15 @@
 import argparse
+import collections
 import os
 from collections.abc import Mapping
 
 from juno import config
 from juno.adapters import gate, repos, stalefix, treefacts
+from juno.adapters.vaultview import DiskVault
 from juno.cmd import write
-from juno.core import consolidate, stale, vaultfmt
+from juno.core import consolidate, packfit, stale, vaultfmt
 from juno.core.errors import Refused
+from juno.core.packs import Caps
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -74,6 +77,49 @@ def gone_paths(facts: Facts, rel: str, text: str, line: str) -> list[str]:
     return gone
 
 
+def cut_numbers(
+    cfg: config.Config, rel: str, section: str, items: list[tuple[int, str]]
+) -> list[int]:
+    """Line numbers of the profile lines the pack leaves out now; [] for anything but a profile."""
+    repo = rel.removeprefix("projects/").removesuffix(".md")
+    if not rel.startswith("projects/") or "/" in repo:
+        return []
+    cut = packfit.cut_lines(DiskVault(cfg), Caps.from_config(cfg), repo, section)
+    left = collections.Counter(cut)
+    found: list[int] = []
+    for number, line in items:
+        if left[line] > 0:
+            left[line] -= 1
+            found.append(number)
+    return found
+
+
+def cut_report(
+    cfg: config.Config, rel: str, section: str, items: list[tuple[int, str]]
+) -> list[str]:
+    numbers = cut_numbers(cfg, rel, section, items)
+    if not numbers:
+        return []
+    text = dict(items)
+    how = (
+        "positional estimate, ranked trim is on"
+        if cfg.get_bool("packs", "ranked_trim")
+        else "oldest first"
+    )
+    out = [
+        f"{len(numbers)} lines do not reach the session (candidates come from the current cut "
+        f"of the pack, {how}; no injection log exists):"
+    ]
+    out += [f"  {n}: {text[n]}" for n in numbers]
+    ref = f"{rel}:{','.join(str(n) for n in numbers)}"
+    out.append(
+        f"  move lines to a knowledge file: juno knowledge move {ref} --topic <slug> "
+        '--triggers "a, b" --was <fragment> (one per line, in order) --evidence E'
+    )
+    out.append(f"  or drop one: juno forget {rel}:<line> --was <fragment> --evidence E")
+    return out
+
+
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     rel = args.file.strip().replace("\\", "/").lstrip("/")
     if not rel.endswith(".md") or ".." in rel.split("/"):
@@ -100,6 +146,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             + "--was <fragment> " * len(group)
             + '--evidence E "<one new line>"'
         )
+    if args.section:
+        out += cut_report(cfg, rel, args.section, items)
     facts = Facts(cfg)
     found = [(n, line, gone_paths(facts, rel, text, line)) for n, line in items]
     gone = [g for g in found if g[2]]

@@ -109,12 +109,28 @@ def active_topics(cfg: config.Config, sid: object) -> list[str]:
     return [n[len(prefix) - len("topic-") :] for n in names if n.startswith(prefix)]
 
 
-def claimer(cfg: config.Config, sid: object, agent: object) -> Any:
+def main_holds(cfg: config.Config, sid: object, name: str) -> bool:
+    path = marker(cfg, sid, None, name.removesuffix(".again"))
+    return path is not None and os.path.exists(path)
+
+
+def claimer(
+    cfg: config.Config, sid: object, agent: object, found: dict[str, list[str]] | None = None
+) -> Any:
     def attempt(name: str) -> bool:
+        if agent and name.startswith(topics.PITFALL_PREFIX) and main_holds(cfg, sid, name):
+            return False
         path = marker(cfg, sid, agent, name)
         won = path is not None and claim(path)
         if won:
-            firesio.record(cfg, name.removesuffix(".again"))
+            base = name.removesuffix(".again")
+            firesio.record(
+                cfg,
+                base,
+                ", ".join((found or {}).get(base, [])),
+                "subagent" if agent else "main",
+                str(sid),
+            )
             if not agent and name.startswith("topic-") and not name.endswith(".again"):
                 ledgerio.append(cfg, sid, {"ev": "topic_fired", "slug": name[len("topic-") :]})
         return won
@@ -139,7 +155,12 @@ def for_text(
         return ""
     seen = " ".join([text, *paths])
     again = frozenset(h[0] for h in hits if topics.repeats(h, seen, preset))
-    return topics.render(view, topics.ordered(hits), claimer(cfg, sid, agent), budget, 0, again)
+    haystack = topics.search_text(text, preset)
+    views = topics.path_views(paths, preset)
+    found = {h[0]: topics.matched_triggers(h, haystack, views) for h in hits}
+    return topics.render(
+        view, topics.ordered(hits), claimer(cfg, sid, agent, found), budget, 0, again
+    )
 
 
 def for_tool(cfg: config.Config, payload: dict[str, Any], budget: int) -> str:

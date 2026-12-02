@@ -62,8 +62,8 @@ class HookRefire(Base):
     def test_criterion_1_refires_only_on_the_repeated_error_and_once(self) -> None:
         self.assertEqual(self.count("python3 x/state.py batch"), 1)
         self.assertEqual(self.count("python3 other.py"), 0)
-        self.assertEqual(self.count("python3 other.py --note invalid stage"), 1)
-        self.assertEqual(self.count("python3 other.py --note invalid stage"), 0)
+        self.assertEqual(self.count("python3 x/state.py --note invalid stage"), 1)
+        self.assertEqual(self.count("python3 x/state.py --note invalid stage"), 0)
 
 
 def legacy_repeats(entry: list[Any], text: str) -> bool:

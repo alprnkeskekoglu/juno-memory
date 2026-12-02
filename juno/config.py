@@ -69,6 +69,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "stub_quiet_seconds": 1800,
         "hook_error_repeat": 3,
         "hook_error_window_hours": 24,
+        "fire_warn_7d": 300,
     },
     "retention": {
         "ledger_days": 7,

@@ -25,6 +25,7 @@ from juno.cmd import backlog as backlog_cmd
 from juno.cmd import snapshot
 from juno.core import backlog as bl
 from juno.core import (
+    consolidate,
     doctor_decisions,
     doctor_fit,
     doctor_links,
@@ -33,10 +34,12 @@ from juno.core import (
     doctor_topics,
     inject,
     notebody,
+    packfit,
     packs,
     retire,
     selfmodel,
     topics,
+    vaultfmt,
 )
 from juno.core import doctor_summary as ds
 from juno.core import doctor_vault as dv
@@ -174,6 +177,7 @@ def vault_checks(cfg: config.Config) -> list[Check]:
         view.read("rules/global.md"),
         cfg.get_int("caps", "pack_chars"),
         cfg.get_int("caps", "subagent_global_rules_chars"),
+        gotchas_cuts(cfg, view, sorted(profiles)),
     )
     out += index_checks(cfg)
     resolution = retire.resolve(scan_metas(cfg.vault, unreadable))
@@ -186,6 +190,23 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     out += doctor_decisions.decision_checks(moves, decisionmoveio.acks_to_move(cfg, moves))
     out += ds.unreadable_checks(sorted({*unreadable, *view.unreadable}))
     return out
+
+
+def gotchas_cuts(
+    cfg: config.Config, view: DiskVault, names: list[str]
+) -> dict[str, doctor_fit.Cut]:
+    caps = packs.Caps.from_config(cfg)
+    ranked = cfg.get_bool("packs", "ranked_trim")
+    preset = cfg.get_str("language", "preset")
+    found: dict[str, doctor_fit.Cut] = {}
+    for name in names:
+        body = vaultfmt.section(view.read(f"projects/{name}.md"), "Gotchas")
+        if len(body) <= caps.pack_chars:
+            continue
+        items = [(n, x) for n, x in enumerate(body.splitlines(), 1) if x.startswith("- ")]
+        cut = packfit.cut_lines(view, caps, name, "Gotchas")
+        found[name] = (len(cut), bool(consolidate.near_groups(items, preset)), ranked)
+    return found
 
 
 def index_checks(cfg: config.Config) -> list[Check]:
@@ -243,6 +264,8 @@ def content_checks(
         {name: text for name, (text, _) in knowledge.items()}, cfg.get_str("language", "preset")
     )
     out += doctor_topics.most_fired(firesio.top(cfg))
+    limit = cfg.get_int("thresholds", "fire_warn_7d")
+    out += doctor_topics.noisy(firesio.noisy(cfg, limit), limit)
     out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
     pending_threads = len(queues.pending(cfg, queues.THREADS))
     out += dv.thread_checks(

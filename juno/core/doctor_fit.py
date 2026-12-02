@@ -3,10 +3,31 @@ from collections.abc import Mapping
 from juno.core.vaultfmt import injected_rules, section
 
 Check = tuple[str, str, str]
+Cut = tuple[int, bool, bool]
+
+
+def next_step(name: str, cut: Cut) -> str:
+    count, duplicates, ranked = cut
+    said = f"{count} Gotchas lines do not reach the session"
+    said += " (positional estimate, ranked trim is on). " if ranked else ". "
+    if duplicates:
+        return said + (
+            f"Next: `juno consolidate projects/{name}.md --section Gotchas` "
+            "lists the near-duplicates to merge"
+        )
+    return said + (
+        f"Next: `juno consolidate projects/{name}.md --section Gotchas` lists them, then "
+        f'`juno knowledge move projects/{name}.md:<lines> --topic <slug> --triggers "a, b" '
+        "--was <fragment> --evidence E`"
+    )
 
 
 def pack_fit_checks(
-    profiles: Mapping[str, str], global_text: str, pack_chars: int, subagent_chars: int
+    profiles: Mapping[str, str],
+    global_text: str,
+    pack_chars: int,
+    subagent_chars: int,
+    cuts: Mapping[str, Cut] | None = None,
 ) -> list[Check]:
     out: list[Check] = []
     for name, text in sorted(profiles.items()):
@@ -15,8 +36,12 @@ def pack_fit_checks(
             if size > pack_chars:
                 said = f"projects/{name}.md {sec} is {size} chars but the pack budget is "
                 said += f"{pack_chars}; the oldest lines are cut. "
-                said += f"`juno consolidate projects/{name}.md --section {sec}` "
-                said += "lists lines to fix by hand"
+                cut = (cuts or {}).get(name) if sec == "Gotchas" else None
+                if cut and cut[0]:
+                    said += next_step(name, cut)
+                else:
+                    said += f"`juno consolidate projects/{name}.md --section {sec}` "
+                    said += "lists lines to fix by hand"
                 out.append(("WARN", "pack fit", said))
     size = len(injected_rules(global_text))
     if size > subagent_chars:
