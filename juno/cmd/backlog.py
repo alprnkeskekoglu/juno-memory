@@ -10,6 +10,7 @@ from juno.cmd import write
 from juno.cmd.write import Refused
 from juno.core import backlog as bl
 from juno.core import fold
+from juno.core.errors import EVIDENCE
 from juno.core.ledger import Segment
 
 LIST_CAP = 10
@@ -146,7 +147,7 @@ def verified_quote(cfg: config.Config, seg: Segment, raw: str) -> tuple[str, str
     quote = write.clean_line(cfg, fold.nfc(raw), "quote")
     minimum = cfg.get_int("caps", "quote_min_chars")
     if len(quote) < minimum:
-        raise Refused(f"quote is shorter than {minimum} characters")
+        raise Refused(f"quote is shorter than {minimum} characters", EVIDENCE)
     return write.find_prompt(cfg, seg, quote), quote
 
 

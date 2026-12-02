@@ -9,6 +9,7 @@ from juno.adapters import fs, gate, ledgerio, queues, store
 from juno.cmd import fix, gateio, write
 from juno.cmd.write import Refused
 from juno.core import fold, threadscan, writegate
+from juno.core.errors import LENGTH
 from juno.core.vaultfmt import THREAD_RE
 
 TEXT_CHARS = (10, 160)
@@ -73,7 +74,7 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
     text = write.clean_line(cfg, fold.nfc(args.text), "thread text")
     low, high = TEXT_CHARS
     if not low <= len(text) <= high:
-        raise Refused(f"thread text must be {low}-{high} characters")
+        raise Refused(f"thread text must be {low}-{high} characters", LENGTH)
     if "[" in text:
         raise Refused("thread text must not contain '['")
     path = threads_path(cfg)

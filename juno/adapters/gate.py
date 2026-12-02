@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from juno import config
 from juno.adapters import fs, ledgerio, store, writelog
 from juno.core import fold, nativememory, privacy, writegate
-from juno.core.errors import Refused
+from juno.core.errors import CAP, EVIDENCE, FORMAT, PATH, Refused
 from juno.core.ledger import Segment
 
 
@@ -24,7 +24,7 @@ def prefixes(cfg: config.Config) -> list[str]:
 def scan_text(cfg: config.Config, text: str, label: str) -> str:
     value = "\n".join(" ".join(line.split()) for line in fold.nfc(text).strip().splitlines())
     if not value:
-        raise Refused(f"{label} is empty")
+        raise Refused(f"{label} is empty", FORMAT)
     return privacy.check(value, label, prefixes(cfg))
 
 
@@ -47,7 +47,8 @@ def anchor(
     if user_only:
         raise Refused(
             f"{label} must be words you typed or chose in this segment "
-            f"(at least {cfg.get_int('caps', 'quote_min_chars')} characters, verbatim)"
+            f"(at least {cfg.get_int('caps', 'quote_min_chars')} characters, verbatim)",
+            EVIDENCE,
         )
     kind, _, name = text.partition(":")
     if kind == "repo" and name in seg.repos:
@@ -56,7 +57,8 @@ def anchor(
         return f"ticket {name.upper()}"
     raise Refused(
         f"{label} is not anchored in this session: quote words typed or chosen in this "
-        "segment, or give repo:<name> or ticket:<KEY> that the session touched"
+        "segment, or give repo:<name> or ticket:<KEY> that the session touched",
+        EVIDENCE,
     )
 
 
@@ -64,21 +66,23 @@ def import_evidence(source: str) -> str:
     """Evidence of the native-memory import. Only juno/cmd/import_memory.py calls this; `anchor`
     never accepts an `import:` string, so no verb argument can claim it."""
     if not nativememory.SOURCE_RE.match(source):
-        raise Refused("import evidence must look like import:memory/<project>/<file>.md")
+        raise Refused("import evidence must look like import:memory/<project>/<file>.md", EVIDENCE)
     return source
 
 
 def scan_evidence(cfg: config.Config, text: str | None, label: str) -> str:
     value = " ".join(fold.nfc(text).split())
     if not value:
-        raise Refused(f"{label} is required")
+        raise Refused(f"{label} is required", EVIDENCE)
     return privacy.check(value, label, prefixes(cfg))
 
 
 def vault_file(cfg: config.Config, rel: str) -> str:
     path = store.vault_file(cfg, rel)
     if path is None:
-        raise Refused(f"{rel} is not a plain vault path (outside the vault or through a symlink)")
+        raise Refused(
+            f"{rel} is not a plain vault path (outside the vault or through a symlink)", PATH
+        )
     return path
 
 
@@ -96,7 +100,8 @@ def check_run_cap(cfg: config.Config, seg: Segment) -> None:
         raise Refused(
             f"this session already made {limit} vault writes (the cap is {limit}); it can be "
             'raised only with `juno cap raise --by N --evidence "<user\'s words>"` after the '
-            "user approves, or by [caps] run_max in juno.toml"
+            "user approves, or by [caps] run_max in juno.toml",
+            CAP,
         )
 
 

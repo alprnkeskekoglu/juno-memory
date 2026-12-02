@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from juno.core import fold, privacy
 from juno.core.detect import Tickets
-from juno.core.errors import Refused
+from juno.core.errors import LENGTH, Refused
 from juno.core.redact import find_secrets
 from juno.core.vaultfmt import Fields, parse_frontmatter, search_unfenced
 
@@ -38,7 +38,7 @@ def check_private(text: str, label: str) -> str:
 def checked_line(raw: str, label: str, low: int, high: int) -> str:
     value = privacy.clean_line(raw, label)
     if not low <= len(value) <= high:
-        raise Refused(f"{label} must be {low}-{high} characters")
+        raise Refused(f"{label} must be {low}-{high} characters", LENGTH)
     return value
 
 

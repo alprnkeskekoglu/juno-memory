@@ -30,6 +30,7 @@ LISTS_RE = re.compile(r"\b(lists?|shows?|pending)\b")
 SCANNED = (
     "juno/cmd/doctor.py",
     "juno/cmd/doctor_vault.py",
+    "juno/cmd/doctor_health.py",
     "juno/core/doctor_vault.py",
     "juno/core/doctor_runs.py",
     "juno/core/doctor_summary.py",

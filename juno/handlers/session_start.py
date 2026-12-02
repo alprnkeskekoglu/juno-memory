@@ -6,6 +6,7 @@ from juno import config, hookcore
 from juno.adapters import (
     armsio,
     cardjob,
+    healthio,
     ledgerio,
     prune,
     reportauto,
@@ -85,6 +86,15 @@ def weekly_report_line(cfg: config.Config) -> str:
     except OSError as exc:
         store.log_error(cfg, "weekly-report", exc)
         return ""
+
+
+def silence_line(cfg: config.Config, sid: str) -> str:
+    try:
+        line = healthio.notice(cfg, sid)
+    except OSError as exc:
+        store.log_error(cfg, "health", exc)
+        return ""
+    return inject.trim(inject.neutralize(line), 300, "health") if line else ""
 
 
 def stalefix_line(cfg: config.Config) -> str:
@@ -180,6 +190,7 @@ def session_context(
             lines.append(hook_error_line(cfg))
             lines.append(weekly_report_line(cfg))
             lines.append(stalefix_line(cfg))
+            lines.append(silence_line(cfg, sid))
     blocks = [inject.context_block(lines)]
     if not compact:
         with steps.step("general"):

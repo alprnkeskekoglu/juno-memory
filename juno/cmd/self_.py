@@ -5,7 +5,7 @@ from juno import config
 from juno.adapters import gate
 from juno.cmd import fix, gateio, write
 from juno.core import selfguard, selfmodel, writegate
-from juno.core.errors import Refused
+from juno.core.errors import EVIDENCE, Refused
 
 FILES = ("values", "decisions", "communication", "tensions")
 QUOTE_MAX = 200
@@ -40,7 +40,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     if problem:
         raise Refused(f"self line refused ({problem}): record working behaviour only")
     if len(quote) > QUOTE_MAX or "·" in quote:
-        raise Refused(f"evidence must be a verbatim part of at most {QUOTE_MAX} characters")
+        raise Refused(
+            f"evidence must be a verbatim part of at most {QUOTE_MAX} characters", EVIDENCE
+        )
     rel, today = f"self/{args.file}.md", write.today()
     line = f'- {text} · {today} · src: user {pid[:8]} · "{quote}"'
     with write.locked(cfg):

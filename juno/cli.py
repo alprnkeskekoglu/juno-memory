@@ -94,6 +94,7 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
         sys.stderr.write(f"juno: unknown verb {verb!r}\n\n{top_help()}")
         return 2
     args = build_parser(verb).parse_args(argv[1:])
+    args.juno_verb = verb
     module = importlib.import_module(f"juno.cmd.{VERBS[verb][0]}")
     code: int = module.run(args, env)
     return code

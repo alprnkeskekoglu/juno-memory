@@ -27,6 +27,34 @@ class Mod(SandboxCase):
         done = node(os.path.join(UI, "test", "format.test.mjs"))
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "ok"), done.stderr)
 
+    def test_silent_item_tests_pass(self) -> None:
+        done = node(os.path.join(UI, "test", "silent.test.mjs"))
+        self.assertEqual(
+            (done.returncode, done.stdout.strip()), (0, "silent.test.mjs ok"), done.stderr
+        )
+
+    def test_status_record_carries_silent_only_when_given(self) -> None:
+        kwargs = {
+            "sid": SID,
+            "now": time.time(),
+            "previous": {},
+            "repo": None,
+            "ticket": None,
+            "card_dirty": False,
+            "card_auto": True,
+            "card_path": None,
+            "packs_injected": 0,
+            "packs_cap": 4,
+            "rules_added_segment": 0,
+            "writes": 0,
+            "write_cap": 50,
+            "errors_24h": 0,
+            "last_error": None,
+        }
+        self.assertNotIn("silent", status.build_status(**kwargs))
+        found = status.build_status(**kwargs, silent={"days": 3, "cause": "no repo root", "x": 1})
+        self.assertEqual(found["silent"], {"days": 3, "cause": "no repo root"})
+
     def read(self, sid: str = SID, state: str | None = None) -> dict:
         done = node(os.path.join(UI, "test", "read-status.mjs"), self.sb.home, state or "", sid)
         self.assertEqual(done.returncode, 0, done.stderr)

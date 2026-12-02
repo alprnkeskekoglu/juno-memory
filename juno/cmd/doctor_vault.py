@@ -5,7 +5,7 @@ import time
 from collections import Counter
 from typing import Any
 
-from juno import config, paths
+from juno import config
 from juno.adapters import (
     cardjob,
     decisionmoveio,
@@ -23,7 +23,7 @@ from juno.adapters import (
 from juno.adapters import status as status_io
 from juno.adapters.vaultview import DiskVault, scan_metas
 from juno.cmd import backlog as backlog_cmd
-from juno.cmd import snapshot
+from juno.cmd import doctor_health, snapshot
 from juno.core import backlog as bl
 from juno.core import (
     consolidate,
@@ -353,72 +353,6 @@ def runs_checks(cfg: config.Config) -> list[Check]:
     return out + dv.learning_checks(rows, pending, now)
 
 
-def tilde(cfg: config.Config, path: str) -> str:
-    home = paths.home(cfg.env)
-    return "~" + path[len(home) :] if store.is_within(path, home) else path
-
-
-def toml_list(items: list[str]) -> str:
-    return "[" + ", ".join(json.dumps(i) for i in items) + "]"
-
-
-def outside_repos(cfg: config.Config, roots: list[str]) -> list[str]:
-    found: dict[str, None] = {}
-    real_roots = [os.path.realpath(r) for r in roots]
-    for sid in ledgerio.ledger_ids(cfg):
-        cwd = ledgerio.fold(cfg, sid).cwd
-        directory = repos.existing_dir(os.path.realpath(cwd)) if cwd else None
-        dirs = repos.git_dirs(directory) if directory else None
-        top = os.path.realpath(dirs[2]) if dirs else ""
-        if not top or top == os.path.realpath(paths.home(cfg.env)) or repos.guarded(cfg, top):
-            continue
-        name = store.norm(os.path.basename(top))
-        if name in repos.excluded(cfg) or any(store.is_within(top, r) for r in real_roots):
-            continue
-        found[top] = None
-    return list(found)
-
-
-def repo_root_checks(cfg: config.Config) -> list[Check]:
-    roots = cfg.repo_roots()
-    outside = outside_repos(cfg, roots)
-    home = os.path.realpath(paths.home(cfg.env))
-    parents = sorted(
-        {os.path.dirname(t) for t in outside} - {home}, key=lambda p: (-p.count(os.sep), p)
-    )
-    in_home = sum(os.path.dirname(t) == home for t in outside)
-    line = toml_list([tilde(cfg, p) for p in [*parents, *roots]])
-    if outside:
-        shown = ", ".join(tilde(cfg, t) for t in outside[:3])
-        fix = f"set `[repos] roots = {line}`" if parents else "no root to suggest"
-        if in_home:
-            fix += (
-                f'; {in_home} of them sit directly in your home folder, and roots = ["~"] '
-                "would make every git folder there a repo: set it by hand and list the ones "
-                "to skip in [repos] exclude"
-            )
-        return [
-            (
-                "WARN",
-                "repos",
-                f"{len(outside)} recent session folders are git repos outside every "
-                f"[repos] roots entry ({shown}), so they get no repo profile or repo evidence; "
-                + fix,
-            )
-        ]
-    if not roots:
-        listed = ", ".join(tilde(cfg, r) for r in cfg.configured_roots()) or "none"
-        return [
-            (
-                "WARN",
-                "repos",
-                f"none of the configured [repos] roots exists ({listed}), so no repo is ever "
-                "detected; set `[repos] roots = [...]` to the folders that hold your repos",
-            )
-        ]
-    return []
-
-
 def shadow_checks(cfg: config.Config) -> list[Check]:
     path = os.path.join(cfg.state, "shadow.jsonl")
     enabled = cfg.get_bool("shadow", "enabled")
@@ -481,7 +415,9 @@ def collect(cfg: config.Config, run_probe: bool) -> list[Check]:
     out += backlog_checks(cfg)
     out += runs_checks(cfg)
     out += doctor_runs.session_end_checks(cardjob.read_decisions(cfg), time.time())
-    out += repo_root_checks(cfg)
+    out += doctor_health.pipeline_checks(cfg)
+    out += doctor_health.refusal_checks(cfg)
+    out += doctor_health.repo_root_checks(cfg)
     out += shadow_checks(cfg)
     out += queue_checks(cfg)
     out += self_checks(cfg)

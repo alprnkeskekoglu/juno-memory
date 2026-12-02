@@ -9,6 +9,7 @@ from juno.adapters import status as status_io
 from juno.cmd import write
 from juno.cmd.write import Refused
 from juno.core import candidates, fold, nativememory, rulepolicy, topics
+from juno.core.errors import LENGTH
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry, rule_entries, rule_scope, set_pinned
 
@@ -73,7 +74,9 @@ def read(cfg: config.Config, relpath: str) -> str:
 def rule_text(cfg: config.Config, raw: str) -> str:
     rule = write.clean_line(cfg, raw, "rule")
     if len(rule) > cfg.get_int("caps", "rule_max_chars"):
-        raise Refused(f"rule is longer than {cfg.get_int('caps', 'rule_max_chars')} characters")
+        raise Refused(
+            f"rule is longer than {cfg.get_int('caps', 'rule_max_chars')} characters", LENGTH
+        )
     return rule
 
 

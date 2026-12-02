@@ -10,7 +10,7 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import fs, interpreter, nativescan, schedule, vault
-from juno.cmd import common, import_memory
+from juno.cmd import common, import_memory, init_roots
 from juno.cmd.common import say
 from juno.core import interp, migrate, settings_merge, shim, tomlio
 from juno.core.errors import Refused
@@ -416,9 +416,11 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     say(plugin_status(settings))
     if dry and not refused:
         offer_memory_import(cfg, True)
+        init_roots.offer_repo_roots(cfg, env, True, False)
     if not dry and not refused:
         offer_status_band(config.load(env), settings)
         offer_output_style(config.load(env), settings)
         offer_stale_fix(config.load(env), env)
         offer_memory_import(config.load(env))
+        init_roots.offer_repo_roots(config.load(env), env, False, interactive())
     return 2 if refused else 0

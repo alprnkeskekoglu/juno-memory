@@ -34,8 +34,9 @@ def build_status(
     last_error: Mapping[str, Any] | None,
     rule: Mapping[str, Any] | None = None,
     reminded: bool = False,
+    silent: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    status: dict[str, Any] = {
         "v": STATUS_VERSION,
         "updated": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now)),
         "segment_id": sid,
@@ -56,3 +57,6 @@ def build_status(
         "errors_24h": errors_24h,
         "last_error": dict(last_error) if last_error else None,
     }
+    if silent:
+        status["silent"] = {"days": silent["days"], "cause": silent["cause"]}
+    return status

@@ -341,6 +341,9 @@ export function line2Items(status, usage, nowMs, seen, o = {}) {
   if (status?.errors_24h > 0) {
     items.push(seg(`${g.warn} ${status.errors_24h} hook errors in 24h ${g.dash} juno doctor`, { c: 'red', press: 'doctor' }))
   }
+  if (Number.isFinite(status?.silent?.days) && status.silent.days > 0) {
+    items.push(seg(`${g.warn} no memory written in ${Math.round(status.silent.days)}d ${g.dash} juno doctor`, { c: ORANGE, press: 'doctor' }))
+  }
   if (status?.card_dirty && !status.card_auto) {
     items.push(seg(`${g.mark} handoff card out of date${status.card_path ? ': ' + status.card_path : ''}`, { c: ORANGE, press: 'card-stale' }))
   }

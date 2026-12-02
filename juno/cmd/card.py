@@ -7,7 +7,7 @@ from juno.adapters import gate, ledgerio
 from juno.cmd import cardsettle, gateio, write
 from juno.core import cardfmt, cardtarget, routing, writegate
 from juno.core.cardsettle import spans as cardsettle_spans
-from juno.core.errors import Refused
+from juno.core.errors import LENGTH, Refused
 from juno.core.ledger import Segment
 
 MIN_LINES, MAX_LINES = 2, 5
@@ -60,7 +60,9 @@ def build(cfg: config.Config, args: argparse.Namespace, target: routing.Target, 
         raise Refused(f"a card has {MIN_LINES}-{MAX_LINES} lines")
     label = gate.scan_text(cfg, args.label, "label")
     if "·" in label or "\n" in label or len(label) > LABEL_MAX:
-        raise Refused(f"label must be one line of at most {LABEL_MAX} characters, without '·'")
+        raise Refused(
+            f"label must be one line of at most {LABEL_MAX} characters, without '·'", LENGTH
+        )
     bare = cardfmt.bare_links(args.links or "")
     if bare:
         raise Refused(

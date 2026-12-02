@@ -45,7 +45,7 @@ def parse_batch(cfg: config.Config, raw: str) -> list[Row]:
                 raise Refused('must be an object with exactly "section", "key" and "line"')
             rows.append(clean_row(cfg, data["section"], data["key"], data["line"]))
         except Refused as error:
-            raise Refused(f"--batch-file row {number}: {error}") from None
+            raise Refused(f"--batch-file row {number}: {error}", error.code, error.kind) from None
     seen: set[tuple[str, str]] = set()
     for number, row in enumerate(rows, 1):
         pair = (row.section, row.key)
@@ -87,6 +87,7 @@ def run_log(cfg: config.Config, key: str, args: argparse.Namespace) -> int:
         with write.locked(cfg):
             res, added, replaced = taskio.put_rows(cfg, seg, key, rows, evidence, day)
     except Refused as error:
+        write.refused(cfg, args, error)
         say(checks.refusal_line(str(error)))
         return 2
     except OSError as error:

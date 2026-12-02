@@ -11,7 +11,10 @@ from juno.adapters import (
     cardjob,
     evalio,
     fs,
+    healthio,
     keysbackfill,
+    ledgerio,
+    refusallog,
     shadowio,
     status,
     store,
@@ -185,6 +188,13 @@ def collect(
         "prev_cues": cued(last),
         "asks": inside(asklog.read(cfg.state), "t", start, end),
         "runs": inside(cardjob.read_runs(cfg), "t", start, end),
+        "ends": inside(cardjob.read_decisions(cfg), "t", start, end),
+        "meaningful": [
+            sid
+            for sid in healthio.meaningful_sids(cfg, now, 30, "")
+            if start <= ledgerio.mtime(cfg, sid) < end
+        ],
+        "refusals": inside(refusallog.read(cfg), "t", start, end),
         "hook_errors": hook_errors(cfg, start, end),
         "writes": write_records(cfg, start, end),
         "pitfall_repeats": pitfall_repeats(cfg, start, end),

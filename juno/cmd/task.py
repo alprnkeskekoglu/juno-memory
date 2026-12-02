@@ -76,6 +76,7 @@ def run_set(cfg: config.Config, key: str, args: argparse.Namespace) -> int:
     try:
         seg = write.guard(cfg)
     except Refused as error:
+        write.refused(cfg, args, error)
         say(checks.refusal_line(str(error)))
         return 2
     if vault.status(cfg.vault) != "juno":
@@ -99,6 +100,8 @@ def run_set(cfg: config.Config, key: str, args: argparse.Namespace) -> int:
         with write.locked(cfg):
             res = taskio.write_fields(cfg, seg, key, updates)
     except (OSError, Refused) as error:
+        if isinstance(error, Refused):
+            write.refused(cfg, args, error)
         return fail(f"cannot write {taskio.rel(key)}: {error}")
     verb = "created" if existing is None else "updated"
     suffix = f" (write {res.id}; revert with `juno undo {res.id}`)" if res.id else ""

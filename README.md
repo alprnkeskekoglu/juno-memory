@@ -215,6 +215,8 @@ Settings live in `juno.toml`. Every key has a default and nothing is required. T
 | `[jira] prefixes` | `[]` | ticket key prefixes such as `["DEF"]`. Empty means Jira is off: no ticket detection |
 | `[jira] base_url` | `""` | used only to build links to tickets |
 | `[repos] roots` | `["~/projects", "~/code", "~/src"]` | folders whose subfolders are treated as repos (each only when it exists) |
+| `[thresholds] silent_days`, `silent_sessions` | `3`, `3` | `juno doctor` (and one SessionStart line a week) says so when at least `silent_sessions` meaningful sessions in the last `silent_days` days produced no card run, stub or write; `silent_sessions = 0` turns it off. Edits count toward "meaningful" only when the session ran in a repo under `[repos] roots` |
+| `[thresholds] refusal_warn_7d` | `10` | `juno doctor` warns when this many writes were refused in 7 days and they outnumber the writes that went through |
 | `[language] preset` | `none` | `tr` adds Turkish folding and cues |
 | `[threads] gh_owner` | `""` | GitHub owner for pull request lookups. Empty means no `gh` call |
 | `[handoff] mode` | `end` | `end` writes the card at session end; `reminder` only reminds the assistant to write one |

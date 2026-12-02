@@ -70,6 +70,9 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "hook_error_repeat": 3,
         "hook_error_window_hours": 24,
         "fire_warn_7d": 300,
+        "silent_days": 3,
+        "silent_sessions": 3,
+        "refusal_warn_7d": 10,
     },
     "retention": {
         "ledger_days": 7,

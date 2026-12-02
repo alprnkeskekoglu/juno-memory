@@ -7,8 +7,9 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import checks, fs, ledgerio, queues
+from juno.adapters import checks, fs, ledgerio, queues, refusallog
 from juno.core import fold, privacy
+from juno.core.errors import BUSY, EVIDENCE, SESSION
 from juno.core.errors import Refused as Refused
 from juno.core.ledger import Segment
 
@@ -31,13 +32,13 @@ def locked(cfg: config.Config, seconds: float = LOCK_SECONDS) -> Iterator[None]:
         with fs.locked(lock_path(cfg), seconds):
             yield
     except TimeoutError:
-        raise Refused("the vault is busy (vault.lock held); retry in a moment") from None
+        raise Refused("the vault is busy (vault.lock held); retry in a moment", BUSY) from None
 
 
 def guard(cfg: config.Config) -> Segment:
     reason = checks.write_refusal(cfg)
     if reason:
-        raise Refused(reason)
+        raise Refused(reason, SESSION)
     return ledgerio.fold(cfg, cfg.env["CLAUDE_CODE_SESSION_ID"])
 
 
@@ -49,7 +50,7 @@ def guard_job(cfg: config.Config, name: str, rid: str) -> Segment:
         raise Refused(f"{name!r} is not a known job")
     reason = checks.job_refusal(cfg)
     if reason:
-        raise Refused(reason)
+        raise Refused(reason, SESSION)
     return ledgerio.fold(cfg, f"{checks.JOB_PREFIX}{name}-{rid}")
 
 
@@ -64,7 +65,8 @@ def find_prompt(cfg: config.Config, seg: Segment, quote: str) -> str:
             return pid
     raise Refused(
         "quote is not a verbatim part of any prompt typed or AskUserQuestion answer chosen "
-        "in this segment"
+        "in this segment",
+        EVIDENCE,
     )
 
 
@@ -77,7 +79,7 @@ def match_quote(cfg: config.Config, seg: Segment, quote: str, rule: str) -> str:
         cfg.get_int("caps", "quote_min_chars"),
     )
     if problem:
-        raise Refused(problem)
+        raise Refused(problem, EVIDENCE)
     return find_prompt(cfg, seg, quote)
 
 
@@ -91,7 +93,8 @@ def require_chosen(cfg: config.Config, seg: Segment, items: list[queues.Item]) -
     if unchosen:
         raise Refused(
             f"the user did not choose {', '.join(unchosen)} in this segment: each id must appear "
-            "in a prompt the user typed or an AskUserQuestion answer the user chose"
+            "in a prompt the user typed or an AskUserQuestion answer the user chose",
+            EVIDENCE,
         )
 
 
@@ -106,6 +109,18 @@ def emit(args: argparse.Namespace, data: Any, text: str) -> None:
         print(text)
 
 
+def verb_of(args: argparse.Namespace) -> str:
+    verb = str(getattr(args, "juno_verb", "") or "unknown")
+    action = getattr(args, "action", None)
+    return f"{verb} {action}" if isinstance(action, str) else verb
+
+
+def refused(cfg: config.Config, args: argparse.Namespace, error: BaseException) -> None:
+    """Log a refusal unless the run was a dry run, which must leave the state untouched."""
+    if not getattr(args, "dry_run", False):
+        refusallog.record(cfg, verb_of(args), error)
+
+
 def execute(
     args: argparse.Namespace,
     env: Mapping[str, str],
@@ -115,6 +130,7 @@ def execute(
     try:
         return body(cfg)
     except (Refused, queues.QueueError) as error:
+        refused(cfg, args, error)
         if getattr(args, "json", False):
             print(json.dumps({"error": str(error)}))
         else:
