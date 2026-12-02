@@ -2,9 +2,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from juno.core.vaultfmt import CARD_HEAD_RE, parse_frontmatter
+from juno.core.vaultfmt import CARD_HEAD_RE, FENCE_RE, parse_frontmatter
 
-FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 FROM_RE = re.compile(r"^## From handoffs/")
 
 

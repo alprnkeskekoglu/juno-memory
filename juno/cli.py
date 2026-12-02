@@ -62,6 +62,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "privacy": ("privacy", "acknowledge an id finding on a line, or list the acknowledged ones"),
     "voice": ("voice", "import past messages into the writing voice, forget a batch, status"),
     "undo": ("undo", "revert a write by its id"),
+    "writes": ("writes", "list recorded writes with their undo ids (read-only)"),
     "cap": ("cap", "show or (user-approved) raise this session's write cap"),
     "decay": ("decay", "list vault files with no recorded use (read-only)"),
     "report": ("report", "write the weekly report to _generated/reports (no model call)"),

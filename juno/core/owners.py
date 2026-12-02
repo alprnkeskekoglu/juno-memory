@@ -2,7 +2,7 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from juno.core import fold, taskfile, writegate
+from juno.core import fold, taskfile, vaultfmt, writegate
 from juno.core.detect import Tickets
 
 HEADING_RE = re.compile(r"^#{1,2}\s")
@@ -53,7 +53,8 @@ def merged_decisions(owner_section: str, *legacy_currents: str) -> list[str]:
 
 def heading_index(lines: list[str], name: str) -> int | None:
     want = re.compile(r"^##\s+" + re.escape(name) + r"\s*$")
-    return next((i for i, x in enumerate(lines) if want.match(x)), None)
+    mask = vaultfmt.fence_mask(lines)
+    return next((i for i, x in enumerate(lines) if not mask[i] and want.match(x)), None)
 
 
 def ensure_section(text: str, name: str, first: bool = True) -> str:
@@ -64,7 +65,10 @@ def ensure_section(text: str, name: str, first: bool = True) -> str:
     fm_end = taskfile.frontmatter_end(lines)
     if fm_end is not None:
         start = fm_end + 1
-    nxt = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), None)
+    mask = vaultfmt.fence_mask(lines)
+    nxt = next(
+        (i for i in range(start, len(lines)) if not mask[i] and lines[i].startswith("## ")), None
+    )
     if first and nxt is not None:
         return "\n".join([*lines[:nxt], f"## {name}", "", *lines[nxt:]])
     body = text.rstrip("\n")
@@ -76,7 +80,11 @@ def set_section_lines(text: str, name: str, lines: list[str]) -> str:
     parts = text.split("\n")
     head = heading_index(parts, name)
     assert head is not None
-    end = next((i for i in range(head + 1, len(parts)) if HEADING_RE.match(parts[i])), len(parts))
+    mask = vaultfmt.fence_mask(parts)
+    end = next(
+        (i for i in range(head + 1, len(parts)) if not mask[i] and HEADING_RE.match(parts[i])),
+        len(parts),
+    )
     old = parts[head + 1 : end]
     blanks = 0
     while blanks < len(old) and old[len(old) - 1 - blanks] == "":
@@ -102,7 +110,11 @@ def archive_append(text: str, topic: str, lines: list[str]) -> str:
     parts = ensure_section(text, "History", first=False).split("\n")
     head = heading_index(parts, "History")
     assert head is not None
-    end = next((i for i in range(head + 1, len(parts)) if HEADING_RE.match(parts[i])), len(parts))
+    mask = vaultfmt.fence_mask(parts)
+    end = next(
+        (i for i in range(head + 1, len(parts)) if not mask[i] and HEADING_RE.match(parts[i])),
+        len(parts),
+    )
     last = end
     while last > head + 1 and parts[last - 1] == "":
         last -= 1

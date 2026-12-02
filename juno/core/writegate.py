@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 
-from juno.core import fold
+from juno.core import fold, vaultfmt
 from juno.core.errors import Refused
 
 RUN_MAX = 100
@@ -152,17 +152,22 @@ def add_item(
 ) -> tuple[str, str]:
     lines = (text or base).splitlines()
     start, end = 0, len(lines)
+    mask = vaultfmt.fence_mask(lines)
     if section is not None:
         head = f"## {section}"
-        at = next((i for i, x in enumerate(lines) if x.strip() == head), None)
+        at = next((i for i, x in enumerate(lines) if not mask[i] and x.strip() == head), None)
         if at is None:
             while lines and not lines[-1].strip():
                 lines.pop()
             lines += ["", head, ""]
             at = len(lines) - 2
         start = at + 1
-        end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
-    items = [i for i in range(start, end) if lines[i].startswith("- ")]
+        mask = vaultfmt.fence_mask(lines)
+        end = next(
+            (i for i in range(start, len(lines)) if not mask[i] and lines[i].startswith("## ")),
+            len(lines),
+        )
+    items = [i for i in range(start, end) if lines[i].startswith("- ") and not mask[i]]
     found = duplicate([core_text(lines[i]) for i in items], core_text(line), preset)
     if found:
         index, exact = found

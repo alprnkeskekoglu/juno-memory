@@ -1,3 +1,4 @@
+import shlex
 from collections.abc import Mapping
 
 from juno.core.vaultfmt import injected_rules, section
@@ -8,16 +9,16 @@ Cut = tuple[int, bool, bool]
 
 def next_step(name: str, cut: Cut) -> str:
     count, duplicates, ranked = cut
+    rel = shlex.quote(f"projects/{name}.md")
     said = f"{count} Gotchas lines do not reach the session"
     said += " (positional estimate, ranked trim is on). " if ranked else ". "
     if duplicates:
         return said + (
-            f"Next: `juno consolidate projects/{name}.md --section Gotchas` "
-            "lists the near-duplicates to merge"
+            f"Next: `juno consolidate {rel} --section Gotchas` lists the near-duplicates to merge"
         )
     return said + (
-        f"Next: `juno consolidate projects/{name}.md --section Gotchas` lists them, then "
-        f'`juno knowledge move projects/{name}.md:<lines> --topic <slug> --triggers "a, b" '
+        f"Next: `juno consolidate {rel} --section Gotchas` lists them, then "
+        f'`juno knowledge move {rel}:<lines> --topic <slug> --triggers "a, b" '
         "--was <fragment> --evidence E`"
     )
 
@@ -40,7 +41,9 @@ def pack_fit_checks(
                 if cut and cut[0]:
                     said += next_step(name, cut)
                 else:
-                    said += f"`juno consolidate projects/{name}.md --section {sec}` "
+                    said += (
+                        f"`juno consolidate {shlex.quote(f'projects/{name}.md')} --section {sec}` "
+                    )
                     said += "lists lines to fix by hand"
                 out.append(("WARN", "pack fit", said))
     size = len(injected_rules(global_text))

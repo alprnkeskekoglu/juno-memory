@@ -37,7 +37,11 @@ def take_line(text: str, section: str, number: int) -> tuple[str, str]:
     start = owners.heading_index(lines, section)
     if start is None:
         raise Refused(f"no ## {section} section to supersede from")
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    mask = vaultfmt.fence_mask(lines)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if not mask[i] and lines[i].startswith("## ")),
+        len(lines),
+    )
     items = [i for i in range(start + 1, end) if lines[i].startswith("- ")]
     if number > len(items):
         raise Refused(f"--supersedes {number}: ## {section} has {len(items)} lines")

@@ -436,6 +436,10 @@ def error_checks(cfg: config.Config) -> list[Check]:
     return dv.error_checks(count, last, len(status_io.repeated_errors(cfg)))
 
 
+def queue_checks(cfg: config.Config) -> list[Check]:
+    return dv.queue_checks(queues.set_aside_files(cfg))
+
+
 def self_checks(cfg: config.Config) -> list[Check]:
     files = selfio.texts(cfg)
     return [("INFO", "self", selfmodel.summary_text(files))] if selfmodel.summary(files)[0] else []
@@ -463,6 +467,7 @@ def collect(cfg: config.Config, run_probe: bool) -> list[Check]:
     out += dv.session_end_checks(cardjob.read_decisions(cfg), time.time())
     out += repo_root_checks(cfg)
     out += shadow_checks(cfg)
+    out += queue_checks(cfg)
     out += self_checks(cfg)
     out += snapshot_checks(cfg)
     out += dv.synthetic_checks(ledgerio.synthetic_report(cfg))

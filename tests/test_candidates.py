@@ -57,6 +57,37 @@ class QueueApi(CardCase):
         )
         self.assertEqual([i["id"] for i in queues.pending(cfg, queues.RULES)], [items[1]["id"]])
 
+    def test_update_sets_an_unreadable_queue_aside_instead_of_overwriting(self) -> None:
+        cfg = self.cfg()
+        target = queues.path(cfg, queues.RULES)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        for broken in ("{not json", json.dumps({"v": 99, "items": []})):
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(broken)
+            queues.update(cfg, queues.RULES, lambda q: q.append(pending_rule(1)))
+            self.assertEqual(len(queues.read(cfg, queues.RULES)), 1)
+            os.remove(target)
+        folder = os.path.dirname(target)
+        kept = []
+        for name in queues.set_aside_files(cfg):
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                kept.append(handle.read())
+        self.assertEqual(sorted(kept), sorted(["{not json", json.dumps({"v": 99, "items": []})]))
+
+    def test_oversized_queue_is_set_aside(self) -> None:
+        cfg = self.cfg()
+        target = queues.path(cfg, queues.THREADS)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write(" " * (queues.THREADS.max_bytes + 1))
+        queues.update(cfg, queues.THREADS, lambda q: None)
+        self.assertTrue(os.path.exists(target + ".bad"))
+
+    def test_missing_queue_is_not_set_aside(self) -> None:
+        cfg = self.cfg()
+        queues.update(cfg, queues.RULES, lambda q: q.append(pending_rule(1)))
+        self.assertEqual(queues.set_aside_files(cfg), [])
+
     def test_ids_are_validated_per_kind(self) -> None:
         with self.assertRaises(queues.QueueError):
             queues.clean_ids(queues.THREADS, ["r123456"])

@@ -284,6 +284,25 @@ class Collected(WriteCase):
             set(),
         )
 
+    def test_pack_fit_hint_quotes_a_spaced_profile_name(self) -> None:
+        big = "## Gotchas\n" + "- " + "x" * 300 + "\n"
+        out = doctor_fit.pack_fit_checks(
+            {"my app": big}, "", 100, 100, {"my app": (2, False, False)}
+        )
+        self.assertIn("juno consolidate 'projects/my app.md' --section Gotchas", out[0][2])
+        plain = doctor_fit.pack_fit_checks({"app": big}, "", 100, 100, {"app": (2, True, False)})
+        self.assertIn("juno consolidate projects/app.md --section Gotchas", plain[0][2])
+
+    def test_set_aside_queue_files_are_listed(self) -> None:
+        self.assertNotIn("queues", self.doctor()[1])
+        cards = os.path.join(self.sb.state, "cards")
+        os.makedirs(cards, exist_ok=True)
+        with open(os.path.join(cards, "candidates.json.bad"), "w", encoding="utf-8") as handle:
+            handle.write("{")
+        rows = self.doctor()[1]["queues"]
+        self.assertEqual(rows[0][0], "WARN")
+        self.assertIn("candidates.json.bad", rows[0][1])
+
     def test_json_skips_the_probe(self) -> None:
         self.assertEqual(self.doctor()[1]["pretooluse"][0][0], "INFO")
 

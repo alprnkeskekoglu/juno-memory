@@ -74,11 +74,11 @@ def add_sources(text: str, card_files: list[str]) -> str:
 
 
 def add_gotcha(text: str, line: str) -> tuple[str | None, str | None]:
-    head = re.search(r"^## Gotchas[ \t]*$\n?", text, re.M)
+    head = vaultfmt.search_unfenced(re.compile(r"^## Gotchas[ \t]*$\n?", re.M), text)
     if not head:
         return text.rstrip("\n") + "\n\n## Gotchas\n" + line + "\n", None
-    nxt = re.search(r"^## ", text[head.end() :], re.M)
-    end = head.end() + nxt.start() if nxt else len(text)
+    nxt = vaultfmt.search_unfenced(re.compile(r"^## ", re.M), text, head.end())
+    end = nxt.start() if nxt else len(text)
     block = text[head.end() : end]
     if sum(1 for row in block.splitlines() if row.startswith("- ")) >= GOTCHAS_CAP:
         return None, "full"

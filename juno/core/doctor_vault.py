@@ -1,5 +1,6 @@
 import contextlib
 import re
+import shlex
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -58,8 +59,10 @@ def card_checks(cards: Sequence[Mapping[str, Any]], profiles: Sequence[str] = ()
     counts = Counter((c["path"], c["seg"]) for c in valid)
     for (path, seg), n in sorted(counts.items()):
         if n > 1:
-            name = str(path).removeprefix("handoffs/").removesuffix(".md")
-            said = f"{path}: {n} cards for segment {seg}; `juno card merge {name} {seg}` joins them"
+            name = shlex.quote(str(path).removeprefix("handoffs/").removesuffix(".md"))
+            merge_name = f"-- {name}" if name.startswith("-") else name
+            said = f"{path}: {n} cards for segment {seg}; "
+            said += f"`juno card merge {merge_name} {seg}` joins them"
             out.append(("WARN", "duplicate cards", said))
     out += cardcopies.checks(cards, profiles)
     return out
@@ -364,6 +367,20 @@ def synthetic_checks(found: Mapping[str, int]) -> list[Check]:
             )
         ]
     return [("PASS", "synthetic", "no harness-generated prompts in the segment ledgers")]
+
+
+def queue_checks(names: Sequence[str]) -> list[Check]:
+    if not names:
+        return []
+    return [
+        (
+            "WARN",
+            "queues",
+            f"{len(names)} unreadable queue file(s) were set aside in the state cards folder "
+            f"({', '.join(names)}); the pending candidates in them were not restored. "
+            "Inspect, then delete them",
+        )
+    ]
 
 
 def backlog_checks(

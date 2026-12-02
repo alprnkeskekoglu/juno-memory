@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass
 
 from juno.core import fold
@@ -30,6 +31,7 @@ ROOT_KINDS = {
 PROTECTED_TOPS = frozenset({"rules", "tasks", "handoffs", "projects", "decisions", "self"})
 NEVER_INJECTED_KINDS = frozenset({"archive", "generated", "config"})
 
+FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 WIKILINK_RE = re.compile(r"\[\[([^\[\]]+?)\]\]")
 FM_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$")
 PIN_MARK = " · pinned"
@@ -96,6 +98,29 @@ def strip_comment(value: str) -> str:
         end = value.find(quote, 1)
         return value[: end + 1] if end > 0 else value
     return re.split(r"[ \t]+#", value, maxsplit=1)[0].strip()
+
+
+def split_inline(inner: str) -> list[str]:
+    """Items of an inline list body; a comma inside a quoted item does not split it."""
+    items: list[str] = []
+    pos = 0
+    while pos < len(inner):
+        while pos < len(inner) and inner[pos] in " \t":
+            pos += 1
+        stop = inner.find(",", pos)
+        stop = len(inner) if stop < 0 else stop
+        quote = inner[pos : pos + 1]
+        close = inner.find(quote, pos + 1) if quote in ("'", '"') else -1
+        if close > 0:
+            end = inner.find(",", close)
+            end = len(inner) if end < 0 else end
+            if not inner[close + 1 : end].strip():
+                items.append(inner[pos + 1 : close])
+                pos = end + 1
+                continue
+        items.append(unquote(inner[pos:stop]))
+        pos = stop + 1
+    return [i for i in items if i.strip()]
 
 
 def parse_frontmatter(text: str) -> tuple[Fields, str]:
@@ -165,7 +190,7 @@ def parse_fields(lines: list[str]) -> Fields:
             fields[key] = [f"[[{x}]]" for x in links]
         elif raw.startswith("[") and raw.endswith("]"):
             inner = raw[1:-1].strip()
-            fields[key] = [unquote(p) for p in inner.split(",") if p.strip()] if inner else []
+            fields[key] = split_inline(inner)
         else:
             fields[key] = unquote(raw)
     return fields
@@ -229,11 +254,48 @@ def hidden_reason(relpath: str, text: str, retired: set[str] | None) -> str | No
     return None
 
 
+def fence_mask(lines: list[str]) -> list[bool]:
+    """True for every fence line and every line inside a fenced code block."""
+    mask: list[bool] = []
+    inside = False
+    for line in lines:
+        fence = bool(FENCE_RE.match(line))
+        if fence:
+            inside = not inside
+        mask.append(inside or fence)
+    return mask
+
+
+def search_unfenced(pattern: re.Pattern[str], text: str, pos: int = 0) -> re.Match[str] | None:
+    """First match of a multiline `pattern` that does not start inside a fenced code block."""
+    lines = text.splitlines(keepends=True)
+    mask = fence_mask(lines)
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    for match in pattern.finditer(text, pos):
+        row = bisect_right(starts, match.start()) - 1
+        if not (mask[row] if row < len(mask) else False):
+            return match
+    return None
+
+
 def section(text: str, name: str) -> str:
-    match = re.search(
-        r"^##\s+" + re.escape(name) + r"\s*$(.*?)(?=^#{1,2}\s|\Z)", text, re.MULTILINE | re.DOTALL
+    lines = text.split("\n")
+    mask = fence_mask(lines)
+    want = re.compile(r"##\s+" + re.escape(name) + r"\s*")
+    start = next((i for i, x in enumerate(lines) if not mask[i] and want.fullmatch(x)), None)
+    if start is None:
+        return ""
+    end = next(
+        (
+            i
+            for i in range(start + 1, len(lines))
+            if not mask[i] and re.match(r"#{1,2}\s", lines[i])
+        ),
+        len(lines),
     )
-    return match.group(1).strip() if match else ""
+    return "\n".join(lines[start + 1 : end]).strip()
 
 
 @dataclass(frozen=True)

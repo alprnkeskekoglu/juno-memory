@@ -1,3 +1,4 @@
+import shlex
 from typing import Any
 
 from juno import config
@@ -51,9 +52,10 @@ def vault_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any]
         return None
     rel = "/".join(parts)
     hint = vaultroute.hint_for(vaultfmt.kind_of(rel) if rel else "")
+    fix = shlex.quote(rel) if rel else "<file>"
     return deny(
         f"Juno: refused: {rel or 'the vault'} is changed with a juno verb, not {tool}: "
-        f"use `{hint}` (an existing line: `juno fix {rel or '<file>'}:<line>`); see core.md."
+        f"use `{hint}` (an existing line: `juno fix {fix}:<line>`); see core.md."
     )
 
 
