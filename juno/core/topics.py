@@ -318,12 +318,12 @@ def system_dir(trigger: str) -> bool:
 
 def pitfall_strong(trigger: str, execs: frozenset[str]) -> bool:
     """Fires a pitfall alone: not a tool executable, a bare system directory or a lone
-    hyphenated word, unless the call runs it as its own executable."""
-    if EXECUTABLE_RE.match(trigger):
+    hyphenated word, even when the call runs it as its own executable."""
+    if EXECUTABLE_RE.match(trigger) or lone_hyphen(trigger):
         return False
     if is_exe(trigger, execs):
         return True
-    return is_specific(trigger) and not lone_hyphen(trigger) and not system_dir(trigger)
+    return is_specific(trigger) and not system_dir(trigger)
 
 
 def pitfall_counts(trigger: str) -> bool:

@@ -30,8 +30,9 @@ class Firing(unittest.TestCase):
         self.assertFalse(fires("run foo-bar now", ["foo-bar", "baz"]))
         self.assertTrue(fires("run foo-bar baz now", ["foo-bar", "baz"]))
 
-    def test_lone_hyphenated_word_fires_as_the_executable(self) -> None:
-        self.assertTrue(fires("foo-bar --go", ["foo-bar", "baz"]))
+    def test_lone_hyphenated_word_does_not_fire_as_the_executable(self) -> None:
+        self.assertFalse(fires("foo-bar --go", ["foo-bar", "baz"]))
+        self.assertTrue(fires("foo-bar --go baz", ["foo-bar", "baz"]))
 
     def test_lone_hyphenated_word_fires_when_the_error_repeats(self) -> None:
         entry = ["pitfall-a", "pitfalls.md", ["foo-bar"], "fix", "run failed: stage_missing.json"]
