@@ -4,9 +4,9 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import gate, knowledgetriggers, queues
 from juno.cmd import gateio, linkargs, write
-from juno.core import linkline, privacy, writegate
+from juno.core import candidates, linkline, privacy, rulepolicy, topics, writegate
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -39,6 +39,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     add.add_argument("--evidence", help="needed for --source session")
     linkargs.add_option(add)
     add.add_argument("text", help="one fact that stays true for a month")
+    trig = sub.add_parser("triggers", help="set the triggers of a knowledge file")
+    trig.add_argument("file", help="knowledge/<topic>.md")
+    trig.add_argument(
+        "--set",
+        required=True,
+        help='comma separated, e.g. "a, b, c" (a lone value starting with -- needs --set=VALUE)',
+    )
+    gateio.evidence_option(trig)
 
 
 def provenance(cfg: config.Config, seg: Segment, args: argparse.Namespace) -> str:
@@ -82,5 +90,38 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     return gateio.report(res, "fact written to")
 
 
+def triggers_check(cfg: config.Config, raw: str) -> list[str]:
+    found = rulepolicy.clean_triggers(raw, write.preset(cfg))
+    problem = topics.triggers_problem(found)
+    if problem:
+        raise Refused(problem)
+    if len(found) > topics.MAX_TRIGGERS:
+        raise Refused(f"{len(found)} triggers (cap {topics.MAX_TRIGGERS})")
+    return found
+
+
+def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
+    seg = write.guard(cfg)
+    rel = args.file
+    head, _, name = rel.partition("/")
+    if head != "knowledge" or not topics.KNOWLEDGE_RE.match(name):
+        raise Refused("give a knowledge file as knowledge/<topic>.md")
+    found = triggers_check(cfg, args.set)
+    src = gate.anchor(cfg, seg, args.evidence, user_only=False)
+    with write.locked(cfg):
+        old = gate.read(cfg, rel)
+        if not old:
+            raise Refused(f"{rel} does not exist")
+        res = gate.commit(
+            cfg, seg, "knowledge", rel, knowledgetriggers.with_triggers(old, found), src
+        )
+
+    def settle(queue: list[queues.Item]) -> None:
+        queue[:] = [i for i in queue if not (candidates.is_triggers(i) and i.get("file") == rel)]
+
+    queues.update(cfg, queues.RULES, settle)
+    return gateio.report(res, "triggers set in")
+
+
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
-    return gateio.run_verb(args, env, do)
+    return gateio.run_verb(args, env, do_triggers if args.action == "triggers" else do)
