@@ -31,6 +31,7 @@ from juno.core import (
     doctor_links,
     doctor_pinned,
     doctor_profiles,
+    doctor_runs,
     doctor_topics,
     inject,
     notebody,
@@ -333,7 +334,7 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         "threads": len(queues.pending(cfg, queues.THREADS)),
         "backlog": len(queues.pending(cfg, queues.BACKLOG)),
     }
-    out = dv.card_run_checks(rows, cfg.get_str("handoff", "mode"), now)
+    out = doctor_runs.card_run_checks(rows, cfg.get_str("handoff", "mode"), now)
     return out + dv.learning_checks(rows, pending, now)
 
 
@@ -464,7 +465,7 @@ def collect(cfg: config.Config, run_probe: bool) -> list[Check]:
     out += stale_cache_checks(cfg)
     out += backlog_checks(cfg)
     out += runs_checks(cfg)
-    out += dv.session_end_checks(cardjob.read_decisions(cfg), time.time())
+    out += doctor_runs.session_end_checks(cardjob.read_decisions(cfg), time.time())
     out += repo_root_checks(cfg)
     out += shadow_checks(cfg)
     out += queue_checks(cfg)

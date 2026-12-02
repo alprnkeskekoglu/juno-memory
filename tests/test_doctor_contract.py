@@ -31,6 +31,7 @@ SCANNED = (
     "juno/cmd/doctor.py",
     "juno/cmd/doctor_vault.py",
     "juno/core/doctor_vault.py",
+    "juno/core/doctor_runs.py",
     "juno/core/doctor_summary.py",
     "juno/core/doctor_fit.py",
     "juno/core/doctor_decisions.py",
