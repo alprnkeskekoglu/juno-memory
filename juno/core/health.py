@@ -1,22 +1,15 @@
 """Pipeline liveness: many meaningful sessions in a window and nothing written."""
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 DAY = 86400
-CAUSE_NO_ROOT = "no repo root"
-CAUSE_OUTSIDE = "repos outside roots"
 CAUSE_NO_END = "no session end recorded"
 CAUSE_FAILED = "card runs failed"
 CAUSE_NO_CARD = "no card written"
 HINTS = {
-    CAUSE_NO_ROOT: (
-        "set [repos] roots to the folders that hold your repos; without a repo root Juno does "
-        "not record edits, so only tool-call and turn counts make a session meaningful"
-    ),
-    CAUSE_OUTSIDE: "add the folders of those repos to [repos] roots (the repos check lists them)",
     CAUSE_NO_END: "SessionEnd did not run or did not reach Juno; see the session end check",
     CAUSE_FAILED: "see the card runs check for the errors",
     CAUSE_NO_CARD: "see the session end and card runs checks",
@@ -58,7 +51,7 @@ def in_window(rows: Sequence[Mapping[str, Any]], now: float, days: int) -> list[
 @dataclass(frozen=True)
 class Inputs:
     """What the check reads. `meaningful` is the sids of the ledgers in the window that fold
-    meaningful; `outside` is asked only when a cause is needed."""
+    meaningful."""
 
     now: float
     days: int
@@ -67,8 +60,6 @@ class Inputs:
     runs: Sequence[Mapping[str, Any]]
     write_times: Sequence[float]
     meaningful: Sequence[str]
-    roots_exist: bool
-    outside: Callable[[], bool]
 
 
 def tally(inp: Inputs) -> Tally:
@@ -86,10 +77,6 @@ def tally(inp: Inputs) -> Tally:
 
 def cause(inp: Inputs) -> str:
     window = in_window(inp.ends, inp.now, inp.days)
-    if not inp.roots_exist:
-        return CAUSE_NO_ROOT
-    if inp.outside():
-        return CAUSE_OUTSIDE
     if window and all(r.get("decision") == "skipped" for r in window):
         top = Counter(str(r.get("reason")) for r in window).most_common(1)[0][0]
         return f"every session end skipped ({top})"

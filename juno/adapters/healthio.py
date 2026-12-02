@@ -11,7 +11,6 @@ from juno.adapters import (
     healthcache,
     ledgerio,
     refusallog,
-    repos,
     store,
     writelog,
 )
@@ -57,8 +56,6 @@ def inputs(cfg: config.Config, current: str = "", now: float | None = None) -> h
         runs=cardjob.read_runs(cfg),
         write_times=write_times(cfg),
         meaningful=meaningful_sids(cfg, now, days, current),
-        roots_exist=bool(cfg.repo_roots()),
-        outside=lambda: bool(repos.discover(cfg, now).outside),
     )
 
 

@@ -215,8 +215,8 @@ Settings live in `juno.toml`. Every key has a default and nothing is required. T
 | `[paths] state` | platform default | logs, index, ledgers |
 | `[jira] prefixes` | `[]` | ticket key prefixes such as `["DEF"]`. Empty means Jira is off: no ticket detection |
 | `[jira] base_url` | `""` | used only to build links to tickets |
-| `[repos] roots` | `["~/projects", "~/code", "~/src"]` | folders whose subfolders are treated as repos (each only when it exists) |
-| `[thresholds] silent_days`, `silent_sessions` | `3`, `3` | `juno doctor` (and one SessionStart line a week) says so when at least `silent_sessions` meaningful sessions in the last `silent_days` days produced no card run, stub or write; `silent_sessions = 0` turns it off. Edits count toward "meaningful" only when the session ran in a repo under `[repos] roots` |
+| `[repos] roots` | `["~/projects", "~/code", "~/src"]` (optional) | folders whose subfolders are treated as repos (each only when it exists). Without it Juno treats any git repo a session works in as a repo, except your home folder, the vault, scratch folders and `[repos] exclude` names |
+| `[thresholds] silent_days`, `silent_sessions` | `3`, `3` | `juno doctor` (and one SessionStart line a week) says so when at least `silent_sessions` meaningful sessions in the last `silent_days` days produced no card run, stub or write; `silent_sessions = 0` turns it off. Edits count toward "meaningful" only when the session ran in a git repo (not your home folder, the vault or a scratch folder) |
 | `[thresholds] refusal_warn_7d` | `10` | `juno doctor` warns when this many writes were refused in 7 days and they outnumber the writes that went through |
 | `[language] preset` | `none` | `tr` adds Turkish folding and cues |
 | `[threads] gh_owner` | `""` | GitHub owner for pull request lookups. Empty means no `gh` call |

@@ -22,8 +22,6 @@ def inputs(**over: object) -> health.Inputs:
         "runs": [],
         "write_times": [],
         "meaningful": ["a", "b", "c"],
-        "roots_exist": True,
-        "outside": lambda: False,
     }
     base.update(over)
     return health.Inputs(**base)  # type: ignore[arg-type]
@@ -68,20 +66,10 @@ class Silence(unittest.TestCase):
 
     def test_cause_order(self) -> None:
         skipped = [end(s, "skipped", "budget") for s in "abc"] + [end("d", "skipped", "private")]
-        self.assertEqual(self.cause(roots_exist=False, outside=lambda: True), "no repo root")
-        self.assertEqual(self.cause(outside=lambda: True, ends=skipped), "repos outside roots")
         self.assertEqual(self.cause(ends=skipped), "every session end skipped (budget)")
         self.assertEqual(self.cause(), "no session end recorded")
         failed = [end("a", "launched", "x"), end("b", "failed", "launch failed: OSError")]
         self.assertEqual(self.cause(ends=failed), "card runs failed")
-
-    def test_outside_is_asked_only_when_needed(self) -> None:
-        asked: list[int] = []
-        found = health.silence(
-            inputs(write_times=[NOW - 60], outside=lambda: asked.append(1) or True), 3
-        )
-        self.assertIsNone(found)
-        self.assertEqual(asked, [])
 
 
 class Seeded(HookCase):
@@ -241,14 +229,6 @@ class DoctorLine(Seeded):
         status, detail = self.doctor()["pipeline"]
         self.assertEqual(status, "PASS")
         self.assertIn("3 sessions, 1 card runs", detail)
-
-    def test_no_repo_root_hint_explains_the_lost_edit_signal(self) -> None:
-        self.seed()
-        self.sb.env["JUNO_REPO_ROOTS"] = os.path.join(self.sb.root, "missing")
-        detail = self.doctor()["pipeline"][1]
-        self.assertIn("(no repo root)", detail)
-        self.assertIn("does not record edits", detail)
-        self.assertIn("only tool-call and turn counts", detail)
 
     def test_off_prints_no_warn(self) -> None:
         self.threshold("silent_sessions = 0")

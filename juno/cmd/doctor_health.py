@@ -1,10 +1,11 @@
-"""Doctor checks that say whether the write pipeline is alive: liveness, refusals, repo roots."""
+"""Doctor checks on whether the write pipeline is alive: liveness, refusals, auto-detected repos."""
 
+import os
 import time
 from collections import Counter
 
 from juno import config
-from juno.adapters import healthcache, healthio, ledgerio, repos, rootshint, writelog
+from juno.adapters import healthcache, healthio, knownrepos, ledgerio, writelog
 from juno.core import health
 from juno.core.doctor_vault import Check
 from juno.core.ledger import SIGNALS
@@ -13,33 +14,28 @@ WEEK = 7
 
 
 def repo_root_checks(cfg: config.Config) -> list[Check]:
-    roots = cfg.repo_roots()
-    disc = repos.discover(cfg)
-    if disc.outside:
-        shown = ", ".join(rootshint.tilde(cfg, t) for t in disc.outside[:3])
-        fix = f"set `{rootshint.roots_line(cfg, disc)}`" if disc.proposals else "no root to suggest"
-        if rootshint.covers(disc):
-            fix += f" (it also covers {rootshint.covers(disc)} other git folders)"
-        note = rootshint.home_note(disc)
-        if note:
-            fix += "; " + note
+    """Repos found by their git main worktree need no `[repos] roots`; warn on a recorded repo
+    whose folder is gone or has become unusable."""
+    known = knownrepos.read(cfg)
+    gone = sorted(n for n, row in known.items() if not os.path.isdir(str(row["path"])))
+    if gone:
         return [
             (
                 "WARN",
                 "repos",
-                f"{len(disc.outside)} recent session folders are git repos outside every "
-                f"[repos] roots entry ({shown}), so they get no repo profile or repo evidence; "
-                + fix,
+                f"{len(gone)} auto-detected repos no longer exist on disk ({', '.join(gone[:3])}); "
+                f"delete their entries in {knownrepos.file_path(cfg)} or restore the folders",
             )
         ]
-    if not roots:
-        listed = ", ".join(rootshint.tilde(cfg, r) for r in cfg.configured_roots()) or "none"
+    if known:
+        names = sorted(known)
+        more = f", +{len(names) - 3} more" if len(names) > 3 else ""
         return [
             (
-                "WARN",
+                "INFO",
                 "repos",
-                f"none of the configured [repos] roots exists ({listed}), so no repo is ever "
-                "detected; set `[repos] roots = [...]` to the folders that hold your repos",
+                f"{len(names)} repos found by their git folder, no [repos] roots needed "
+                f"({', '.join(names[:3])}{more})",
             )
         ]
     return []

@@ -1,17 +1,10 @@
-import json
 import os
-import time
-from dataclasses import dataclass
 
 from juno import config, paths
-from juno.adapters import git, store
+from juno.adapters import git, knownrepos, store
 from juno.core.detect import Tickets
 
 ABANDONED_SECONDS = 180 * 86400
-TRANSCRIPT_DAYS = 30
-TRANSCRIPT_FILES = 200
-TRANSCRIPT_LINES = 50
-TRANSCRIPT_LINE_BYTES = 200_000
 TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
 
 
@@ -77,7 +70,56 @@ def root_repo(cfg: config.Config, real: str, root: str) -> tuple[str, str] | Non
     return (name, path) if has_git(path) else None
 
 
+def is_temp(cfg: config.Config, real: str) -> bool:
+    """A scratch folder: under a temp dir, unless that temp dir holds the user's home."""
+    if store.is_within(real, os.path.realpath(paths.home(cfg.env))):
+        return False
+    tmp = [cfg.env.get("TMPDIR", ""), os.environ.get("TMPDIR", ""), *TEMP_ROOTS]
+    return any(t and store.is_within(real, os.path.realpath(t)) for t in tmp)
+
+
+def main_worktree(cwd: str) -> str | None:
+    directory = existing_dir(os.path.realpath(cwd))
+    dirs = git_dirs(directory) if directory else None
+    if not dirs:
+        return None
+    common = dirs[1]
+    return os.path.realpath(
+        os.path.dirname(common) if os.path.basename(common) == ".git" else common
+    )
+
+
+def root_dir(cfg: config.Config, name: str) -> str | None:
+    for root in cfg.repo_roots():
+        path = os.path.join(root, name)
+        if os.path.isdir(path) and has_git(path) and not guarded(cfg, os.path.realpath(path)):
+            return path
+    return None
+
+
+def auto_name(cfg: config.Config, main: str) -> str | None:
+    """The repo name of a git main worktree no root covers, or None when it is not a repo: the
+    home folder, the vault, the state dir, the Claude dir, a scratch folder, an excluded name."""
+    if main == os.path.realpath(paths.home(cfg.env)) or guarded(cfg, main):
+        return None
+    if store.is_within(main, os.path.realpath(cfg.claude_dir)) or is_temp(cfg, main):
+        return None
+    name = tickets_from(cfg).split_dirname(os.path.basename(main))[0]
+    if not name or name.startswith(".") or store.norm(name) in excluded(cfg):
+        return None
+    return name
+
+
+def auto_repo(cfg: config.Config, main: str, top: str) -> tuple[str, str] | None:
+    name = auto_name(cfg, main)
+    if not name or root_dir(cfg, name):
+        return None
+    knownrepos.record(cfg, name, main)
+    return name, top
+
+
 def detect_repo(cfg: config.Config, path: str) -> tuple[str, str] | None:
+    """The repo a path belongs to: by a `[repos] roots` entry, else by its git main worktree."""
     real = os.path.realpath(path)
     if guarded(cfg, real):
         return None
@@ -87,28 +129,26 @@ def detect_repo(cfg: config.Config, path: str) -> tuple[str, str] | None:
             return root_repo(cfg, real, root)
     directory = existing_dir(real)
     dirs = git_dirs(directory) if directory else None
-    if not dirs:
-        return None
-    _, common, top = dirs
-    main = os.path.realpath(
-        os.path.dirname(common) if os.path.basename(common) == ".git" else common
-    )
-    if guarded(cfg, main):
+    main = main_worktree(real) if dirs else None
+    if not dirs or not main or guarded(cfg, main):
         return None
     for root in roots:
         if store.is_within(main, root):
             hit = root_repo(cfg, main, root)
-            return (hit[0], top) if hit else None
-    return None
+            return (hit[0], dirs[2]) if hit else None
+    return auto_repo(cfg, main, dirs[2])
 
 
 def repo_dir(cfg: config.Config, name: str) -> str | None:
+    """A repo name back to its folder: a root's folder first, then an auto-detected repo."""
     if not name or name.startswith(".") or os.sep in name or store.norm(name) in excluded(cfg):
         return None
-    for root in cfg.repo_roots():
-        path = os.path.join(root, name)
-        if os.path.isdir(path) and has_git(path) and not guarded(cfg, os.path.realpath(path)):
-            return path
+    found = root_dir(cfg, name)
+    if found:
+        return found
+    known = knownrepos.path_of(cfg, name)
+    if known and os.path.isdir(known) and has_git(known) and not guarded(cfg, known):
+        return known
     return None
 
 
@@ -196,136 +236,3 @@ def local_default_ref(repo_dir: str, order: list[str]) -> tuple[str, str] | None
         if sha is not None:
             return name, sha
     return None
-
-
-@dataclass(frozen=True)
-class Proposal:
-    root: str
-    repos: tuple[str, ...]
-    extra: int
-
-
-@dataclass(frozen=True)
-class Discovery:
-    outside: tuple[str, ...]
-    proposals: tuple[Proposal, ...]
-    home_repos: tuple[str, ...]
-    home_git: int
-
-
-def git_children(directory: str, skip: set[str] | None = None) -> list[str]:
-    try:
-        names = sorted(os.listdir(directory))
-    except OSError:
-        return []
-    return [
-        os.path.join(directory, n)
-        for n in names
-        if not n.startswith(".")
-        and has_git(os.path.join(directory, n))
-        and os.path.join(directory, n) not in (skip or set())
-    ]
-
-
-def transcript_cwds(cfg: config.Config, now: float) -> list[str]:
-    base = cfg.env.get("JUNO_CLAUDE_PROJECTS") or os.path.join(cfg.claude_dir, "projects")
-    found: list[tuple[float, str]] = []
-    try:
-        slugs = os.listdir(base)
-    except OSError:
-        return []
-    for slug in slugs:
-        directory = os.path.join(base, slug)
-        try:
-            names = os.listdir(directory)
-        except OSError:
-            continue
-        for name in names:
-            path = os.path.join(directory, name)
-            try:
-                stamp = os.stat(path).st_mtime
-            except OSError:
-                continue
-            if name.endswith(".jsonl") and now - stamp <= TRANSCRIPT_DAYS * 86400:
-                found.append((stamp, path))
-    cwds: list[str] = []
-    for _, path in sorted(found, reverse=True)[:TRANSCRIPT_FILES]:
-        cwd = first_cwd(path)
-        if cwd:
-            cwds.append(cwd)
-    return cwds
-
-
-def first_cwd(path: str) -> str | None:
-    try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            for _ in range(TRANSCRIPT_LINES):
-                line = handle.readline(TRANSCRIPT_LINE_BYTES)
-                if not line:
-                    return None
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                cwd = row.get("cwd") if isinstance(row, dict) else None
-                if isinstance(cwd, str) and os.path.isabs(cwd):
-                    return cwd
-    except OSError:
-        pass
-    return None
-
-
-def is_temp(cfg: config.Config, real: str) -> bool:
-    """A scratch folder: under a temp dir, unless that temp dir holds the user's home."""
-    import tempfile
-
-    if store.is_within(real, os.path.realpath(paths.home(cfg.env))):
-        return False
-    tmp = [tempfile.gettempdir(), cfg.env.get("TMPDIR", ""), *TEMP_ROOTS]
-    return any(t and store.is_within(real, os.path.realpath(t)) for t in tmp)
-
-
-def main_worktree(cwd: str) -> str | None:
-    directory = existing_dir(os.path.realpath(cwd))
-    dirs = git_dirs(directory) if directory else None
-    if not dirs:
-        return None
-    common = dirs[1]
-    return os.path.realpath(
-        os.path.dirname(common) if os.path.basename(common) == ".git" else common
-    )
-
-
-def discover(cfg: config.Config, now: float | None = None) -> Discovery:
-    """Git repos that recent sessions ran in (ledger cwds and Claude Code transcripts) and that no
-    [repos] root covers, with the roots that would cover them. Home is never proposed as a root."""
-    from juno.adapters import ledgerio
-
-    now = now or time.time()
-    cwds = [ledgerio.fold(cfg, sid).cwd or "" for sid in ledgerio.ledger_ids(cfg)]
-    cwds += transcript_cwds(cfg, now)
-    home = os.path.realpath(paths.home(cfg.env))
-    roots = [os.path.realpath(r) for r in cfg.repo_roots()]
-    claude = os.path.realpath(cfg.claude_dir)
-    skip = excluded(cfg)
-    found: dict[str, None] = {}
-    for cwd in dict.fromkeys(c for c in cwds if c):
-        top = main_worktree(cwd)
-        if not top or top == home or guarded(cfg, top) or store.is_within(top, claude):
-            continue
-        name = tickets_from(cfg).split_dirname(os.path.basename(top))[0]
-        if is_temp(cfg, top) or store.norm(name) in skip:
-            continue
-        if any(store.is_within(top, r) for r in roots):
-            continue
-        found[top] = None
-    outside = list(found)
-    by_parent: dict[str, list[str]] = {}
-    for top in outside:
-        by_parent.setdefault(os.path.dirname(top), []).append(top)
-    home_repos = tuple(by_parent.pop(home, []))
-    proposals = tuple(
-        Proposal(parent, tuple(tops), len(git_children(parent, set(tops))))
-        for parent, tops in sorted(by_parent.items(), key=lambda i: (-i[0].count(os.sep), i[0]))
-    )
-    return Discovery(tuple(outside), proposals, home_repos, len(git_children(home)))

@@ -4,7 +4,7 @@ import re
 import unittest
 
 from juno import config
-from juno.adapters import cardjob, ledgerio
+from juno.adapters import cardjob, knownrepos, ledgerio
 from tests.support import SandboxCase, settings_variants
 from tests.support.hooks import SID, git
 
@@ -144,48 +144,28 @@ class DoctorRepos(DoctorCase):
         git(path, "init", "-q")
         return path
 
-    def test_no_existing_root_warns(self) -> None:
-        self.installed()
-        found = self.statuses()
-        self.assertEqual(found["repos"], "WARN")
-        self.assertIn("none of the configured [repos] roots exists", self.details()["repos"])
+    def record(self, name: str, path: str) -> None:
+        knownrepos.record(config.load(dict(self.sb.env)), name, path)
 
-    def test_session_repo_outside_every_root_names_the_roots_line(self) -> None:
+    def test_no_roots_and_no_repos_is_quiet(self) -> None:
         self.installed()
-        os.makedirs(os.path.join(self.sb.home, "projects"))
-        repo = self.make_repo("claude", "iris")
-        os.makedirs(os.path.join(repo, "src"))
-        self.session_in(os.path.join(repo, "src"))
-        detail = self.details()["repos"]
-        self.assertIn("outside every [repos] roots entry (~/claude/iris)", detail)
-        self.assertIn('`[repos] roots = ["~/claude", "~/projects"]`', detail)
-
-    def test_repo_directly_in_home_never_suggests_home_as_a_root(self) -> None:
-        self.installed()
-        os.makedirs(os.path.join(self.sb.home, "projects"))
-        repo = self.make_repo("juno-memory")
-        self.session_in(repo)
-        detail = self.details()["repos"]
-        self.assertIn("outside every [repos] roots entry (~/juno-memory)", detail)
-        self.assertNotIn('`[repos] roots = ["~"', detail)
-        self.assertIn("directly in your home folder", detail)
-        self.assertIn("[repos] exclude", detail)
-
-    def test_repo_under_a_configured_root_is_quiet(self) -> None:
-        self.installed()
-        repo = self.make_repo("claude", "iris")
-        with open(self.sb.config, "a", encoding="utf-8") as handle:
-            handle.write(f'\n[repos]\nroots = ["{os.path.dirname(repo)}"]\n')
-        self.session_in(repo)
         self.assertNotIn("repos", self.statuses())
 
-    def test_folder_that_is_no_repo_is_quiet(self) -> None:
+    def test_auto_detected_repos_are_listed_as_info_without_a_roots_hint(self) -> None:
         self.installed()
-        os.makedirs(os.path.join(self.sb.home, "projects"))
-        plain = os.path.join(self.sb.home, "scratch")
-        os.makedirs(plain)
-        self.session_in(plain)
-        self.assertNotIn("repos", self.statuses())
+        for name in ("iris", "atlas", "beta", "gamma"):
+            self.record(name, self.make_repo("claude", name))
+        self.assertEqual(self.statuses()["repos"], "INFO")
+        detail = self.details()["repos"]
+        self.assertIn("4 repos found by their git folder", detail)
+        self.assertIn("atlas, beta, gamma, +1 more", detail)
+        self.assertNotIn("roots =", detail)
+
+    def test_a_recorded_repo_that_no_longer_exists_warns(self) -> None:
+        self.installed()
+        self.record("gone", os.path.join(self.sb.home, "gone"))
+        self.assertEqual(self.statuses()["repos"], "WARN")
+        self.assertIn("1 auto-detected repos no longer exist", self.details()["repos"])
 
 
 class DoctorSessionEnd(DoctorCase):
