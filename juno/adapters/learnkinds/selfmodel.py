@@ -68,7 +68,9 @@ def write(ctx: Ctx, found: dict[str, str]) -> str | None:
     new, status = selfmodel.record(old, line, preset, today(), base)
     if status == "same":
         return "duplicate"
-    gate.commit(cfg, ctx.seg, "self", rel, new, f"user {found['pid']}", engine=True)
+    gate.commit(
+        cfg, ctx.seg, "self", rel, new, f"user {found['pid']}", engine=True, extra=ctx.extra()
+    )
     return None
 
 

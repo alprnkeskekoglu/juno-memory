@@ -1,7 +1,7 @@
 from typing import Any
 
 from juno.adapters import gate, store, vaultview
-from juno.adapters.learnkinds.base import Ctx, list_md, status_of, today
+from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today
 from juno.core import topics, vaultfmt, writegate
 from juno.core.errors import Refused
 from juno.core.textchecks import SECOND_PERSON_RE, anchored, as_list, text_field
@@ -73,12 +73,12 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     }
 
 
-def write(ctx: Ctx, found: dict[str, Any]) -> str | None:
+def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
     cfg = ctx.cfg
     rel = f"procedures/{found['slug']}.md"
     old = store.read_text(gate.vault_file(cfg, rel))
     if old and vaultfmt.hidden_reason(rel, old, vaultview.read_retired(cfg.state)):
-        return "path"
+        return None, "path"
     try:
         title = gate.scan_line(cfg, found["title"], "title")
         steps = [gate.scan_line(cfg, s, "step") for s in found["steps"]]
@@ -87,16 +87,33 @@ def write(ctx: Ctx, found: dict[str, Any]) -> str | None:
         )
         writegate.check_length(text, "procedure")
     except Refused:
-        return "private"
-    gate.commit(cfg, ctx.seg, "procedure", rel, text, "engine: card run", engine=True)
-    return None
+        return None, "private"
+    return Placed(rel, text, "procedure", notes=(found["slug"],)), None
+
+
+def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int]]:
+    items = as_list(data.get(KEY))
+    if not items:
+        return [], {}
+    problem, found = check(ctx, items[0])
+    placed = None
+    if not problem:
+        placed, problem = place(ctx, found)
+    return [placed] if placed else [], {problem: 1} if problem else {}
+
+
+def write(ctx: Ctx, placed: list[Placed]) -> None:
+    for item in placed:
+        commit(ctx, item)
 
 
 def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
-    items = as_list(data.get(KEY))
-    if not items:
+    if not as_list(data.get(KEY)):
         return
-    problem, found = check(ctx, items[0])
-    problem = problem or write(ctx, found)
-    ctx.result[KEY] = {"written": [] if problem else [found["slug"]], "dropped": problem}
-    sections[KEY] = status_of(1, 0 if problem else 1, {problem: 1} if problem else {})
+    placed, dropped = propose(ctx, data)
+    write(ctx, placed)
+    ctx.result[KEY] = {
+        "written": [slug for item in placed for slug in item.notes],
+        "dropped": next(iter(dropped), None),
+    }
+    sections[KEY] = status_of(1, len(placed), dropped)

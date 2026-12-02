@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Any
 
 from juno.adapters import gate, taskio
@@ -14,6 +15,12 @@ LOCKED = True
 STATE_RANK = 6
 STATE_CHARS = 1200
 EVIDENCE = "engine: ticket run"
+
+
+@dataclass(frozen=True)
+class Rows:
+    key: str
+    rows: list[Row]
 
 
 def keys_of(ctx: Ctx) -> list[str]:
@@ -91,26 +98,48 @@ def one(ctx: Ctx, item: object, keys: list[str]) -> tuple[int, list[Row], dict[s
     return len(lines[: ticketwork.MAX_LINES]), rows, dropped, key
 
 
-def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
+def plan(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Rows], dict[str, int], int]:
+    """(rows per ticket, dropped reasons, lines proposed)."""
     items = as_list(data.get(KEY))[: ticketwork.MAX_TICKETS]
-    if not items:
-        return
     keys = keys_of(ctx)
-    proposed = done = 0
+    proposed = 0
     dropped: dict[str, int] = {}
-    written: dict[str, int] = {}
+    placed: list[Rows] = []
     for item in items:
         count, rows, reasons, key = one(ctx, item, keys)
         proposed += count
         tally(dropped, reasons)
-        if not rows or key in written:
-            continue
+        if rows and all(key != found.key for found in placed):
+            placed.append(Rows(key, rows))
+    return placed, dropped, proposed
+
+
+def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Rows], dict[str, int]]:
+    placed, dropped, _ = plan(ctx, data)
+    return placed, dropped
+
+
+def write(ctx: Ctx, placed: list[Rows]) -> tuple[dict[str, int], dict[str, int]]:
+    """(rows written per ticket, dropped reasons)."""
+    written: dict[str, int] = {}
+    dropped: dict[str, int] = {}
+    for item in placed:
         try:
-            taskio.put_rows(ctx.cfg, ctx.seg, key, rows, EVIDENCE, today(), True)
+            taskio.put_rows(
+                ctx.cfg, ctx.seg, item.key, item.rows, EVIDENCE, today(), True, ctx.extra()
+            )
         except Refused:
-            tally(dropped, {"path": len(rows)})
+            tally(dropped, {"path": len(item.rows)})
             continue
-        written[key] = len(rows)
-        done += len(rows)
+        written[item.key] = len(item.rows)
+    return written, dropped
+
+
+def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
+    if not as_list(data.get(KEY))[: ticketwork.MAX_TICKETS]:
+        return
+    placed, dropped, proposed = plan(ctx, data)
+    written, refused = write(ctx, placed)
+    tally(dropped, refused)
     ctx.result[KEY] = {"written": written, "dropped": dropped}
-    sections[KEY] = status_of(proposed, done, dropped)
+    sections[KEY] = status_of(proposed, sum(written.values()), dropped)

@@ -2,7 +2,7 @@ import os
 from typing import Any
 
 from juno.adapters import autolink, cardwrite, repos, store, vaultview
-from juno.adapters.learnkinds.base import Ctx, list_md, status_of, today, vault_text
+from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today, vault_text
 from juno.core import extract, extract_place, extract_prompt, vaultfmt
 from juno.core.digest import clip
 from juno.core.textchecks import as_list
@@ -73,10 +73,10 @@ def fact_allowed(ctx: Ctx, retired: set[str] | None, rel: str) -> bool:
     return not (retired and rel in retired)
 
 
-def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
+def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int]]:
     items = as_list(data.get(KEY))
     if not items:
-        return
+        return [], {}
     cfg, seg = ctx.cfg, ctx.seg
     retired = vaultview.read_retired(cfg.state)
 
@@ -99,11 +99,35 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
         allowed=lambda rel: fact_allowed(ctx, retired, rel),
         exists=lambda rel: autolink.exists(cfg, rel),
     )
-    created = 0
-    for rel, text in texts.items():
-        path = os.path.join(cfg.vault, *rel.split("/"))
-        created += rel.startswith("projects/") and not os.path.isfile(path)
-        store.backup(cfg, path)
-        store.write_text(path, text)
-    ctx.result.update(knowledge=written, knowledge_dropped=dropped, profiles_created=created)
+    placed = [
+        Placed(
+            rel,
+            text,
+            "knowledge",
+            created=rel.startswith("projects/")
+            and not os.path.isfile(os.path.join(cfg.vault, *rel.split("/"))),
+            notes=tuple(w for w in written if w["file"] == rel),
+        )
+        for rel, text in texts.items()
+    ]
+    return placed, dropped
+
+
+def write(ctx: Ctx, placed: list[Placed]) -> None:
+    for item in placed:
+        commit(ctx, item)
+
+
+def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
+    items = as_list(data.get(KEY))
+    if not items:
+        return
+    placed, dropped = propose(ctx, data)
+    write(ctx, placed)
+    written = [note for item in placed for note in item.notes]
+    ctx.result.update(
+        knowledge=written,
+        knowledge_dropped=dropped,
+        profiles_created=sum(item.created for item in placed),
+    )
     sections[KEY] = status_of(len(items), len(written), dropped)

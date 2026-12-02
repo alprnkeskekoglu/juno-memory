@@ -269,7 +269,7 @@ Constants that name nothing user-specific stay in code: caps inside extraction, 
 |---|---|---|
 | `ledgers/<sid>.jsonl` | segment ledger | `ledger_days`; kept past it while its card is still owed (meaningful, dirty, not `[nosave]`, not private) for at most 30 days, and always for the session running the prune |
 | `backups/<date>/` | file backups before writes, 20 versions per file | `backup_days` |
-| `writes.jsonl` (and `.1`) | write log of the Phase 4 verbs (14) | rotated at 2 MiB |
+| `writes.jsonl` (and `.1`) | write log of the Phase 4 verbs (14) and the engine writes of the card run (11.4) | rotated at 2 MiB |
 | `arms/<name>.json`, `arms/log.jsonl`, `arms/arms.lock` | experiment arms and their log (12.12) | kept |
 | `arms/segments.jsonl` | one row per segment that ran while an arm ran: `t, sid, arms, prompts, cues, counters {arm: {...}}`; counts only, no text or paths (12.12) | `arm_segments_days`, pruned with the other state |
 | `cards/<sid>.job.json`, `<sid>.lock`, `runs.jsonl` | card jobs and run records | runs 30 d, jobs 8 d |
@@ -550,6 +550,10 @@ As in [v1: Session-end cards] Target and Write. Routing follows section 4.2. `FI
 
 ### 11.4 Extraction
 Each kind is one module in `juno/adapters/learnkinds/` (`KEY`, `instructions`, `state`, `apply`) listed in `KINDS`; `learnio` only runs the loop and the `sections` bookkeeping, so a new kind is one module and one tuple line.
+
+**Propose and write.** A kind that writes the vault (knowledge, threads, pitfalls, procedures, ticket) splits into `propose(ctx, data) -> (items, dropped)` and `write(ctx, items)`. `propose` runs the validators and the placement and performs no write (no vault file, no backup, no log, no queue); `items` hold the whole new file text (`Placed`: `rel`, `text`, `verb`, `notes`) or, for `ticket`, the rows per ticket key, and `dropped` is a reason count. `apply` is `propose` followed by `write`; `learnio.apply` only drives the loop. The `selfmodel` kind keeps check and write interleaved (a duplicate is known only against the file after the earlier writes), and `rules`, `backlog`, `keys`, `next` and `turns` write only state or queues. `learnio.instructions` and `learnio.vault_state` take an optional `kinds=` tuple of kind modules (default: all, with the same output).
+
+**Write gate scope.** Every vault write of the extraction goes through `gate.commit` with `engine=True`, `run_cap=False` (it never counts toward `run_max`), `actor: job:card` and `run: card-<8 hex>`, one run id per `learnio.apply` call, so `juno undo --run <id>` reverts the extraction of one card run (the card itself is its own write, 11.3, and is not part of the run). Each write has a backup, a `writes.jsonl` row and a ledger `vault_write` event. Before this, `knowledge` (`projects/<repo>.md`, `knowledge/<slug>.md`), `pitfalls` and `threads` wrote with `store.write_text` and left no row; the id is not stored in `runs.jsonl`, so it is read from `juno writes`. A kind that finds no change (same text) writes nothing and leaves no row.
 
 One JSON block after the marker `---JUNO-EXTRACT---`. Kinds and limits are as in [v1: Session-end cards] Extraction:
 

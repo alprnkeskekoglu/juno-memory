@@ -39,6 +39,7 @@ def put_rows(
     evidence: str,
     day: str,
     engine: bool = False,
+    extra: dict[str, object] | None = None,
 ) -> tuple[gate.Result, int, int]:
     """Write digest rows into tasks/<KEY>.md, creating it when missing: the one code path of
     `juno task log` and the session-end `ticket` kind. The caller holds the vault lock."""
@@ -49,7 +50,7 @@ def put_rows(
         url = taskfile.default_url(cfg.get_str("jira", "base_url"), key)
         current = taskfile.stub(key, day, url)
     new, added, replaced = apply(current, key, rows, day)
-    res = gate.commit(cfg, seg, "task-log", rel(key), new, evidence, engine=engine)
+    res = gate.commit(cfg, seg, "task-log", rel(key), new, evidence, engine=engine, extra=extra)
     return res, added, replaced
 
 
