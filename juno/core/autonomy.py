@@ -1,8 +1,9 @@
 """Autonomy (spec 12.15): which pending approvals Juno settles itself, and how it says so.
 
 Kinds: `triggers` (knowledge trigger proposals), `import` (native-memory candidates), `threads`
-(thread close suggestions) and `rules_verbatim` (rule candidates whose quote is words the user
-typed). `staged` and `backfill` are names only: their queues do not exist yet."""
+(thread close suggestions), `staged` (refused writes whose evidence was already anchored: refused
+for the run cap or a busy vault) and `rules_verbatim` (rule candidates whose quote is words the
+user typed). `backfill` is a name only: its queue does not exist yet."""
 
 import os
 import re
@@ -12,7 +13,7 @@ from typing import Any
 from juno.core import fold
 
 KINDS = ("triggers", "import", "threads", "staged", "backfill", "rules_verbatim")
-SETTLED = ("triggers", "import", "threads", "rules_verbatim")
+SETTLED = ("triggers", "import", "threads", "staged", "rules_verbatim")
 ACTOR = "auto"
 RUN_PREFIX = "auto-"
 EVIDENCE_PREFIX = "auto:"

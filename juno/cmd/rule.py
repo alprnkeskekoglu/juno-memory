@@ -4,11 +4,11 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, store
+from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, staging, store
 from juno.adapters import status as status_io
 from juno.cmd import write
 from juno.cmd.write import Refused
-from juno.core import candidates, fold, nativememory, rulepolicy, topics
+from juno.core import candidates, fold, nativememory, rulepolicy, staged, topics
 from juno.core.errors import LENGTH
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry, rule_entries, rule_scope, set_pinned
@@ -306,6 +306,9 @@ def do_pending(cfg: config.Config, args: argparse.Namespace) -> int:
     ]
     lines = []
     for i in items:
+        if candidates.is_staged(i):
+            lines.append(f"{staged.line_of(i)[2:]} · staged write, not a rule")
+            continue
         if candidates.is_triggers(i):
             lines.append(
                 f"{i['id']} · {i.get('file')} · {i.get('rule')} · src: proposed from the file"
@@ -430,7 +433,10 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
                 f"the user did not choose {args.batch} in this segment: the option label "
                 f"'Accept all {args.batch}' must be an AskUserQuestion answer the user chose"
             )
+        replayed = [i for i in items if candidates.is_staged(i)]
+        items = [i for i in items if not candidates.is_staged(i)]
         try:
+            said += [staging.accept(cfg, seg, i) for i in replayed]
             with write.locked(cfg):
                 for item in items:
                     if candidates.is_triggers(item):
@@ -439,13 +445,13 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
                         done.append((item, accept_one(cfg, item)))
                     queues.mark([item], "accepted", time.time())
         finally:
-            if done or said:
+            if done or said or replayed:
                 queues.write(cfg, queues.RULES, queue)
     for item, result in done:
         report_accepted(cfg, seg, item, result)
     for line in said:
         print(line)
-    return 0
+    return write.REFUSED if any(i.get("status") != "accepted" for i in replayed) else 0
 
 
 def settle_batch(cfg: config.Config, args: argparse.Namespace) -> int:

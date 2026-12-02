@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import checks, fs, ledgerio, queues, refusallog
+from juno.adapters import checks, fs, ledgerio, queues, refusallog, replay, staging
 from juno.core import fold, privacy
 from juno.core.errors import BUSY, EVIDENCE, SESSION
 from juno.core.errors import Refused as Refused
@@ -28,6 +28,10 @@ def lock_path(cfg: config.Config) -> str:
 
 @contextlib.contextmanager
 def locked(cfg: config.Config, seconds: float = LOCK_SECONDS) -> Iterator[None]:
+    replaying = replay.active()
+    if replaying and replaying.auto:
+        yield
+        return
     try:
         with fs.locked(lock_path(cfg), seconds):
             yield
@@ -36,6 +40,9 @@ def locked(cfg: config.Config, seconds: float = LOCK_SECONDS) -> Iterator[None]:
 
 
 def guard(cfg: config.Config) -> Segment:
+    replaying = replay.active()
+    if replaying:
+        return replaying.seg
     reason = checks.write_refusal(cfg)
     if reason:
         raise Refused(reason, SESSION)
@@ -128,11 +135,17 @@ def execute(
 ) -> int:
     cfg = config.load(env)
     try:
-        return body(cfg)
+        code = body(cfg)
     except (Refused, queues.QueueError) as error:
         refused(cfg, args, error)
+        note = ""
+        if isinstance(error, Refused):
+            note = staging.stage(cfg, verb_of(args), args, error)
         if getattr(args, "json", False):
-            print(json.dumps({"error": str(error)}))
+            print(json.dumps({"error": str(error) + note}))
         else:
-            print(checks.refusal_line(str(error)))
+            print(checks.refusal_line(str(error) + note))
         return REFUSED
+    if code == 0 and not getattr(args, "dry_run", False):
+        staging.supersede(cfg, verb_of(args), args)
+    return code

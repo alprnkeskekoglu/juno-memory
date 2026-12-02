@@ -340,7 +340,10 @@ class Switches(Case):
             cfg.get_list("autonomy", "kinds"),
             ["triggers", "import", "threads", "staged", "backfill", "rules_verbatim"],
         )
-        self.assertEqual(set(autonomy.SETTLED), {"triggers", "import", "threads", "rules_verbatim"})
+        self.assertEqual(
+            set(autonomy.SETTLED),
+            {"triggers", "import", "threads", "staged", "rules_verbatim"},
+        )
         self.assertEqual(autonomy.enabled_kinds(False, autonomy.KINDS), ())
 
 

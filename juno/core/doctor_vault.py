@@ -552,3 +552,16 @@ def shadow_checks(enabled: bool, stamps: Sequence[float] | None, bad: int) -> li
     return [
         ("WARN" if bad else "PASS", "shadow", text + (f"; {bad} unreadable lines" if bad else ""))
     ]
+
+
+def staged_checks(items: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
+    if not items:
+        return []
+    oldest = int((now - min(num(i.get("t")) for i in items)) // 86400)
+    return [
+        (
+            "INFO",
+            "staged",
+            f"{len(items)} refused writes staged, oldest {oldest} days; each waits to be written",
+        )
+    ]

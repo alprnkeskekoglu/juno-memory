@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from juno import config
-from juno.adapters import fs, ledgerio, store, writelog
-from juno.core import autonomy, fold, nativememory, privacy, writegate
+from juno.adapters import fs, ledgerio, replay, store, writelog
+from juno.core import autonomy, candidates, fold, nativememory, privacy, staged, writegate
 from juno.core.errors import CAP, EVIDENCE, FORMAT, PATH, Refused
 from juno.core.ledger import Segment
 
@@ -39,10 +39,17 @@ def scan_line(cfg: config.Config, text: str, label: str, limit: int = writegate.
 def anchor(
     cfg: config.Config, seg: Segment, evidence: str | None, user_only: bool, label: str = "evidence"
 ) -> str:
+    replaying = replay.active()
+    if replaying:
+        return replaying.anchor
     text = scan_evidence(cfg, evidence, label)
     if text.startswith(autonomy.EVIDENCE_PREFIX):
         raise Refused(
             f"{label} cannot be an automatic settling (auto:); give your own words", EVIDENCE
+        )
+    if staged.EVIDENCE_RE.match(text):
+        raise Refused(
+            f"{label} cannot be a staged approval (staged); give your own words", EVIDENCE
         )
     preset = cfg.get_str("language", "preset")
     folded = fold.fold(text, preset)
@@ -83,6 +90,16 @@ def auto_evidence(kind: str, item: Mapping[str, Any]) -> str:
         return autonomy.evidence(kind, str(item.get("id")))
     except ValueError as error:
         raise Refused(str(error)) from None
+
+
+def staged_evidence(seg: Segment, item: Mapping[str, Any], preset: str = "none") -> str:
+    """Evidence of a staged write the user chose in this segment. Only juno/adapters/staging.py
+    calls this; `anchor` refuses every `staged rNNNNNN:` string, so no verb argument claims it."""
+    cid = str(item.get("id"))
+    for pid, text in seg.quote_sources():
+        if candidates.chosen([(pid, text)], cid, preset):
+            return staged.evidence(cid, pid)
+    raise Refused(f"the user did not choose {cid} in this segment", EVIDENCE)
 
 
 def scan_evidence(cfg: config.Config, text: str | None, label: str) -> str:
@@ -134,6 +151,12 @@ def commit(
     run_cap: bool = True,
     refresh: bool = True,
 ) -> Result:
+    replaying = replay.active()
+    if replaying:
+        evidence = replaying.evidence
+        extra = {**(extra or {}), **replaying.extra}
+        if replaying.auto:
+            engine, run_cap, refresh = True, False, False
     path = vault_file(cfg, rel)
     existed = os.path.isfile(path)
     old = store.read_text(path)
@@ -175,4 +198,6 @@ def commit(
 
         with contextlib.suppress(OSError):
             status.update(cfg, seg)
+    if replaying:
+        replaying.wrote.append(wid)
     return Result(wid, rel, True)

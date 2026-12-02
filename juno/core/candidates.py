@@ -16,6 +16,8 @@ THREAD_TEXT_CHARS = 100
 DAY = 86400
 
 TRIGGERS_KIND = "triggers"
+STAGED_KIND = "staged"
+STAGED_DAYS = 7
 PROPOSE_BATCH = "triggers-propose"
 PROPOSE_MAX = 200
 
@@ -40,6 +42,10 @@ def triggers_id(rel: str, triggers: list[str], preset: str = "none") -> str:
 
 def is_triggers(item: Item) -> bool:
     return item.get("kind") == TRIGGERS_KIND
+
+
+def is_staged(item: Item) -> bool:
+    return item.get("kind") == STAGED_KIND
 
 
 def add_triggers(
@@ -111,7 +117,8 @@ def prune(items: list[Item], now: float, keep_pending: bool = False) -> list[Ite
     for item in items:
         pending = item.get("status") == "pending"
         keep = keep_pending or in_import_batch(item) or in_proposal_batch(item)  # they wait for you
-        if pending and not keep and now - number(item.get("t")) > PENDING_DAYS * DAY:
+        days = STAGED_DAYS if is_staged(item) else PENDING_DAYS
+        if pending and not keep and now - number(item.get("t")) > days * DAY:
             item.update(status="expired", decided_t=now)
             pending = False
         if not pending and now - number(item.get("decided_t")) > DECIDED_DAYS * DAY:
@@ -133,7 +140,11 @@ def in_proposal_batch(item: Item) -> bool:
 
 
 def ordinary_pending(items: list[Item]) -> list[Item]:
-    return [i for i in pending(items) if not in_import_batch(i) and not in_proposal_batch(i)]
+    return [
+        i
+        for i in pending(items)
+        if not in_import_batch(i) and not in_proposal_batch(i) and not is_staged(i)
+    ]
 
 
 def add_rules(
@@ -251,7 +262,9 @@ def chosen(sources: list[tuple[str, str]], cid: str, preset: str = "none") -> bo
 
 
 def rules_nudge(items: list[Item]) -> str:
-    items = [i for i in items if not in_import_batch(i) and not in_proposal_batch(i)]
+    items = [
+        i for i in items if not in_import_batch(i) and not in_proposal_batch(i) and not is_staged(i)
+    ]
     if not items:
         return ""
     lines = [

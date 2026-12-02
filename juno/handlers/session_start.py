@@ -119,7 +119,7 @@ def extra_blocks(cfg: config.Config, source: str) -> list[str]:
     if source == "compact":
         return []
     from juno.adapters import hubsio, learned, queues
-    from juno.core import candidates
+    from juno.core import candidates, staged
 
     with steps.step("learned_rebuild"):
         if learned.stale(cfg):
@@ -133,6 +133,7 @@ def extra_blocks(cfg: config.Config, source: str) -> list[str]:
             candidates.rules_nudge(rules),
             candidates.import_nudge([*rules, *queues.pending(cfg, queues.SELF)]),
             candidates.threads_nudge(queues.pending(cfg, queues.THREADS)),
+            staged.nudge(rules),
         ]
     return [inject.context_block([n]) for n in nudges if n]
 

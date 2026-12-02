@@ -26,6 +26,7 @@ from juno.cmd import backlog as backlog_cmd
 from juno.cmd import doctor_health, snapshot
 from juno.core import backlog as bl
 from juno.core import (
+    candidates,
     consolidate,
     doctor_decisions,
     doctor_fit,
@@ -344,13 +345,15 @@ def stale_cache_checks(cfg: config.Config) -> list[Check]:
 def runs_checks(cfg: config.Config) -> list[Check]:
     rows = cardjob.read_runs(cfg)
     now = time.time()
+    rules = queues.pending(cfg, queues.RULES)
     pending = {
-        "rules": len(queues.pending(cfg, queues.RULES)),
+        "rules": len(candidates.ordinary_pending(rules)),
         "threads": len(queues.pending(cfg, queues.THREADS)),
         "backlog": len(queues.pending(cfg, queues.BACKLOG)),
     }
     out = doctor_runs.card_run_checks(rows, cfg.get_str("handoff", "mode"), now)
-    return out + dv.learning_checks(rows, pending, now)
+    held = [i for i in rules if candidates.is_staged(i)]
+    return out + dv.learning_checks(rows, pending, now) + dv.staged_checks(held, now)
 
 
 def shadow_checks(cfg: config.Config) -> list[Check]:

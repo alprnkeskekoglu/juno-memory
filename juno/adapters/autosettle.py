@@ -4,6 +4,8 @@ Each pending candidate of an enabled kind is re-checked and written through `gat
 `auto`, one run id for the pass, so `juno undo --run <id>` reverts all of it. An item that fails any
 check stays pending for the user. Local file writes only, no model call."""
 
+import contextlib
+import io
 import os
 import time
 from collections.abc import Callable
@@ -12,7 +14,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import env as envmod
-from juno.adapters import fs, gate, ledgerio, queues, store
+from juno.adapters import fs, gate, ledgerio, queues, replay, staging, store
 from juno.core import (
     autonomy,
     candidates,
@@ -27,12 +29,12 @@ from juno.core import (
     vaultfmt,
     writegate,
 )
-from juno.core.errors import Refused
+from juno.core.errors import BUSY, CAP, Refused
 from juno.core.ledger import Segment
 
 LOCK_SECONDS = 0.3
 BUDGET_SECONDS = 1.5
-WROTE, PRESENT = "wrote", "present"
+WROTE, PRESENT, HELD = "wrote", "present", "held"
 
 Item = queues.Item
 Handler = Callable[["Pass", Item], str | None]
@@ -187,7 +189,34 @@ def thread(p: Pass, item: Item) -> str | None:
     return WROTE
 
 
+def staged_write(p: Pass, item: Item) -> str | None:
+    """A refused write whose evidence was anchored when it was refused (the run cap, a busy
+    vault), replayed through its verb with every check run again."""
+    if item.get("reason_kind") not in (CAP, BUSY) or not item.get("anchor"):
+        return None
+    context = replay.Replay(
+        p.seg,
+        str(item["anchor"]),
+        gate.auto_evidence("staged", item),
+        {
+            "actor": autonomy.ACTOR,
+            "run": p.run,
+            "auto_kind": "staged",
+            "candidate": item["id"],
+        },
+        auto=True,
+    )
+    with contextlib.redirect_stdout(io.StringIO()):
+        state = staging.settle(p.cfg, item, context)
+    if context.wrote:
+        p.counts["staged"] = p.counts.get("staged", 0) + 1
+        p.left -= 1
+    return WROTE if state == "accepted" else HELD
+
+
 def rule_kind(item: Item) -> str:
+    if candidates.is_staged(item):
+        return "staged"
     if candidates.is_triggers(item):
         return "triggers"
     return "import" if candidates.in_import_batch(item) else "rules_verbatim"
@@ -221,7 +250,9 @@ def sweep(
                     except Exception as exc:
                         store.log_error(p.cfg, "autosettle", exc)
                         continue
-                    if outcome:
+                    if outcome == HELD:
+                        changed = True
+                    elif outcome:
                         done = "closed" if queue is queues.THREADS else "accepted"
                         queues.mark([item], done)
                         item.update(by=autonomy.ACTOR, run=p.run)
@@ -264,6 +295,7 @@ def run_pass(cfg: config.Config, seg: Segment) -> Pass | None:
         (queues.SELF, {"import": import_self}, lambda _: "import"),
         (queues.THREADS, {"threads": thread}, lambda _: "threads"),
         (queues.RULES, {"triggers": triggers}, rule_kind),
+        (queues.RULES, {"staged": staged_write}, rule_kind),
     ]
     for queue, handlers, kind in plan:
         try:
