@@ -6,7 +6,7 @@ import time
 from juno import config
 from juno.adapters import fs, repos, store
 from juno.core import ledger
-from juno.core.ledger import Record, Segment
+from juno.core.ledger import SIGNALS, Record, Segment
 
 
 def stamp() -> float:
@@ -20,6 +20,7 @@ def rules_from(cfg: config.Config) -> ledger.Rules:
         dirty_user_turns=cfg.get_int("thresholds", "dirty_user_turns"),
         dirty_tool_calls=cfg.get_int("thresholds", "dirty_tool_calls"),
         preset=cfg.get_str("language", "preset"),
+        signals=tuple(s for s in cfg.get_list("thresholds", "meaningful_signals") if s in SIGNALS),
         tickets=repos.tickets_from(cfg),
     )
 

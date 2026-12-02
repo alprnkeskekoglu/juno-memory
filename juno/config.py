@@ -15,6 +15,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "language": {
         "preset": "none",
         "correction_cues": [],
+        "decision_cues": [],
         "user_cues": [],
         "self_cues": [],
         "stopwords": [],
@@ -59,6 +60,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "thresholds": {
         "meaningful_tool_calls": 15,
         "meaningful_user_turns": 5,
+        "meaningful_signals": ["write", "rule", "staged", "cue"],
         "dirty_user_turns": 10,
         "dirty_tool_calls": 40,
         "reminder_spacing_turns": 3,
@@ -94,6 +96,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "digest_chars": 16000,
         "ticket_chars": 6000,
         "extract": True,
+        "precompact": "off",
         "claude_bin": "",
         "launch_path": LAUNCH_PATH,
     },
@@ -189,6 +192,15 @@ PRESETS: dict[str, dict[str, list[str]]] = {
             "prefer",
             "from now on",
         ],
+        "decision_cues": [
+            "from now on",
+            "we decided",
+            "we agreed",
+            "let's go with",
+            "remember that",
+            "going forward",
+            "the decision is",
+        ],
         "user_cues": ["wrong", "again", "still", "not what", "don't", "stop", "instead"],
         "self_cues": [
             "you're right",
@@ -223,6 +235,18 @@ PRESETS: dict[str, dict[str, list[str]]] = {
             "never",
             "stop doing",
             "prefer",
+        ],
+        "decision_cues": [
+            "bundan sonra",
+            "karar verdik",
+            "anlastik",
+            "su sekilde yapalim",
+            "unutma ki",
+            "bundan boyle",
+            "from now on",
+            "we decided",
+            "let's go with",
+            "remember that",
         ],
         "user_cues": [
             "hayir",
@@ -275,7 +299,7 @@ PRESETS: dict[str, dict[str, list[str]]] = {
     },
 }
 
-LANGUAGE_LISTS = ("correction_cues", "user_cues", "self_cues", "stopwords")
+LANGUAGE_LISTS = ("correction_cues", "decision_cues", "user_cues", "self_cues", "stopwords")
 
 
 def type_ok(default: Any, value: Any) -> bool:

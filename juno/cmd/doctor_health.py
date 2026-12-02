@@ -4,9 +4,10 @@ import time
 from collections import Counter
 
 from juno import config
-from juno.adapters import healthcache, healthio, repos, rootshint, writelog
+from juno.adapters import healthcache, healthio, ledgerio, repos, rootshint, writelog
 from juno.core import health
 from juno.core.doctor_vault import Check
+from juno.core.ledger import SIGNALS
 
 WEEK = 7
 
@@ -85,3 +86,28 @@ def refusal_checks(cfg: config.Config, now: float | None = None) -> list[Check]:
     )
     hot = len(rows) >= cfg.get_int("thresholds", "refusal_warn_7d") and len(rows) > writes
     return [("WARN" if hot else "INFO", "refusals", text)]
+
+
+def signal_checks(cfg: config.Config) -> list[Check]:
+    """Segments that only a cheap signal (not work) would turn meaningful, per signal."""
+    found: Counter[str] = Counter()
+    for sid in ledgerio.ledger_ids(cfg):
+        seg = ledgerio.fold(cfg, sid)
+        if not seg.worked:
+            found.update(seg.signals_seen())
+    if not found:
+        return []
+    on = ledgerio.rules_from(cfg).signals
+    shown = ", ".join(
+        f"{name} {found[name]}" + ("" if name in on else " (off)")
+        for name in SIGNALS
+        if found[name]
+    )
+    return [
+        (
+            "INFO",
+            "signals",
+            f"kept ledgers: segments without enough work that a cheap signal would make "
+            f"meaningful: {shown}",
+        )
+    ]

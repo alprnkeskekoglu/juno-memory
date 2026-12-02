@@ -11,6 +11,9 @@ from juno.core.detect import Tickets
 MAX_LINE_BYTES = 4000
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 SHRINKABLE = ("repos", "edits", "tickets", "cmd_tickets", "keys")
+SIGNALS = ("write", "rule", "staged", "cue")
+NOT_DECISIONS = ("card", "undo")
+COMPACT_TURNS = 2
 
 Record = dict[str, Any]
 
@@ -22,6 +25,7 @@ class Rules:
     dirty_user_turns: int = 10
     dirty_tool_calls: int = 40
     preset: str = "none"
+    signals: tuple[str, ...] = SIGNALS
     tickets: Tickets = field(default_factory=Tickets)
 
 
@@ -105,6 +109,10 @@ class Segment:
         self.voice_samples: list[Record] = []
         self.voice_fixes: list[Record] = []
         self.rules_added = 0
+        self.writes = self.staged = self.cues = 0
+        self.compact_carded = False
+        self.compact_offset: int | None = None
+        self.carded_offset: int | None = None
         self.cap_raised = 0
         self.first_t: float | None = None
         self.last_t: float | None = None
@@ -117,12 +125,35 @@ class Segment:
         return sum(self.edits.values())
 
     @property
-    def meaningful(self) -> bool:
+    def worked(self) -> bool:
         return (
             self.edit_total > 0
             or self.tools >= self.rules.meaningful_tool_calls
             or self.turns >= self.rules.meaningful_user_turns
         )
+
+    def signals_seen(self) -> list[str]:
+        """Cheap signals present in the ledger, enabled or not; none without a typed turn."""
+        if self.turns < 1:
+            return []
+        seen = {
+            "write": self.writes,
+            "rule": self.rules_added,
+            "staged": self.staged,
+            "cue": self.cues,
+        }
+        return [name for name in SIGNALS if seen[name] > 0]
+
+    @property
+    def meaningful_by(self) -> str | None:
+        """The first enabled signal that makes a segment meaningful that work alone would not."""
+        if self.worked:
+            return None
+        return next((s for s in self.signals_seen() if s in self.rules.signals), None)
+
+    @property
+    def meaningful(self) -> bool:
+        return self.worked or self.meaningful_by is not None
 
     def apply(self, rec: Record) -> None:
         stamp = rec.get("t")
@@ -142,6 +173,10 @@ class Segment:
             self.dirty = True
         if rec.get("ev") == "card" or rec.get("card"):
             self.clear_card(rec.get("card") or rec.get("path"))
+
+    def reopen(self) -> None:
+        self.dirty = True
+        self.compact_carded = False
 
     def clear_card(self, path: object) -> None:
         self.dirty = False
@@ -184,6 +219,9 @@ class Segment:
         if rec.get("part", 0) == 0:
             self.turns += 1
             self.since_turns += 1
+            self.cues += rec.get("cue") is True
+            if self.compact_carded and self.since_turns >= COMPACT_TURNS:
+                self.reopen()
             self.since_stop.append(pid)
             self.nosave = self.nosave or bool(rec.get("nosave"))
             for key in (rec.get("tickets") or []) if self.rules.tickets.enabled else []:
@@ -236,6 +274,8 @@ class Segment:
             self.on_keys(rec)
         if rec.get("boundary"):
             self.dirty = True
+        if self.compact_carded and (rec.get("edits") or rec.get("boundary")):
+            self.reopen()
 
     def on_keys(self, rec: Record) -> None:
         """Ticket keys seen by a main-session tool call, or named by a card (`ev: keys`)."""
@@ -327,6 +367,24 @@ class Segment:
 
     def on_rule_added(self, rec: Record) -> None:
         self.rules_added += 1
+
+    def on_staged(self, rec: Record) -> None:
+        self.staged += 1
+
+    def on_vault_write(self, rec: Record) -> None:
+        self.compact_carded = self.compact_carded and not rec.get("card")
+        if not rec.get("engine") and rec.get("verb") not in NOT_DECISIONS and not rec.get("card"):
+            self.writes += 1
+
+    def on_compact(self, rec: Record) -> None:
+        offset = rec.get("offset")
+        valid = isinstance(offset, int) and not isinstance(offset, bool) and offset >= 0
+        self.compact_offset = offset if valid else None
+
+    def on_card(self, rec: Record) -> None:
+        self.compact_carded = rec.get("reason") == "compact"
+        if self.compact_carded:
+            self.carded_offset = self.compact_offset
 
     def current_ticket(self) -> str | None:
         best = self.target_ticket()

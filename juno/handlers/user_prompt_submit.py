@@ -30,6 +30,7 @@ def store_prompt(
     typed: str,
     tickets: list[str],
     nosave: bool,
+    decided: bool = False,
 ) -> None:
     pid = str(prompt_id or "-")[:64]
     matcher = repos.tickets_from(cfg)
@@ -40,6 +41,7 @@ def store_prompt(
                 tickets=tickets[:20],
                 cmd_tickets=matcher.command_tickets(typed)[:20],
                 nosave=nosave,
+                **({"cue": True} if decided else {}),
             )
         ledgerio.record(cfg, seg, rec)
 
@@ -93,8 +95,9 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     tickets = repos.tickets_from(cfg).find(typed)
     nosave = prompts.nosave_set(own)
     notice = nosave_notice(seg, own, nosave)
-    store_prompt(cfg, seg, payload.get("prompt_id"), typed, tickets, nosave)
     preset = cfg.get_str("language", "preset")
+    decided = fold.has_cue(typed, cfg.language_list("decision_cues"), preset)
+    store_prompt(cfg, seg, payload.get("prompt_id"), typed, tickets, nosave, decided)
     cue = CUE_LINE if fold.has_cue(typed, cfg.language_list("correction_cues"), preset) else ""
     voice = voiceio.on_prompt(cfg, seg, typed, nosave)
     budget = (

@@ -165,6 +165,8 @@ def commit(
         },
     )
     rec: dict[str, object] = {"ev": "vault_write", "id": wid, "verb": verb, "file": rel}
+    if engine:
+        rec["engine"] = True
     if card:
         rec["card"] = rel
     ledgerio.record(cfg, seg, rec)

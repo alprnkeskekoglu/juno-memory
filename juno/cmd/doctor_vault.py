@@ -416,6 +416,7 @@ def collect(cfg: config.Config, run_probe: bool) -> list[Check]:
     out += runs_checks(cfg)
     out += doctor_runs.session_end_checks(cardjob.read_decisions(cfg), time.time())
     out += doctor_health.pipeline_checks(cfg)
+    out += doctor_health.signal_checks(cfg)
     out += doctor_health.refusal_checks(cfg)
     out += doctor_health.repo_root_checks(cfg)
     out += shadow_checks(cfg)

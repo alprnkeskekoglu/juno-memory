@@ -112,6 +112,8 @@ def log_decision(
     }
     if seg is not None:
         row.update(tools=seg.tools, turns=seg.turns, edits=seg.edit_total)
+        if seg.meaningful_by:
+            row["meaningful_by"] = seg.meaningful_by
     with contextlib.suppress(OSError):
         fs.append_log(
             os.path.join(cards_dir(cfg), ENDS_FILE),
@@ -238,7 +240,10 @@ def on_session_end(
     skip = skip_reason(cfg, seg)
     if skip is None and (now or time.monotonic()) - started > SESSION_END_DEADLINE:
         skip = "deadline"
-    ledgerio.append(cfg, sid, {"ev": "end", "reason": reason, "skip": skip})
+    end: dict[str, Any] = {"ev": "end", "reason": reason, "skip": skip}
+    if seg.meaningful_by:
+        end["meaningful_by"] = seg.meaningful_by
+    ledgerio.append(cfg, sid, end)
     if skip:
         log_decision(cfg, sid, "end", "skipped", skip, seg)
         return skip
@@ -251,6 +256,56 @@ def on_session_end(
         log_decision(cfg, sid, "end", "failed", failed, seg)
         return failed
     log_decision(cfg, sid, "end", "launched", reason, seg)
+    return None
+
+
+def compact_offset(path: object) -> int | None:
+    try:
+        return os.stat(str(path)).st_size if isinstance(path, str) and path else None
+    except OSError:
+        return None
+
+
+def on_compact(
+    cfg: config.Config, payload: dict[str, Any], started: float, now: float | None = None
+) -> str | None:
+    """PreCompact: note where the transcript stood and, in mode `run`, card the work so far.
+
+    Never writes an `end` record. Returns the skip reason, or None when a job started."""
+    sid = payload.get("session_id")
+    if ledgerio.ledger_path(cfg, sid) is None:
+        return "bad session id"
+    assert isinstance(sid, str)
+    if payload.get("agent_id"):
+        log_decision(cfg, sid, "compact", "skipped", "subagent")
+        return "subagent"
+    trigger = payload.get("trigger")
+    trigger = trigger if trigger in ("manual", "auto") else "unknown"
+    path = payload.get("transcript_path")
+    record: dict[str, Any] = {"ev": "compact", "trigger": trigger}
+    offset = compact_offset(path)
+    if offset is not None:
+        record["offset"] = offset
+    ledgerio.append(cfg, sid, record)
+    if cfg.get_str("handoff", "precompact") != "run":
+        return "precompact off"
+    mode = cfg.get_str("handoff", "mode")
+    seg = ledgerio.fold(cfg, sid)
+    skip = f"handoff mode {mode}" if mode != "end" else skip_reason(cfg, seg)
+    if skip is None and offset is None:
+        skip = "no transcript"
+    if skip is None and (now or time.monotonic()) - started > SESSION_END_DEADLINE:
+        skip = "deadline"
+    if skip:
+        log_decision(cfg, sid, "compact", "skipped", skip, seg)
+        return skip
+    try:
+        start_run(cfg, sid, "compact", str(path))
+    except OSError as exc:
+        failed = f"launch failed: {type(exc).__name__}"
+        log_decision(cfg, sid, "compact", "failed", failed, seg)
+        return failed
+    log_decision(cfg, sid, "compact", "launched", trigger, seg)
     return None
 
 
