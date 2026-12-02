@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import os
 import time
@@ -148,7 +149,7 @@ class ProposeSplit(TicketCase):
         rid = str(rows[0]["run"])
         touched = {str(r["file"]) for r in rows}
         self.assertEqual(len(touched), 6)
-        self.assertEqual(undo.undo_run(self.cfg(), self.seg(), rid), 0)
+        self.assertEqual(undo.undo_run(self.cfg(), argparse.Namespace(), self.seg(), rid), 0)
         after = tree(self.sb.vault)
         for rel in touched:
             self.assertEqual(after.get(rel), before.get(rel), rel)
