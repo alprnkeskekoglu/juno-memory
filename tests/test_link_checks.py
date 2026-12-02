@@ -127,9 +127,19 @@ class Checks(unittest.TestCase):
             "inbox.md": "",
         }
         out = lines(files, "INFO")
-        self.assertEqual(len(out), 1)
+        self.assertEqual(len(out), 2)
         self.assertIn("INFO 3 notes are not linked from any other file", out[0])
         self.assertNotIn("orphan", out[0])
+        self.assertIn("unlinked: knowledge/orphan2, knowledge/self, notes/orphan;", out[1])
+        self.assertIn("juno link <file>", out[1])
+        self.assertNotIn("core", out[1])
+
+    def test_orphan_names_are_capped_with_the_remainder_counted(self) -> None:
+        files = {f"notes/n{i:02d}.md": "" for i in range(23)}
+        out = lines(files, "INFO")
+        self.assertIn("INFO 23 notes are not linked", out[0])
+        self.assertIn("notes/n19, 3 more;", out[1])
+        self.assertNotIn("notes/n20", out[1])
 
     def test_no_orphan_line_when_everything_is_linked(self) -> None:
         files = {"notes/a.md": "[[b]]", "notes/b.md": "[[a]]"}

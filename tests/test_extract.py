@@ -215,6 +215,47 @@ class RuleCandidates(ExtractCase):
 
 
 class KnowledgeWrites(ExtractCase):
+    def links_line(self, rel: str) -> str:
+        return next(r for r in self.read(rel).splitlines() if r.startswith("Links:"))
+
+    def test_knowledge_file_links_its_repo_profile_and_source_handoff_once(self) -> None:
+        self.write("projects/billing-api.md", "---\nrepo: billing-api\n---\n## Gotchas\n")
+        self.start()
+        item = {
+            "file": "knowledge/money-rounding.md",
+            "text": "Rounding is banker's rounding here",
+            "evidence": "src/money.py",
+            "title": "Money rounding",
+            "repos": ["billing-api", "ghost-repo"],
+        }
+        row = self.ext(knowledge=[item])
+        line = self.links_line("knowledge/money-rounding.md")
+        self.assertEqual(
+            line,
+            "Links: [[projects/billing-api]] (repo profile), "
+            f"[[{row['files'][0][:-3]}]] (source handoff)",
+        )
+        self.redirty()
+        self.ext(knowledge=[dict(item, text="Totals round once at the end of the order")])
+        text = self.read("knowledge/money-rounding.md")
+        self.assertEqual(text.count("Links:"), 1)
+        self.assertEqual(text.count("[[projects/billing-api]]"), 1)
+        self.assertTrue(text.endswith(line + "\n"))
+        self.assertLess(text.index("Totals round once"), text.index("Links:"))
+
+    def test_existing_links_line_is_extended_and_no_ghost_target_is_written(self) -> None:
+        self.write(
+            "knowledge/money.md",
+            "---\nrepos: [billing-api]\nupdated: 2020-01-01\n---\n# Money\n- Old fact\n\n"
+            "Links: [[billing-api]] (the repo profile)\n",
+        )
+        self.start()
+        self.ext(knowledge=[dict(FACT, file="knowledge/money.md")])
+        line = self.links_line("knowledge/money.md")
+        self.assertNotIn("projects/billing-api", line)
+        self.assertIn("[[billing-api]] (the repo profile), [[handoffs/", line)
+        self.assertNotIn("ghost", line)
+
     def test_gotcha_written_with_backup_into_a_new_profile(self) -> None:
         self.start()
         row = self.ext(knowledge=[FACT])

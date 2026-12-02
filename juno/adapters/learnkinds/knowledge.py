@@ -1,7 +1,7 @@
 import os
 from typing import Any
 
-from juno.adapters import cardwrite, repos, store, vaultview
+from juno.adapters import autolink, cardwrite, repos, store, vaultview
 from juno.adapters.learnkinds.base import Ctx, list_md, status_of, today, vault_text
 from juno.core import extract, extract_place, extract_prompt, vaultfmt
 from juno.core.digest import clip
@@ -97,6 +97,7 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
         today=today(),
         profile_path=profile_path,
         allowed=lambda rel: fact_allowed(ctx, retired, rel),
+        exists=lambda rel: autolink.exists(cfg, rel),
     )
     created = 0
     for rel, text in texts.items():

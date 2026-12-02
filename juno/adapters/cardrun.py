@@ -9,6 +9,7 @@ from juno import config
 from juno.adapters import (
     armseg,
     armsio,
+    autolink,
     cardjob,
     cardwrite,
     fs,
@@ -165,6 +166,7 @@ def write_valid_card(
             raise
         body = cardfmt.validate_card(masked, seg.sid[:8], key, stamp, prefixes, acked)
         out["masked"] = counts
+    body = autolink.link_card(cfg, body)
     if not naming and not seg.card_files and key == "-":
         targets = routing.card_targets(seg, vaultfmt.items(vaultfmt.card_field(body, "Repos")))
     if naming:

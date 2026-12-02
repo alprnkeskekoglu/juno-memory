@@ -19,6 +19,7 @@ SHIPPED: dict[str, tuple[str, ...]] = {
     "links.md": (
         "52f6a64781690a136a4638017b1b6a9d5089520b898e9f485d1839fb3ac51dae",
         "a96d656e20fb03c9d071dae893f6cf5859db586d6ff4081ae404e5c43b8da70d",
+        "1e0781fcf51c5c6d12ad2b551acab4b5cdb0f6daedde4a2d1424803ce42bcf46",
     ),
     "rules.md": (
         "5b70d10e0727bd2763787ae4314c9b445e9e5d3584cf0a15f2666807bff8ae47",
@@ -41,6 +42,7 @@ SHIPPED: dict[str, tuple[str, ...]] = {
         "4376bb5d3942d44237e7ae8ca668ff8a67ae468fca274d08aae948e8a0dad659",
         "d1c2e6618ace586f5306d3fd628ebf79dbd9e179e8dd891cc4f4008072a9a488",
         "5077b1f7f0848f094f2321371128513dc229debb4403020abfe3c044946f8bcb",
+        "55a1c0bffc36bffa63237cb3fbe628b830232029f8e4dd1dbd156ec90d50bf55",
     ),
 }
 
