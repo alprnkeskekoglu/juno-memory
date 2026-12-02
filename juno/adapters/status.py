@@ -5,7 +5,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import fs, gate, store, writelog
+from juno.adapters import fs, gate, healthcache, store, writelog
 from juno.core import routing
 from juno.core import status as core_status
 from juno.core.ledger import Segment
@@ -95,6 +95,7 @@ def update(
     seg: Segment,
     rule: Mapping[str, Any] | None = None,
     reminded: bool = False,
+    auto: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     errors, last_error = error_summary(cfg)
     targets = routing.card_targets(seg) if seg.sid else []
@@ -116,6 +117,8 @@ def update(
         last_error=last_error,
         rule=rule,
         reminded=reminded,
+        silent=healthcache.status_field(cfg),
+        auto=auto,
     )
     write_status(cfg.state, status)
     return status

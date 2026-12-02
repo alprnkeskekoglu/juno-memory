@@ -11,7 +11,10 @@ from juno.adapters import (
     cardjob,
     evalio,
     fs,
+    healthio,
     keysbackfill,
+    ledgerio,
+    refusallog,
     shadowio,
     status,
     store,
@@ -84,10 +87,13 @@ def pitfall_repeats(cfg: config.Config, start: float, end: float) -> list[dict[s
 def write_records(cfg: config.Config, start: float, end: float) -> list[dict[str, Any]]:
     records = writelog.read(cfg)
     verbs = {str(r.get("id")): str(r.get("verb")) for r in records}
+    kinds = {str(r.get("id")): r.get("auto_kind") for r in records if r.get("auto_kind")}
     found = []
     for rec in inside(records, "t", start, end):
-        undid = verbs.get(str(rec.get("of"))) if rec.get("verb") == "undo" else None
-        found.append({"verb": rec.get("verb"), "undid": undid})
+        undo = rec.get("verb") == "undo"
+        undid = verbs.get(str(rec.get("of"))) if undo else None
+        kind = kinds.get(str(rec.get("of"))) if undo else rec.get("auto_kind")
+        found.append({"verb": rec.get("verb"), "undid": undid, "auto_kind": kind})
     return found
 
 
@@ -185,6 +191,13 @@ def collect(
         "prev_cues": cued(last),
         "asks": inside(asklog.read(cfg.state), "t", start, end),
         "runs": inside(cardjob.read_runs(cfg), "t", start, end),
+        "ends": inside(cardjob.read_decisions(cfg), "t", start, end),
+        "meaningful": [
+            sid
+            for sid in healthio.meaningful_sids(cfg, now, 30, "")
+            if start <= ledgerio.mtime(cfg, sid) < end
+        ],
+        "refusals": inside(refusallog.read(cfg), "t", start, end),
         "hook_errors": hook_errors(cfg, start, end),
         "writes": write_records(cfg, start, end),
         "pitfall_repeats": pitfall_repeats(cfg, start, end),

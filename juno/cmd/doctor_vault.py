@@ -10,6 +10,7 @@ from juno.adapters import (
     cardjob,
     decisionmoveio,
     firesio,
+    hubsio,
     learned,
     ledgerio,
     privacyack,
@@ -22,15 +23,18 @@ from juno.adapters import (
 from juno.adapters import status as status_io
 from juno.adapters.vaultview import DiskVault, scan_metas
 from juno.cmd import backlog as backlog_cmd
-from juno.cmd import snapshot
+from juno.cmd import doctor_health, snapshot
 from juno.core import backlog as bl
 from juno.core import (
+    candidates,
     consolidate,
     doctor_decisions,
     doctor_fit,
+    doctor_hubs,
     doctor_links,
     doctor_pinned,
     doctor_profiles,
+    doctor_runs,
     doctor_topics,
     inject,
     notebody,
@@ -100,6 +104,16 @@ def all_cards(view: DiskVault) -> list[dict[str, Any]]:
         if not view.hidden(rel, text):
             cards.extend(parse_cards(text, rel))
     return cards
+
+
+def link_counts(cfg: config.Config) -> dict[str, object]:
+    files = {
+        rel: text
+        for rel, text in markdown_files(cfg.vault, []).items()
+        if kind_of(rel) not in NEVER_INJECTED_KINDS and kind_of(rel) != "archive"
+    }
+    found = doctor_hubs.counts(files, dv.scan_links(files)[1], DiskVault(cfg).retired)
+    return found.as_json()
 
 
 def learned_stale(cfg: config.Config) -> bool | None:
@@ -248,7 +262,11 @@ def content_checks(
     }
     out = dv.privacy_checks(scanned, prefixes)
     out += [("INFO", "privacy", ack_core.count_line(acks))] if acks else []
-    out += dv.link_checks(files)
+    out += dv.privacy_key_checks(files)
+    link_out, unlinked = dv.scan_links(files)
+    out += link_out
+    out += [doctor_hubs.check(doctor_hubs.counts(files, unlinked, view.retired))]
+    out += doctor_hubs.stale_check(hubsio.stale(cfg))
     out += doctor_links.info_checks(
         files, {f"handoffs/{n}": view.read(f"handoffs/{n}") for n in view.names("handoffs")}
     )
@@ -327,13 +345,15 @@ def stale_cache_checks(cfg: config.Config) -> list[Check]:
 def runs_checks(cfg: config.Config) -> list[Check]:
     rows = cardjob.read_runs(cfg)
     now = time.time()
+    rules = queues.pending(cfg, queues.RULES)
     pending = {
-        "rules": len(queues.pending(cfg, queues.RULES)),
+        "rules": len(candidates.ordinary_pending(rules)),
         "threads": len(queues.pending(cfg, queues.THREADS)),
         "backlog": len(queues.pending(cfg, queues.BACKLOG)),
     }
-    out = dv.card_run_checks(rows, cfg.get_str("handoff", "mode"), now)
-    return out + dv.learning_checks(rows, pending, now)
+    out = doctor_runs.card_run_checks(rows, cfg.get_str("handoff", "mode"), now)
+    held = [i for i in rules if candidates.is_staged(i)]
+    return out + dv.learning_checks(rows, pending, now) + dv.staged_checks(held, now)
 
 
 def shadow_checks(cfg: config.Config) -> list[Check]:
@@ -369,6 +389,10 @@ def error_checks(cfg: config.Config) -> list[Check]:
     return dv.error_checks(count, last, len(status_io.repeated_errors(cfg)))
 
 
+def queue_checks(cfg: config.Config) -> list[Check]:
+    return dv.queue_checks(queues.set_aside_files(cfg))
+
+
 def self_checks(cfg: config.Config) -> list[Check]:
     files = selfio.texts(cfg)
     return [("INFO", "self", selfmodel.summary_text(files))] if selfmodel.summary(files)[0] else []
@@ -393,7 +417,13 @@ def collect(cfg: config.Config, run_probe: bool) -> list[Check]:
     out += stale_cache_checks(cfg)
     out += backlog_checks(cfg)
     out += runs_checks(cfg)
+    out += doctor_runs.session_end_checks(cardjob.read_decisions(cfg), time.time())
+    out += doctor_health.pipeline_checks(cfg)
+    out += doctor_health.signal_checks(cfg)
+    out += doctor_health.refusal_checks(cfg)
+    out += doctor_health.repo_root_checks(cfg)
     out += shadow_checks(cfg)
+    out += queue_checks(cfg)
     out += self_checks(cfg)
     out += snapshot_checks(cfg)
     out += dv.synthetic_checks(ledgerio.synthetic_report(cfg))

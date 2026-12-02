@@ -252,6 +252,12 @@ class Privacy(VaultCase):
         self.assertEqual(self.paths("privterm", limit=10, archive=True), ["notes/q.md"])
         self.assertEqual(self.paths("P", limit=10), [])
 
+    def test_bom_and_blank_lines_before_frontmatter_stay_private(self) -> None:
+        self.write("notes/p.md", "\ufeff---\nvisibility: private\n---\n# P\n\nbomterm\n")
+        self.write("notes/q.md", "\n\n---\nvisibility: private\n---\n# Q\n\nbomterm\n")
+        self.build()
+        self.assertEqual(self.paths("bomterm", limit=10, archive=True), [])
+
     def test_candidates_in_private_files_are_not_offered_as_corrections(self) -> None:
         self.write("notes/p.md", "---\nvisibility: private\n---\n# P\n\nsecretword\n")
         self.build()

@@ -194,7 +194,7 @@ def read_file(path: str, dev: int, ino: int) -> tuple[str, tuple[int, int, int]]
             return None
         with os.fdopen(fd, "rb", closefd=False) as handle:
             data = handle.read(MAX_READ_BYTES)
-        return data.decode("utf-8", errors="replace"), (st.st_size, st.st_mtime_ns, st.st_ino)
+        return data.decode("utf-8-sig", errors="replace"), (st.st_size, st.st_mtime_ns, st.st_ino)
     finally:
         os.close(fd)
 

@@ -5,7 +5,7 @@ from juno import config
 from juno.adapters import gate
 from juno.cmd import gateio, write
 from juno.core import fold, writegate
-from juno.core.errors import Refused
+from juno.core.errors import LENGTH, Refused
 
 NEW_MAX = 800
 WAS_MIN = 8
@@ -57,7 +57,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
     text = gate.scan_text(cfg, args.text, "line")
     if "\n" in text or len(text) > NEW_MAX:
-        raise Refused(f"the corrected line must be one line of at most {NEW_MAX} characters")
+        raise Refused(
+            f"the corrected line must be one line of at most {NEW_MAX} characters", LENGTH
+        )
     with write.locked(cfg):
         rel, lines, index = locate(cfg, args.ref, args.was[0], forget=False)
         bullet = lines[index].startswith("- ") and not text.startswith("- ")

@@ -2,7 +2,7 @@ import re
 from dataclasses import dataclass
 
 from juno.core import topics, vaultfmt
-from juno.core.errors import Refused
+from juno.core.errors import FORMAT, Refused
 from juno.core.redact import TICKET_SHAPE_RE as TICKET_SHAPE_RE
 from juno.core.vaultfmt import RuleEntry, injected_rules, rule_entries
 
@@ -37,7 +37,7 @@ def parse_scope(scope: str) -> Scope:
             "ticket rules are retired; use --scope repo:<repo> or --scope topic:<slug> "
             "(existing rules/<KEY>.md files still load until moved with `juno rule move`)"
         )
-    raise Refused("scope must be global, repo:<repo> or topic:<slug>")
+    raise Refused("scope must be global, repo:<repo> or topic:<slug>", FORMAT)
 
 
 def parse_source(scope: str) -> Scope:

@@ -1,15 +1,19 @@
 import contextlib
 import re
+import shlex
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from juno.core import cardcopies, linkcheck, pitfalldup, privacy, threadscan, topics
+from juno.core.doctor_runs import number as num
 from juno.core.vaultfmt import (
     CARD_HEAD_RE,
     card_field,
+    ignored_privacy_key,
     injected_rules,
+    parse_frontmatter,
     rule_entries,
 )
 
@@ -56,8 +60,10 @@ def card_checks(cards: Sequence[Mapping[str, Any]], profiles: Sequence[str] = ()
     counts = Counter((c["path"], c["seg"]) for c in valid)
     for (path, seg), n in sorted(counts.items()):
         if n > 1:
-            name = str(path).removeprefix("handoffs/").removesuffix(".md")
-            said = f"{path}: {n} cards for segment {seg}; `juno card merge {name} {seg}` joins them"
+            name = shlex.quote(str(path).removeprefix("handoffs/").removesuffix(".md"))
+            merge_name = f"-- {name}" if name.startswith("-") else name
+            said = f"{path}: {n} cards for segment {seg}; "
+            said += f"`juno card merge {merge_name} {seg}` joins them"
             out.append(("WARN", "duplicate cards", said))
     out += cardcopies.checks(cards, profiles)
     return out
@@ -222,6 +228,22 @@ def privacy_checks(files: Mapping[str, str], prefixes: Sequence[str] | None = No
     return out or [("PASS", "privacy", "no secret, email, phone or id pattern in the vault")]
 
 
+def privacy_key_checks(files: Mapping[str, str]) -> list[Check]:
+    out: list[Check] = []
+    for rel, text in sorted(files.items()):
+        found = ignored_privacy_key(parse_frontmatter(text)[0])
+        if found:
+            out.append(
+                (
+                    "WARN",
+                    "privacy",
+                    f"{rel}: `{found}` is not read by Juno, so the file is treated as public; "
+                    "use `visibility: private`",
+                )
+            )
+    return out
+
+
 def note_checks(notes: Mapping[str, str]) -> list[Check]:
     out: list[Check] = []
     for name, text in sorted(notes.items()):
@@ -348,6 +370,20 @@ def synthetic_checks(found: Mapping[str, int]) -> list[Check]:
     return [("PASS", "synthetic", "no harness-generated prompts in the segment ledgers")]
 
 
+def queue_checks(names: Sequence[str]) -> list[Check]:
+    if not names:
+        return []
+    return [
+        (
+            "WARN",
+            "queues",
+            f"{len(names)} unreadable queue file(s) were set aside in the state cards folder "
+            f"({', '.join(names)}); the pending candidates in them were not restored. "
+            "Inspect, then delete them",
+        )
+    ]
+
+
 def backlog_checks(
     rows: Sequence[Mapping[str, object]], today: str, pending: int, closed: Sequence[str]
 ) -> list[Check]:
@@ -418,6 +454,10 @@ def link_checks(files: Mapping[str, str]) -> list[Check]:
     return linkcheck.link_checks(files)
 
 
+def scan_links(files: Mapping[str, str]) -> tuple[list[Check], list[str]]:
+    return linkcheck.scan_links(files)
+
+
 def percentile(values: Sequence[float], q: float) -> float:
     ordered = sorted(values)
     return ordered[min(len(ordered) - 1, int(q * len(ordered)))]
@@ -463,41 +503,13 @@ def error_checks(count: int, last: Mapping[str, str] | None, repeated: int) -> l
     return [("PASS", "hook errors", "no hook errors in the last 24 h")]
 
 
-def number(value: object) -> float:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
-
-
-def card_run_checks(rows: Sequence[Mapping[str, Any]], mode: str, now: float) -> list[Check]:
-    recent = [r for r in rows if now - number(r.get("t")) <= 7 * 86400]
-    if not recent:
-        return [("INFO", "card runs", f"no card runs in the last 7 days (handoff mode {mode})")]
-    failed = [r for r in recent if r.get("status") == "failed"]
-    ok = sum(1 for r in recent if r.get("status") == "ok")
-    cost = sum(number(r.get("cost_usd")) for r in recent)
-    text = (
-        f"card runs (7 days, handoff mode {mode}): {ok} ok, {len(failed)} failed, "
-        f"{len(recent) - ok - len(failed)} skipped, ${cost:.2f}"
-    )
-    out: list[Check] = [("WARN" if failed else "PASS", "card runs", text)]
-    for row in failed[-3:]:
-        stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(number(row.get("t"))))
-        out.append(
-            (
-                "WARN",
-                "card runs",
-                f"card run {str(row.get('sid'))[:8]} failed at {stamp}: {row.get('error') or '-'}",
-            )
-        )
-    return out
-
-
 def learning_checks(
     rows: Sequence[Mapping[str, Any]], pending: Mapping[str, int], now: float
 ) -> list[Check]:
-    recent = [r for r in rows if now - number(r.get("t")) <= 7 * 86400]
+    recent = [r for r in rows if now - num(r.get("t")) <= 7 * 86400]
 
     def total(key: str, sub: str) -> int:
-        return int(sum(number(r[key].get(sub)) for r in recent if isinstance(r.get(key), dict)))
+        return int(sum(num(r[key].get(sub)) for r in recent if isinstance(r.get(key), dict)))
 
     knowledge = sum(len(r["knowledge"]) for r in recent if isinstance(r.get("knowledge"), list))
     opened = sum(
@@ -539,4 +551,17 @@ def shadow_checks(enabled: bool, stamps: Sequence[float] | None, bad: int) -> li
         )
     return [
         ("WARN" if bad else "PASS", "shadow", text + (f"; {bad} unreadable lines" if bad else ""))
+    ]
+
+
+def staged_checks(items: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
+    if not items:
+        return []
+    oldest = int((now - min(num(i.get("t")) for i in items)) // 86400)
+    return [
+        (
+            "INFO",
+            "staged",
+            f"{len(items)} refused writes staged, oldest {oldest} days; each waits to be written",
+        )
     ]

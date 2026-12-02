@@ -1,8 +1,8 @@
 import re
 from dataclasses import dataclass
 
-from juno.core import fold
-from juno.core.errors import Refused
+from juno.core import fold, vaultfmt
+from juno.core.errors import FORMAT, LENGTH, PATH, Refused
 
 RUN_MAX = 100
 LINE_MIN = 8
@@ -26,18 +26,18 @@ class Hunk:
 
 def check_slug(value: str, label: str = "slug") -> str:
     if not SLUG_RE.match(value):
-        raise Refused(f"{label} must match ^[a-z0-9][a-z0-9-]{{1,59}}$")
+        raise Refused(f"{label} must match ^[a-z0-9][a-z0-9-]{{1,59}}$", FORMAT)
     return value
 
 
 def check_length(text: str, kind: str) -> None:
     if len(text) > TEXT_MAX[kind]:
-        raise Refused(f"{kind} text is longer than {TEXT_MAX[kind]} characters")
+        raise Refused(f"{kind} text is longer than {TEXT_MAX[kind]} characters", LENGTH)
 
 
 def check_line(text: str, label: str, limit: int = LINE_MAX) -> None:
     if not LINE_MIN <= len(text) <= limit:
-        raise Refused(f"{label} must be {LINE_MIN}-{limit} characters")
+        raise Refused(f"{label} must be {LINE_MIN}-{limit} characters", LENGTH)
 
 
 def duplicate(lines: list[str], text: str, preset: str) -> tuple[int, bool] | None:
@@ -113,10 +113,10 @@ def conflicts(mine: list[Hunk], created: bool, later: list[list[Hunk]]) -> bool:
 def split_ref(ref: str) -> tuple[str, int]:
     match = REF_RE.match(ref.strip())
     if not match:
-        raise Refused("ref must look like <vault-relative file>.md:<line number>")
+        raise Refused("ref must look like <vault-relative file>.md:<line number>", FORMAT)
     rel = match["rel"].replace("\\", "/").lstrip("/")
     if ".." in rel.split("/"):
-        raise Refused("ref must stay inside the vault")
+        raise Refused("ref must stay inside the vault", PATH)
     return rel, int(match["line"])
 
 
@@ -152,17 +152,22 @@ def add_item(
 ) -> tuple[str, str]:
     lines = (text or base).splitlines()
     start, end = 0, len(lines)
+    mask = vaultfmt.fence_mask(lines)
     if section is not None:
         head = f"## {section}"
-        at = next((i for i, x in enumerate(lines) if x.strip() == head), None)
+        at = next((i for i, x in enumerate(lines) if not mask[i] and x.strip() == head), None)
         if at is None:
             while lines and not lines[-1].strip():
                 lines.pop()
             lines += ["", head, ""]
             at = len(lines) - 2
         start = at + 1
-        end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
-    items = [i for i in range(start, end) if lines[i].startswith("- ")]
+        mask = vaultfmt.fence_mask(lines)
+        end = next(
+            (i for i in range(start, len(lines)) if not mask[i] and lines[i].startswith("## ")),
+            len(lines),
+        )
+    items = [i for i in range(start, end) if lines[i].startswith("- ") and not mask[i]]
     found = duplicate([core_text(lines[i]) for i in items], core_text(line), preset)
     if found:
         index, exact = found

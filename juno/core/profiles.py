@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 
-from juno.core import compact, vaultfmt
+from juno.core import vaultfmt
 
 START = "<!-- juno:tickets:start -->"
 END = "<!-- juno:tickets:end -->"
@@ -52,7 +52,7 @@ def markers(text: str) -> tuple[list[Span], list[Span]]:
     in_fence = False
     pos = 0
     for line in text.splitlines(keepends=True):
-        if compact.FENCE_RE.match(line):
+        if vaultfmt.FENCE_RE.match(line):
             in_fence = not in_fence
         elif not in_fence:
             starts += [(pos + m.start(), pos + m.end()) for m in START_RE.finditer(line)]
@@ -75,7 +75,7 @@ def rewrite(text: str, body: str) -> Rewrite:
     pieces = text.splitlines(keepends=True)
     in_fence = False
     for i, line in enumerate(pieces):
-        if compact.FENCE_RE.match(line):
+        if vaultfmt.FENCE_RE.match(line):
             in_fence = not in_fence
         if not in_fence and HEADING_RE.match(line.rstrip("\r\n")):
             head = line if line.endswith("\n") else line + "\n"

@@ -33,7 +33,15 @@ PER_EVENT = {
     "post_tool_use": {"juno.core.cards"},
     "post_tool_use_failure": {"subprocess", "shutil", "juno.core.packs", "juno.core.topics"},
     "stop": {"subprocess", "shutil", "juno.core.packs", "juno.core.topics"},
-    "session_end": {"juno.core.packs", "juno.core.topics", "juno.core.cards", "secrets"},
+    "pre_compact": {"juno.core.packs", "juno.core.topics", "juno.core.cards", "secrets"},
+    "session_end": {
+        "juno.core.packs",
+        "juno.core.topics",
+        "juno.core.cards",
+        "secrets",
+        "juno.core.hubs",
+        "juno.adapters.hubsio",
+    },
 }
 PROBE = """
 import importlib.util, json, sys

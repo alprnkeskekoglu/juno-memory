@@ -341,11 +341,18 @@ export function line2Items(status, usage, nowMs, seen, o = {}) {
   if (status?.errors_24h > 0) {
     items.push(seg(`${g.warn} ${status.errors_24h} hook errors in 24h ${g.dash} juno doctor`, { c: 'red', press: 'doctor' }))
   }
+  if (Number.isFinite(status?.silent?.days) && status.silent.days > 0) {
+    items.push(seg(`${g.warn} no memory written in ${Math.round(status.silent.days)}d ${g.dash} juno doctor`, { c: ORANGE, press: 'doctor' }))
+  }
   if (status?.card_dirty && !status.card_auto) {
     items.push(seg(`${g.mark} handoff card out of date${status.card_path ? ': ' + status.card_path : ''}`, { c: ORANGE, press: 'card-stale' }))
   }
   if (!o.hideWrites && writeState(status)?.level === 'full') {
     items.push(seg(`${g.warn} vault write cap reached ${g.dash} juno cap raise --by N`, { c: 'red' }))
+  }
+  const settled = status?.auto?.n
+  if (!o.hideWrites && Number.isInteger(settled) && settled > 0) {
+    items.push(seg(`${g.mark} Juno settled ${settled} ${g.dash} juno writes --last`, { c: GREEN }))
   }
   const fresh = (at) => typeof at === 'number' && nowMs - at >= 0 && nowMs - at < FRESH_MS
   if (status && fresh(seen?.ruleAt)) items.push(seg(ruleText(status.last_rule), { c: GREEN }))

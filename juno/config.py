@@ -15,6 +15,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "language": {
         "preset": "none",
         "correction_cues": [],
+        "decision_cues": [],
         "user_cues": [],
         "self_cues": [],
         "stopwords": [],
@@ -59,6 +60,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "thresholds": {
         "meaningful_tool_calls": 15,
         "meaningful_user_turns": 5,
+        "meaningful_signals": ["write", "rule", "staged", "cue"],
         "dirty_user_turns": 10,
         "dirty_tool_calls": 40,
         "reminder_spacing_turns": 3,
@@ -70,6 +72,9 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "hook_error_repeat": 3,
         "hook_error_window_hours": 24,
         "fire_warn_7d": 300,
+        "silent_days": 3,
+        "silent_sessions": 3,
+        "refusal_warn_7d": 10,
     },
     "retention": {
         "ledger_days": 7,
@@ -91,6 +96,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "digest_chars": 16000,
         "ticket_chars": 6000,
         "extract": True,
+        "precompact": "off",
         "claude_bin": "",
         "launch_path": LAUNCH_PATH,
     },
@@ -107,6 +113,10 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "decay": {"window_days": 90},
     "keys": {"weight": 0.0, "model": ""},
     "self": {"max_lines": 12, "max_chars": 1200, "inject": False},
+    "autonomy": {
+        "auto": True,
+        "kinds": ["triggers", "import", "threads", "staged", "backfill"],
+    },
     "stale": {
         "auto_fix": False,
         "weekday": "sun",
@@ -182,6 +192,15 @@ PRESETS: dict[str, dict[str, list[str]]] = {
             "prefer",
             "from now on",
         ],
+        "decision_cues": [
+            "from now on",
+            "we decided",
+            "we agreed",
+            "let's go with",
+            "remember that",
+            "going forward",
+            "the decision is",
+        ],
         "user_cues": ["wrong", "again", "still", "not what", "don't", "stop", "instead"],
         "self_cues": [
             "you're right",
@@ -216,6 +235,18 @@ PRESETS: dict[str, dict[str, list[str]]] = {
             "never",
             "stop doing",
             "prefer",
+        ],
+        "decision_cues": [
+            "bundan sonra",
+            "karar verdik",
+            "anlastik",
+            "su sekilde yapalim",
+            "unutma ki",
+            "bundan boyle",
+            "from now on",
+            "we decided",
+            "let's go with",
+            "remember that",
         ],
         "user_cues": [
             "hayir",
@@ -268,7 +299,7 @@ PRESETS: dict[str, dict[str, list[str]]] = {
     },
 }
 
-LANGUAGE_LISTS = ("correction_cues", "user_cues", "self_cues", "stopwords")
+LANGUAGE_LISTS = ("correction_cues", "decision_cues", "user_cues", "self_cues", "stopwords")
 
 
 def type_ok(default: Any, value: Any) -> bool:
@@ -357,11 +388,13 @@ class Config:
     def claude_dir(self) -> str:
         return paths.claude_dir(self.env, self.get_str("paths", "claude_dir"))
 
-    def repo_roots(self) -> list[str]:
+    def configured_roots(self) -> list[str]:
         override = self.env.get("JUNO_REPO_ROOTS", "")
         raw = override.split(os.pathsep) if override else self.get_list("repos", "roots")
-        roots = [paths.expand(item, self.env) for item in raw if item]
-        return [root for root in roots if os.path.isdir(root)]
+        return [paths.expand(item, self.env) for item in raw if item]
+
+    def repo_roots(self) -> list[str]:
+        return [root for root in self.configured_roots() if os.path.isdir(root)]
 
     def overview_roots(self) -> list[str]:
         configured = [

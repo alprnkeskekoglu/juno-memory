@@ -11,6 +11,7 @@ from juno import config
 from juno.adapters import fs, store
 
 VERSION = 1
+BAD = ".bad"
 
 
 class QueueError(ValueError):
@@ -48,22 +49,47 @@ def path(cfg: config.Config, queue: Queue) -> str:
     return os.path.join(cfg.state, "cards", queue.file)
 
 
-def read(cfg: config.Config, queue: Queue) -> list[Item]:
+def load(cfg: config.Config, queue: Queue) -> list[Item] | None:
+    """The queue's items; None when the file exists but cannot be read."""
     target = path(cfg, queue)
+    if not os.path.exists(target):
+        return []
     try:
         if os.path.getsize(target) > queue.max_bytes:
-            return []
+            return None
     except OSError:
-        return []
+        return None
     data = store.read_json_dict(target)
     items = data.get("items")
     if data.get("v") != VERSION or not isinstance(items, list):
-        return []
+        return None
     return [i for i in items if isinstance(i, dict) and queue.valid_id(i.get("id"))]
+
+
+def read(cfg: config.Config, queue: Queue) -> list[Item]:
+    return load(cfg, queue) or []
+
+
+def set_aside(cfg: config.Config, queue: Queue) -> None:
+    target = path(cfg, queue)
+    bad = target + BAD
+    if os.path.exists(bad):
+        bad += f"-{int(time.time())}"
+    os.replace(target, bad)
+
+
+def set_aside_files(cfg: config.Config) -> list[str]:
+    folder = os.path.join(cfg.state, "cards")
+    try:
+        return sorted(n for n in os.listdir(folder) if BAD in n)
+    except OSError:
+        return []
 
 
 def write(cfg: config.Config, queue: Queue, items: list[Item]) -> None:
     store.state_dir(cfg, "cards")
+    if load(cfg, queue) is None:
+        set_aside(cfg, queue)
     doc = {"v": VERSION, "items": items}
     text = json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     fs.atomic_write(path(cfg, queue), text.encode("utf-8"), 0o600)

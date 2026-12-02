@@ -3,7 +3,7 @@ import re
 from collections.abc import Collection, Sequence
 
 from juno.core import fold
-from juno.core.errors import Refused
+from juno.core.errors import FORMAT, PRIVACY, Refused
 from juno.core.redact import find_secrets
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z][\w.-]*")
@@ -225,18 +225,24 @@ def check(text: str | None, label: str, prefixes: Sequence[str] | None = None) -
     if kinds:
         raise Refused(
             f"{label} looks like it contains private data (secret); "
-            f"leave it out (kind: {', '.join(kinds)})"
+            f"leave it out (kind: {', '.join(kinds)})",
+            PRIVACY,
+            "secret",
         )
     problem = scan(value, prefixes)
     if problem:
-        raise Refused(f"{label} looks like it contains private data ({problem}); leave it out")
+        raise Refused(
+            f"{label} looks like it contains private data ({problem}); leave it out",
+            PRIVACY,
+            problem,
+        )
     return value
 
 
 def clean_line(text: str | None, label: str, prefixes: Sequence[str] | None = None) -> str:
     value = " ".join(fold.nfc(text).split())
     if not value:
-        raise Refused(f"{label} is empty")
+        raise Refused(f"{label} is empty", FORMAT)
     if "·" in value:
-        raise Refused(f"{label} must not contain the '·' separator")
+        raise Refused(f"{label} must not contain the '·' separator", FORMAT)
     return check(value, label, prefixes)

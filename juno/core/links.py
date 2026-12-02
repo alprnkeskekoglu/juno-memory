@@ -6,16 +6,16 @@ from collections.abc import Collection, Mapping
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
-from juno.core import vaultfmt
+from juno.core import linkreasons, vaultfmt
 from juno.core.vaultfmt import WIKILINK_RE
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 MAX_TITLE = 80
 MAX_TARGET = 200
 SHOWN_TARGET = 60
 LINKED_ENTRIES = 5
 LINKED_CHARS = 500
-SKIPPED_DIRS = ("handoffs/", "archive/")
+SKIPPED_DIRS = ("handoffs/", "archive/", "_generated/")
 BARE_DIRS = ("tasks/", "projects/", "decisions/", "knowledge/", "procedures/")
 PREFERRED_DIRS = ("decisions/", "knowledge/", "procedures/", "tasks/", "projects/")
 LINK_RE = re.compile(r"\[\[([^\[\]\n]+?)\]\]")
@@ -122,11 +122,15 @@ def title_of(relpath: str, text: str) -> str:
 def parse_file(relpath: str, text: str, sig: list[int] | None) -> dict[str, Any]:
     fields, _ = vaultfmt.parse_frontmatter(text)
     hidden = vaultfmt.is_archived(fields) or vaultfmt.is_private(fields)
+    found = wikilinks(text)
+    seen = Counter(t for _, t in found)
+    written = Counter(link_target(raw) for raw in linkreasons.engine_entries(text).elements())
     return {
         "sig": sig,
         "title": title_of(relpath, text),
         "hidden": hidden,
-        "links": [list(link) for link in wikilinks(text)],
+        "links": [list(link) for link in found],
+        "engine": sorted(t for t, n in written.items() if n == seen[t]),
     }
 
 
@@ -147,6 +151,8 @@ def valid_entry(entry: object) -> bool:
         and isinstance(entry.get("hidden"), bool)
         and isinstance(entry.get("links"), list)
         and all(valid_link(link) for link in entry["links"])
+        and isinstance(entry.get("engine"), list)
+        and all(isinstance(t, str) for t in entry["engine"])
     )
 
 
@@ -167,6 +173,28 @@ def neighbours(anchor: str, files: Files) -> list[tuple[str, str]]:
     return found + [("←", r) for r in backlinks if r not in seen]
 
 
+def engine_only(anchor: str, files: Files) -> set[str]:
+    """Neighbours whose every link to or from the anchor is one the engine wrote on its own
+    (a repo profile, ticket file or source handoff link), not one a person or model reasoned."""
+    index = build_index(list(files))
+
+    def resolved(source: str) -> list[tuple[str | None, bool]]:
+        engine = set(files[source]["engine"])
+        return [(resolve_link(t, index), t in engine) for _, t in files[source]["links"]]
+
+    reasoned = {r for r, own in resolved(anchor) if r and not own}
+    engine = {r for r, own in resolved(anchor) if r and own} - reasoned
+    for relpath in files:
+        if relpath == anchor or relpath in reasoned:
+            continue
+        marks = [own for r, own in resolved(relpath) if r == anchor]
+        if marks and all(marks):
+            engine.add(relpath)
+        elif marks:
+            reasoned.add(relpath)
+    return engine - reasoned
+
+
 def dir_rank(relpath: str) -> int:
     for rank, prefix in enumerate(PREFERRED_DIRS):
         if relpath.startswith(prefix):
@@ -185,7 +213,8 @@ def functional_neighbours(
         and not files[relpath]["hidden"]
         and not relpath.startswith(SKIPPED_DIRS)
     ]
-    return sorted(kept, key=lambda pair: dir_rank(pair[1]))
+    engine = engine_only(anchor, files)
+    return sorted(kept, key=lambda pair: (pair[1] in engine, dir_rank(pair[1])))
 
 
 def linked_paths(

@@ -1,7 +1,7 @@
 from typing import Any
 
 from juno.adapters import cardwrite, store
-from juno.adapters.learnkinds.base import Ctx, status_of, today, vault_text
+from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today, vault_text
 from juno.core import extract_place
 from juno.core.digest import clip
 from juno.core.textchecks import as_list
@@ -34,19 +34,35 @@ def state(ctx: Ctx) -> str:
     return "Existing pitfall lines:\n" + (clip(rows, STATE_CHARS) or "-")
 
 
+def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int]]:
+    items = as_list(data.get(KEY))
+    if not items:
+        return [], {}
+    path = cardwrite.safe_path(ctx.cfg, "pitfalls.md")
+    if path is None:
+        return [], {"path": len(items)}
+    text, written, dropped = extract_place.apply_pitfalls(
+        store.read_text(path), items, ctx.digest or "", ctx.seg.sid[:8], today()
+    )
+    if text is None:
+        return [], dropped
+    return [Placed("pitfalls.md", text, "pitfall", notes=tuple(written))], dropped
+
+
+def write(ctx: Ctx, placed: list[Placed]) -> None:
+    for item in placed:
+        commit(ctx, item)
+
+
 def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     items = as_list(data.get(KEY))
     if not items:
         return
-    path = cardwrite.safe_path(ctx.cfg, "pitfalls.md")
-    if path is None:
+    if cardwrite.safe_path(ctx.cfg, "pitfalls.md") is None:
         sections[KEY] = "dropped:path"
         return
-    text, written, dropped = extract_place.apply_pitfalls(
-        store.read_text(path), items, ctx.digest or "", ctx.seg.sid[:8], today()
-    )
-    if text is not None:
-        store.backup(ctx.cfg, path)
-        store.write_text(path, text)
+    placed, dropped = propose(ctx, data)
+    write(ctx, placed)
+    written = [note for item in placed for note in item.notes]
     ctx.result[KEY] = {"written": written, "dropped": dropped}
     sections[KEY] = status_of(len(items), len(written), dropped)

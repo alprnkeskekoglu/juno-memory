@@ -9,9 +9,11 @@ from juno import config
 from juno.adapters import (
     armseg,
     armsio,
+    autolink,
     cardjob,
     cardwrite,
     fs,
+    hubsio,
     learnio,
     learnkinds,
     ledgerio,
@@ -76,14 +78,16 @@ def prune_runs(cfg: config.Config, now: float | None = None) -> None:
         )
 
 
-def transcript_lines(path: object) -> list[str]:
+def transcript_lines(path: object, start: int | None = None) -> list[str]:
     if not isinstance(path, str) or not path.endswith(".jsonl") or not os.path.isabs(path):
         return []
     try:
         if not os.path.isfile(path):
             return []
         with open(path, "rb") as handle:
-            handle.seek(max(0, os.path.getsize(path) - TRANSCRIPT_BYTES))
+            size = os.path.getsize(path)
+            floor = start if start is not None and 0 <= start <= size else 0
+            handle.seek(max(floor, size - TRANSCRIPT_BYTES))
             data = handle.read(TRANSCRIPT_BYTES)
     except OSError:
         return []
@@ -93,7 +97,8 @@ def transcript_lines(path: object) -> list[str]:
 def build(
     cfg: config.Config, seg: Segment, targets: list[routing.Target], transcript: object
 ) -> str:
-    facts = digest.facts_from_lines(transcript_lines(transcript), os.path.expanduser("~"))
+    lines = transcript_lines(transcript, seg.carded_offset)
+    facts = digest.facts_from_lines(lines, os.path.expanduser("~"))
     return digest.build_digest(
         seg,
         facts,
@@ -106,11 +111,11 @@ def build(
 
 
 def assistant_turns(
-    cfg: config.Config, transcript: object
+    cfg: config.Config, transcript: object, start: int | None = None
 ) -> tuple[list[tuple[int, str]], int] | None:
     if armsio.running_feature(cfg, "self") is None:
         return None
-    facts = digest.facts_from_lines(transcript_lines(transcript), os.path.expanduser("~"))
+    facts = digest.facts_from_lines(transcript_lines(transcript, start), os.path.expanduser("~"))
     shown, total = selfmodel.label_turns([e.text for e in facts.events if e.kind == "assistant"])
     return (shown, total) if total else None
 
@@ -150,6 +155,7 @@ def write_valid_card(
     stamp: str,
     naming: bool,
     out: dict[str, Any],
+    reason: object = None,
 ) -> list[str]:
     chosen, body = cardfmt.split_file_line(card_text)
     body, out["links_unlinked"] = cardfmt.fix_links(body)
@@ -165,6 +171,7 @@ def write_valid_card(
             raise
         body = cardfmt.validate_card(masked, seg.sid[:8], key, stamp, prefixes, acked)
         out["masked"] = counts
+    body = autolink.link_card(cfg, body)
     if not naming and not seg.card_files and key == "-":
         targets = routing.card_targets(seg, vaultfmt.items(vaultfmt.card_field(body, "Repos")))
     if naming:
@@ -173,7 +180,10 @@ def write_valid_card(
         out["file_choice"] = chosen
     paths = cardwrite.write_card(cfg, seg, targets, body)
     rels = [store.rel(cfg, p) for p in paths]
-    ledgerio.append(cfg, seg.sid, {"ev": "card", "path": ",".join(rels), "job": True})
+    card: dict[str, Any] = {"ev": "card", "path": ",".join(rels), "job": True}
+    if reason == "compact":
+        card["reason"] = reason
+    ledgerio.append(cfg, seg.sid, card)
     return rels
 
 
@@ -195,14 +205,16 @@ def make_card(
     stamp = routing.local_stamp()
     extracting = learnio.enabled(cfg)
     text = build(cfg, seg, targets, job.get("transcript"))
-    turns = assistant_turns(cfg, job.get("transcript")) if extracting else None
+    turns = assistant_turns(cfg, job.get("transcript"), seg.carded_offset) if extracting else None
     prompt = prompt_for(cfg, seg, targets, text, stamp, naming, extracting, turns)
     answer, cost = call(cfg, prompt, cardfmt.number(job.get("max_budget_usd"), 0.0))
     card_text, raw = extract.split_extract(answer) if extracting else (answer, None)
     out: dict[str, Any] = {"status": "ok", "cost_usd": round(cost, 4), "files": [], "error": None}
     sections = none_sections()
     try:
-        out["files"] = write_valid_card(cfg, seg, targets, card_text, stamp, naming, out)
+        out["files"] = write_valid_card(
+            cfg, seg, targets, card_text, stamp, naming, out, job.get("reason")
+        )
         sections["card"] = "ok"
     except cardfmt.Failed as exc:
         out.update(status="failed", error=str(exc)[:300])
@@ -244,6 +256,8 @@ def run_locked(
     except Exception as exc:
         row["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
         store.log_error(cfg, "card-run", exc)
+    if row["status"] != "skipped":
+        hubsio.rebuild(cfg)
     row["thread_scan"] = scan_threads(cfg)
     row["seconds"] = round(time.time() - start, 1)
     append_run(cfg, row)
@@ -280,6 +294,10 @@ def run(cfg: config.Config, sid: str, token: str, call: Call = modelcall.call_mo
 
     job = cardjob.read_job(cfg, sid)
     if not job.get("token") or not hmac.compare_digest(str(job["token"]), token):
+        cardjob.log_decision(cfg, sid, "run", "failed", "token mismatch")
         return 1
     with segment_lock(cfg, sid) as held:
-        return run_locked(cfg, sid, job, call) if held else 1
+        if held:
+            return run_locked(cfg, sid, job, call)
+    cardjob.log_decision(cfg, sid, "run", "failed", "lock busy")
+    return 1

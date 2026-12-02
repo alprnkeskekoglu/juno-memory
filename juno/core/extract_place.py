@@ -3,7 +3,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from juno.core import fold, pitfalldup, privacy, threadscan, topics
+from juno.core import autolinks, fold, pitfalldup, privacy, threadscan, topics, vaultfmt
 from juno.core.extract import (
     FACTS_CONSIDERED,
     FACTS_PER_FILE,
@@ -74,11 +74,11 @@ def add_sources(text: str, card_files: list[str]) -> str:
 
 
 def add_gotcha(text: str, line: str) -> tuple[str | None, str | None]:
-    head = re.search(r"^## Gotchas[ \t]*$\n?", text, re.M)
+    head = vaultfmt.search_unfenced(re.compile(r"^## Gotchas[ \t]*$\n?", re.M), text)
     if not head:
         return text.rstrip("\n") + "\n\n## Gotchas\n" + line + "\n", None
-    nxt = re.search(r"^## ", text[head.end() :], re.M)
-    end = head.end() + nxt.start() if nxt else len(text)
+    nxt = vaultfmt.search_unfenced(re.compile(r"^## ", re.M), text, head.end())
+    end = nxt.start() if nxt else len(text)
     block = text[head.end() : end]
     if sum(1 for row in block.splitlines() if row.startswith("- ")) >= GOTCHAS_CAP:
         return None, "full"
@@ -135,6 +135,12 @@ def new_knowledge(
     return "\n".join([*fields, "---", "# " + title, "", line]) + "\n", None
 
 
+def link_knowledge(text: str, card_files: list[str], exists: Callable[[str], bool]) -> str:
+    repos = as_list(vaultfmt.parse_frontmatter(text)[0].get("repos"))
+    found = autolinks.wanted([str(r) for r in repos], [], card_files, exists)
+    return autolinks.merge_file(text, found)
+
+
 def place_fact(
     rel: str,
     text: str,
@@ -146,6 +152,7 @@ def place_fact(
     card_files: list[str],
     today: str,
     profile_path: str,
+    exists: Callable[[str], bool],
 ) -> tuple[str | None, str | None]:
     line = f"- {fact['text'].rstrip('.')} ({fact['evidence']}; segment {sid8})."
     if rel.startswith("projects/"):
@@ -163,6 +170,7 @@ def place_fact(
     updated = set_field(updated, "updated", today)
     if rel.startswith("knowledge/"):
         updated = add_sources(updated, card_files)
+        updated = link_knowledge(updated, card_files, exists)
     return updated, None
 
 
@@ -177,6 +185,7 @@ def apply_facts(
     today: str,
     profile_path: Callable[[str], str],
     allowed: Callable[[str], bool],
+    exists: Callable[[str], bool],
 ) -> tuple[dict[str, str], list[dict[str, str]], dict[str, int]]:
     written: list[dict[str, str]] = []
     dropped: Counter[str] = Counter()
@@ -208,6 +217,7 @@ def apply_facts(
                     card_files=card_files,
                     today=today,
                     profile_path=shown,
+                    exists=exists,
                 )
         if problem or updated is None:
             dropped[problem or "invalid"] += 1

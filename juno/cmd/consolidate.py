@@ -1,6 +1,7 @@
 import argparse
 import collections
 import os
+import shlex
 from collections.abc import Mapping
 
 from juno import config
@@ -111,12 +112,14 @@ def cut_report(
         f"of the pack, {how}; no injection log exists):"
     ]
     out += [f"  {n}: {text[n]}" for n in numbers]
-    ref = f"{rel}:{','.join(str(n) for n in numbers)}"
+    ref = shlex.quote(f"{rel}:{','.join(str(n) for n in numbers)}")
     out.append(
         f"  move lines to a knowledge file: juno knowledge move {ref} --topic <slug> "
         '--triggers "a, b" --was <fragment> (one per line, in order) --evidence E'
     )
-    out.append(f"  or drop one: juno forget {rel}:<line> --was <fragment> --evidence E")
+    out.append(
+        f"  or drop one: juno forget {shlex.quote(rel)}:<line> --was <fragment> --evidence E"
+    )
     return out
 
 
@@ -142,7 +145,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         out.append(f"  group {number}: lines {', '.join(str(n) for n in group)}")
         out += [f"    {n}: {lines[n - 1]}" for n in group]
         out.append(
-            f"    merge: juno fix --merge {rel}:{','.join(str(n) for n in group)} "
+            "    merge: juno fix --merge "
+            f"{shlex.quote(f'{rel}:' + ','.join(str(n) for n in group))} "
             + "--was <fragment> " * len(group)
             + '--evidence E "<one new line>"'
         )

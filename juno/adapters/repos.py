@@ -1,10 +1,11 @@
 import os
 
-from juno import config
-from juno.adapters import git, store
+from juno import config, paths
+from juno.adapters import git, knownrepos, store
 from juno.core.detect import Tickets
 
 ABANDONED_SECONDS = 180 * 86400
+TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
 
 
 def tickets_from(cfg: config.Config) -> Tickets:
@@ -69,7 +70,56 @@ def root_repo(cfg: config.Config, real: str, root: str) -> tuple[str, str] | Non
     return (name, path) if has_git(path) else None
 
 
+def is_temp(cfg: config.Config, real: str) -> bool:
+    """A scratch folder: under a temp dir, unless that temp dir holds the user's home."""
+    if store.is_within(real, os.path.realpath(paths.home(cfg.env))):
+        return False
+    tmp = [cfg.env.get("TMPDIR", ""), os.environ.get("TMPDIR", ""), *TEMP_ROOTS]
+    return any(t and store.is_within(real, os.path.realpath(t)) for t in tmp)
+
+
+def main_worktree(cwd: str) -> str | None:
+    directory = existing_dir(os.path.realpath(cwd))
+    dirs = git_dirs(directory) if directory else None
+    if not dirs:
+        return None
+    common = dirs[1]
+    return os.path.realpath(
+        os.path.dirname(common) if os.path.basename(common) == ".git" else common
+    )
+
+
+def root_dir(cfg: config.Config, name: str) -> str | None:
+    for root in cfg.repo_roots():
+        path = os.path.join(root, name)
+        if os.path.isdir(path) and has_git(path) and not guarded(cfg, os.path.realpath(path)):
+            return path
+    return None
+
+
+def auto_name(cfg: config.Config, main: str) -> str | None:
+    """The repo name of a git main worktree no root covers, or None when it is not a repo: the
+    home folder, the vault, the state dir, the Claude dir, a scratch folder, an excluded name."""
+    if main == os.path.realpath(paths.home(cfg.env)) or guarded(cfg, main):
+        return None
+    if store.is_within(main, os.path.realpath(cfg.claude_dir)) or is_temp(cfg, main):
+        return None
+    name = tickets_from(cfg).split_dirname(os.path.basename(main))[0]
+    if not name or name.startswith(".") or store.norm(name) in excluded(cfg):
+        return None
+    return name
+
+
+def auto_repo(cfg: config.Config, main: str, top: str) -> tuple[str, str] | None:
+    name = auto_name(cfg, main)
+    if not name or root_dir(cfg, name):
+        return None
+    knownrepos.record(cfg, name, main)
+    return name, top
+
+
 def detect_repo(cfg: config.Config, path: str) -> tuple[str, str] | None:
+    """The repo a path belongs to: by a `[repos] roots` entry, else by its git main worktree."""
     real = os.path.realpath(path)
     if guarded(cfg, real):
         return None
@@ -79,28 +129,26 @@ def detect_repo(cfg: config.Config, path: str) -> tuple[str, str] | None:
             return root_repo(cfg, real, root)
     directory = existing_dir(real)
     dirs = git_dirs(directory) if directory else None
-    if not dirs:
-        return None
-    _, common, top = dirs
-    main = os.path.realpath(
-        os.path.dirname(common) if os.path.basename(common) == ".git" else common
-    )
-    if guarded(cfg, main):
+    main = main_worktree(real) if dirs else None
+    if not dirs or not main or guarded(cfg, main):
         return None
     for root in roots:
         if store.is_within(main, root):
             hit = root_repo(cfg, main, root)
-            return (hit[0], top) if hit else None
-    return None
+            return (hit[0], dirs[2]) if hit else None
+    return auto_repo(cfg, main, dirs[2])
 
 
 def repo_dir(cfg: config.Config, name: str) -> str | None:
+    """A repo name back to its folder: a root's folder first, then an auto-detected repo."""
     if not name or name.startswith(".") or os.sep in name or store.norm(name) in excluded(cfg):
         return None
-    for root in cfg.repo_roots():
-        path = os.path.join(root, name)
-        if os.path.isdir(path) and has_git(path) and not guarded(cfg, os.path.realpath(path)):
-            return path
+    found = root_dir(cfg, name)
+    if found:
+        return found
+    known = knownrepos.path_of(cfg, name)
+    if known and os.path.isdir(known) and has_git(known) and not guarded(cfg, known):
+        return known
     return None
 
 

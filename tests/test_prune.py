@@ -3,8 +3,9 @@ import os
 import time
 import unittest
 
-from juno.adapters import prune, queues
+from juno.adapters import ledgerio, prune, queues
 from tests.support.write import WriteCase
+from tests.test_ledger import write_ledger
 
 OLD = 20 * 86400
 SID = "e6113328-a090-4f85-980d-917b3105121a"
@@ -47,10 +48,6 @@ class PruneCards(WriteCase):
         self.assertTrue(os.path.exists(fresh))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PruneTempFiles(WriteCase):
     def test_old_juno_tmp_files_in_state_dirs_go_and_fresh_ones_stay(self) -> None:
         found = {}
@@ -66,3 +63,40 @@ class PruneTempFiles(WriteCase):
         prune.prune_state(self.cfg)
         for (sub, tag), path in found.items():
             self.assertEqual(os.path.exists(path), tag == "new", (sub, tag))
+
+
+class PruneLedgers(WriteCase):
+    def exists(self, sid: str) -> bool:
+        return ledgerio.exists(self.cfg, sid)
+
+    def test_old_ledger_with_nothing_owed_goes(self) -> None:
+        write_ledger(self.sb.state, "ffffffff-0000-4000-8000-000000000000", 0, age=OLD)
+        prune.prune_state(self.cfg)
+        self.assertFalse(self.exists("ffffffff-0000-4000-8000-000000000000"))
+
+    def test_old_ledger_whose_card_is_owed_survives_until_the_grace_ends(self) -> None:
+        sid = "ffffffff-0000-4000-8000-000000000000"
+        write_ledger(self.sb.state, sid, 3, age=OLD)
+        prune.prune_state(self.cfg)
+        self.assertTrue(self.exists(sid))
+        write_ledger(self.sb.state, sid, 3, age=(prune.STUB_GRACE_DAYS + 1) * 86400)
+        prune.prune_state(self.cfg)
+        self.assertFalse(self.exists(sid))
+
+    def test_ledger_with_a_card_is_pruned_when_old(self) -> None:
+        sid = "ffffffff-0000-4000-8000-000000000000"
+        path = write_ledger(self.sb.state, sid, 3, age=OLD)
+        ledgerio.append(self.cfg, sid, {"ev": "card", "path": "handoffs/x.md"})
+        os.utime(path, (time.time() - OLD, time.time() - OLD))
+        prune.prune_state(self.cfg)
+        self.assertFalse(self.exists(sid))
+
+    def test_kept_session_survives_even_when_nothing_is_owed(self) -> None:
+        sid = "ffffffff-0000-4000-8000-000000000000"
+        write_ledger(self.sb.state, sid, 0, age=OLD)
+        prune.prune_state(self.cfg, keep={sid})
+        self.assertTrue(self.exists(sid))
+
+
+if __name__ == "__main__":
+    unittest.main()

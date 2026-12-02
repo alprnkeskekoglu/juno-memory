@@ -3,9 +3,11 @@ import os
 import subprocess
 import time
 import unittest
+from unittest import mock
 
 from juno import config
-from juno.adapters import cardjob, checks, ledgerio
+from juno.adapters import cardjob, cardrun, checks, ledgerio
+from juno.core.ledger import Segment
 from tests.support import PYTHON, REPO, timing
 from tests.support.hooks import OTHER_SID, SID, HookCase
 
@@ -388,6 +390,65 @@ class SessionEnd(Base):
     def last_end_of(self, sid: str) -> object:
         return [e for e in self.ledger(sid) if e["ev"] == "end"][-1]["skip"]
 
+    def decisions(self) -> list[tuple[str, str, str]]:
+        return [
+            (r["source"], r["decision"], r["reason"]) for r in cardjob.read_decisions(self.cfg())
+        ]
+
+    def test_every_end_decision_is_logged_durably(self) -> None:
+        self.end()
+        self.edit()
+        with mock.patch.object(cardjob, "spawn"):
+            self.end()
+        self.set_config('[handoff]\nmode = "reminder"\n')
+        self.end()
+        self.assertEqual(
+            self.decisions(),
+            [
+                ("end", "skipped", "not meaningful"),
+                ("end", "launched", "other"),
+                ("end", "skipped", "handoff mode reminder"),
+            ],
+        )
+        first = cardjob.read_decisions(self.cfg())[0]
+        self.assertEqual((first["tools"], first["turns"], first["edits"]), (0, 0, 0))
+
+    def test_decision_log_survives_the_ledger_being_pruned(self) -> None:
+        self.end()
+        os.unlink(os.path.join(self.sb.state, "ledgers", SID + ".jsonl"))
+        self.assertEqual(self.decisions(), [("end", "skipped", "not meaningful")])
+
+    def test_failed_launch_is_recorded_not_reported_as_launched(self) -> None:
+        self.edit()
+        with mock.patch.object(cardjob, "spawn", side_effect=FileNotFoundError("python")):
+            self.end()
+        self.assertEqual(self.decisions(), [("end", "failed", "launch failed: FileNotFoundError")])
+        self.assertEqual(self.last_end()["skip"], "launch failed: FileNotFoundError")
+        job = cardjob.read_job(self.cfg(), SID)
+        self.assertEqual((job["status"], job["error"]), ("failed", "spawn: FileNotFoundError"))
+        self.assertFalse(cardjob.job_active(self.cfg(), SID))
+
+    def test_failed_late_launch_falls_back_instead_of_breaking_session_start(self) -> None:
+        seg = self.seg_with_edit()
+        with mock.patch.object(cardjob, "spawn", side_effect=PermissionError("x")):
+            self.assertFalse(cardjob.late_run(self.cfg(), seg))
+        self.assertEqual(self.decisions(), [("late", "failed", "launch failed: PermissionError")])
+
+    def test_busy_segment_lock_is_logged_by_the_child(self) -> None:
+        cfg = self.cfg()
+        cardjob.write_job(cfg, SID, {"status": "pending", "token": "right"})
+        with cardrun.segment_lock(cfg, SID):
+            self.assertEqual(cardrun.run(cfg, SID, "right"), 1)
+        self.assertEqual(self.decisions(), [("run", "failed", "lock busy")])
+
+    def seg_with_edit(self) -> Segment:
+        self.edit()
+        transcripts = os.path.join(self.sb.root, "claude-projects", "p")
+        os.makedirs(transcripts)
+        with open(os.path.join(transcripts, SID + ".jsonl"), "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        return ledgerio.fold(self.cfg(), SID)
+
     def test_pending_job_blocks_a_second_run(self) -> None:
         self.edit()
         cardjob.write_job(self.cfg(), SID, {"status": "pending", "t": time.time(), "token": "x"})
@@ -442,6 +503,7 @@ class SessionEnd(Base):
                 [PYTHON, "-I", "-S", script, "run", SID], env=env, capture_output=True, timeout=30
             )
             self.assertEqual(done.returncode, code, (token, disable))
+        self.assertIn("token mismatch", [r["reason"] for r in cardjob.read_decisions(cfg)])
         self.assertEqual(
             subprocess.run(
                 [PYTHON, "-I", "-S", script, "bogus"], env=self.env, capture_output=True, timeout=30

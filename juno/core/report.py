@@ -1,10 +1,11 @@
 import datetime
 import difflib
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from juno.core import fold, keys, selfmodel, writegate
+from juno.core import autonomy, fold, keys, selfmodel, writegate
 
 DATE_END_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\s*$")
 DAY = 86400
@@ -162,6 +163,21 @@ def duplicate_groups(files: Mapping[str, str], preset: str) -> list[dict[str, An
     return groups
 
 
+def pipeline(raw: Raw) -> dict[str, Any] | None:
+    runs, ends = raw["runs"], raw["ends"]
+    sessions = {str(r.get("sid")) for r in ends if r.get("reason") != "not meaningful"}
+    sessions |= set(raw["meaningful"])
+    found = {
+        "sessions": len(sessions),
+        "runs_ok": sum(1 for r in runs if r.get("status") == "ok"),
+        "runs_failed": sum(1 for r in runs if r.get("status") == "failed"),
+        "stubs": sum(1 for r in ends if r.get("decision") == "stubbed"),
+        "writes": sum(1 for r in raw["writes"] if r.get("verb") != "undo"),
+        "refusals": dict(sorted(Counter(str(r.get("code")) for r in raw["refusals"]).items())),
+    }
+    return found if any(found.values()) else None
+
+
 def memory(raw: Raw) -> dict[str, Any]:
     total = raw["keys"]["total"] if raw.get("keys") else 0
     decay = raw.get("decay")
@@ -256,9 +272,11 @@ def build(raw: Raw) -> dict[str, Any]:
             "writes": write_counts(raw["writes"]),
             "pitfall_repeats": raw["pitfall_repeats"],
         },
+        "auto": autonomy.settled_counts(raw["writes"]),
         "retrieval": retrieval(raw),
         "arms": raw["arms"] or None,
         "memory": memory(raw),
+        "pipeline": pipeline(raw),
     }
     report["proposals"] = proposals(report, raw)
     return report

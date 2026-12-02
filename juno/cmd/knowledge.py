@@ -15,7 +15,7 @@ from juno.core import (
     topics,
     writegate,
 )
-from juno.core.errors import Refused
+from juno.core.errors import EVIDENCE, Refused
 from juno.core.ledger import Segment
 
 URL_RE = re.compile(r"^https?://[^\s·]{4,200}$")
@@ -83,7 +83,7 @@ def provenance(cfg: config.Config, seg: Segment, args: argparse.Namespace) -> st
             raise Refused("two --url values need different registrable domains")
         return "web " + ", ".join(urls)
     if not args.evidence:
-        raise Refused("--evidence is required for --source session")
+        raise Refused("--evidence is required for --source session", EVIDENCE)
     return gate.anchor(cfg, seg, args.evidence, user_only=False)
 
 

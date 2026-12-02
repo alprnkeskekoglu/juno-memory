@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate, repos
 from juno.adapters.vaultview import DiskVault
-from juno.cmd import gateio, write
-from juno.core import owners, taskfile, vaultfmt, writegate
+from juno.cmd import gateio, linkargs, write
+from juno.core import linkline, owners, taskfile, vaultfmt, writegate
 from juno.core.errors import Refused
 
 CURRENT, DECISIONS = "Current", "Decisions"
@@ -19,6 +19,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="N",
         help="move line N of the owner's decisions to archive/decisions/",
     )
+    linkargs.add_option(parser)
     gateio.evidence_option(parser, "your own words that made the decision, verbatim")
     parser.add_argument("text", help="the decision")
 
@@ -36,7 +37,11 @@ def take_line(text: str, section: str, number: int) -> tuple[str, str]:
     start = owners.heading_index(lines, section)
     if start is None:
         raise Refused(f"no ## {section} section to supersede from")
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    mask = vaultfmt.fence_mask(lines)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if not mask[i] and lines[i].startswith("## ")),
+        len(lines),
+    )
     items = [i for i in range(start + 1, end) if lines[i].startswith("- ")]
     if number > len(items):
         raise Refused(f"--supersedes {number}: ## {section} has {len(items)} lines")
@@ -79,6 +84,13 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     view = DiskVault(cfg)
     owner = owners.decision_owner(args.topic, visible_profiles(view), repos.tickets_from(cfg))
+    if args.link and owner.kind == "profile":
+        raise Refused(
+            f"--link: {owner.rel} is a repo profile; use juno project links --repo {owner.topic}"
+        )
+    specs, canon = linkargs.prepare(cfg, args.link)
+    if any(canon(target) == owner.rel for target, _ in specs):
+        raise Refused("a file cannot link to itself")
     text = gate.scan_line(cfg, args.text, "decision")
     pid = gate.anchor(cfg, seg, args.evidence, user_only=True).split()[-1]
     day = write.today()
@@ -95,6 +107,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         new, _ = writegate.add_item(current, line, preset, section=section)
         if new != old:
             new = stamp(owner, new, day)
+        if specs:
+            new = linkline.with_links(new, specs, canon)
         res = gate.commit(cfg, seg, "decision", owner.rel, new, f"user {pid}")
         if gone is not None and res.id:
             archive = owners.archive_rel(owner.topic)

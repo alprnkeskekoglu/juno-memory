@@ -4,10 +4,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import store
+from juno.adapters import gate, store
 from juno.core.ledger import Segment
 
 STATE_TAIL = 9
+EVIDENCE = "engine: card run"
+ACTOR = "job:card"
 
 
 @dataclass
@@ -20,6 +22,35 @@ class Ctx:
     result: dict[str, Any] = field(default_factory=dict)
     turns: list[tuple[int, str]] | None = None
     turns_total: int = 0
+    run: str = ""
+
+    def extra(self) -> dict[str, object]:
+        return {"actor": ACTOR, "run": self.run}
+
+
+@dataclass(frozen=True)
+class Placed:
+    """One vault file as a kind proposes it: the whole new text, nothing written yet."""
+
+    rel: str
+    text: str
+    verb: str
+    created: bool = False
+    notes: tuple[Any, ...] = ()
+
+
+def commit(ctx: Ctx, placed: Placed, evidence: str = EVIDENCE) -> gate.Result:
+    return gate.commit(
+        ctx.cfg,
+        ctx.seg,
+        placed.verb,
+        placed.rel,
+        placed.text,
+        evidence,
+        extra=ctx.extra(),
+        engine=True,
+        run_cap=False,
+    )
 
 
 def today() -> str:

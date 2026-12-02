@@ -104,6 +104,7 @@ def stub_ended_segments(
             sid,
             {"ev": "card", "path": ",".join(store.rel(cfg, p) for p in paths), "auto": True},
         )
+        cardjob.log_decision(cfg, sid, "stub", "stubbed", "stub card written", seg)
         if newest is None or (seg.last_t or 0) > (newest[0].last_t or 0):
             newest = (seg, paths)
     retry = sorted(

@@ -16,6 +16,7 @@ EVENTS = {
     "PostToolUse": "post_tool_use",
     "PostToolUseFailure": "post_tool_use_failure",
     "Stop": "stop",
+    "PreCompact": "pre_compact",
     "SessionEnd": "session_end",
 }
 
@@ -80,6 +81,7 @@ class HooksJson(unittest.TestCase):
         for event, seconds in expected.items():
             self.assertEqual(hooks[event][0]["hooks"][0]["timeout"], seconds)  # type: ignore[index]
         self.assertLessEqual(hooks["SessionEnd"][0]["hooks"][0]["timeout"], 2)  # type: ignore[index]
+        self.assertLessEqual(hooks["PreCompact"][0]["hooks"][0]["timeout"], 2)  # type: ignore[index]
 
     def test_matchers(self) -> None:
         hooks = load("hooks", "hooks.json")["hooks"]

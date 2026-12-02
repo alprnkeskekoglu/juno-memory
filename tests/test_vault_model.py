@@ -25,6 +25,18 @@ class Frontmatter(unittest.TestCase):
         self.assertNotIn("nested", fields)
         self.assertEqual(body, "body\n")
 
+    def test_inline_list_keeps_a_comma_inside_quotes(self) -> None:
+        def items(raw: str) -> list[str]:
+            fields, _ = vaultfmt.parse_frontmatter(f"---\ntriggers: {raw}\n---\n")
+            return vaultfmt.field_items(fields, "triggers")
+
+        self.assertEqual(items('["a, b", c]'), ["a, b", "c"])
+        self.assertEqual(items("['x,y', 'z']"), ["x,y", "z"])
+        self.assertEqual(items("[a, b,, c]"), ["a", "b", "c"])
+        self.assertEqual(items("[don't, b]"), ["don't", "b"])
+        self.assertEqual(items('["unclosed, b]'), ['"unclosed', "b"])
+        self.assertEqual(items("[]"), [])
+
     def test_unclosed_or_absent_frontmatter(self) -> None:
         self.assertEqual(vaultfmt.parse_frontmatter("---\ntitle: x\n"), ({}, "---\ntitle: x\n"))
         self.assertEqual(vaultfmt.parse_frontmatter("plain"), ({}, "plain"))

@@ -1,0 +1,100 @@
+import datetime
+import os
+import time
+from typing import Any
+
+from juno import config
+from juno.adapters import (
+    cardjob,
+    checks,
+    fs,
+    healthcache,
+    ledgerio,
+    refusallog,
+    store,
+    writelog,
+)
+from juno.core import health, isoweek
+
+NOTIFIED_FILE = "health-notified"
+
+
+def meaningful_sids(cfg: config.Config, now: float, days: int, current: str) -> list[str]:
+    found: list[str] = []
+    for sid in ledgerio.ledger_ids(cfg):
+        if sid == current or sid.startswith(checks.JOB_PREFIX):
+            continue
+        if (
+            now - ledgerio.mtime(cfg, sid) <= days * health.DAY
+            and ledgerio.fold(cfg, sid).meaningful
+        ):
+            found.append(sid)
+    return found
+
+
+NOT_OUTPUT_ACTORS = frozenset({"auto", "job:stale-weekly"})
+
+
+def write_times(cfg: config.Config) -> list[float]:
+    """Writes that show the memory pipeline is alive: automatic settling and the stale fixer
+    write without any session's work, so they never count."""
+    return [
+        health.stamp(r)
+        for r in writelog.read(cfg)
+        if str(r.get("actor") or "") not in NOT_OUTPUT_ACTORS
+    ]
+
+
+def inputs(cfg: config.Config, current: str = "", now: float | None = None) -> health.Inputs:
+    now = time.time() if now is None else now
+    days = healthcache.window_days(cfg)
+    return health.Inputs(
+        now=now,
+        days=days,
+        current=current,
+        ends=cardjob.read_decisions(cfg),
+        runs=cardjob.read_runs(cfg),
+        write_times=write_times(cfg),
+        meaningful=meaningful_sids(cfg, now, days, current),
+    )
+
+
+def silence(
+    cfg: config.Config, current: str = "", now: float | None = None
+) -> health.Finding | None:
+    if healthcache.min_sessions(cfg) <= 0:
+        return None
+    return health.silence(inputs(cfg, current, now), healthcache.min_sessions(cfg))
+
+
+def cached(
+    cfg: config.Config, current: str = "", now: float | None = None
+) -> health.Finding | None:
+    """The silence finding, recomputed at most every six hours."""
+    if healthcache.min_sessions(cfg) <= 0:
+        return None
+    now = time.time() if now is None else now
+    fresh, found = healthcache.read(cfg, now)
+    if fresh:
+        return found
+    found = silence(cfg, current, now)
+    healthcache.write(cfg, now, found)
+    return found
+
+
+def notice(cfg: config.Config, current: str, now: float | None = None) -> str:
+    """The context line, once per cause per ISO week."""
+    now = time.time() if now is None else now
+    found = cached(cfg, current, now)
+    if found is None:
+        return ""
+    token = f"{found.cause}:{isoweek.week_label(datetime.date.fromtimestamp(now))}"
+    marker = os.path.join(cfg.state, NOTIFIED_FILE)
+    if store.read_text(marker).strip() == token:
+        return ""
+    fs.atomic_write(marker, (token + "\n").encode(), 0o600)
+    return health.notice(found)
+
+
+def refusal_rows(cfg: config.Config, now: float, days: int = 7) -> list[dict[str, Any]]:
+    return [r for r in refusallog.read(cfg) if 0 <= now - health.stamp(r) <= days * health.DAY]

@@ -87,7 +87,7 @@ def run_ids(records: list[Record], rid: str) -> list[str]:
     ]
 
 
-def undo_run(cfg: config.Config, seg: Segment, rid: str) -> int:
+def undo_run(cfg: config.Config, args: argparse.Namespace, seg: Segment, rid: str) -> int:
     with write.locked(cfg):
         ids = run_ids(writelog.read(cfg), rid)
         if not ids:
@@ -99,6 +99,7 @@ def undo_run(cfg: config.Config, seg: Segment, rid: str) -> int:
             try:
                 revert(cfg, seg, records, found)
             except Refused as error:
+                write.refused(cfg, args, error)
                 failed.append(f"{wid}: {error}")
     print(f"Juno: run {rid}: {len(ids) - len(failed)} of {len(ids)} writes reverted")
     for line in failed:
@@ -109,7 +110,7 @@ def undo_run(cfg: config.Config, seg: Segment, rid: str) -> int:
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     if args.run:
-        return undo_run(cfg, seg, args.run.strip())
+        return undo_run(cfg, args, seg, args.run.strip())
     if not args.id:
         raise Refused("give a write id or --run <run id>")
     wid = args.id.strip()

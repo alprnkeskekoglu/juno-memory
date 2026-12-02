@@ -61,6 +61,14 @@ class Candidates(Base):
         self.assertEqual(self.get(REL), before)
         self.assertEqual(writelog.read(self.cfg), [])
 
+    def test_a_spaced_file_name_is_quoted_in_the_printed_commands(self) -> None:
+        spaced = "projects/my app.md"
+        self.put(spaced, profile())
+        out = self.ok("consolidate", spaced, "--section", "Gotchas")
+        self.assertIn("juno knowledge move 'projects/my app.md:", out)
+        self.assertIn("juno forget 'projects/my app.md':<line>", out)
+        self.assertNotIn("move projects/my app.md", out)
+
     def test_ranked_trim_is_called_an_estimate(self) -> None:
         self.set_config("[packs]\nranked_trim = true\n")
         self.put(REL, profile())

@@ -192,3 +192,58 @@ class Supersede(Route):
         self.assertEqual(self.get("projects/app.md"), before)
         self.decide("app", "Use Y here")
         self.assertIn("Use Y here", self.get("projects/app.md"))
+
+
+class Links(Route):
+    def test_topic_decision_gets_reasoned_links_and_keeps_them_last(self) -> None:
+        self.profile()
+        self.decide("storage", "Use Postgres for storage", "--link", "app:the service this serves")
+        text = self.get("decisions/storage.md")
+        self.assertTrue(text.endswith("\nLinks: [[app]] (the service this serves)\n"), text)
+        self.decide(
+            "storage", "Keep backups nightly", "--link", "app:the service this serves again"
+        )
+        text = self.get("decisions/storage.md")
+        self.assertEqual(text.count("Links:"), 1)
+        self.assertTrue(text.endswith("\nLinks: [[app]] (the service this serves again)\n"), text)
+        self.assertLess(text.index("Keep backups"), text.index("Links:"))
+
+    def test_ticket_decision_takes_links(self) -> None:
+        self.profile()
+        self.decide("ABC-12", "Ship behind a flag", "--link", "app:repo profile of the work")
+        text = self.get("tasks/ABC-12.md")
+        self.assertIn("Ship behind a flag", text)
+        self.assertTrue(text.rstrip().endswith("Links: [[app]] (repo profile of the work)"), text)
+
+    def test_missing_target_bad_reason_self_and_profile_owner_are_refused(self) -> None:
+        self.profile()
+        for link, word in (
+            ("ghost:no such file here", "not a vault file"),
+            ("app:x", "link reason"),
+            ("storage:the same file", "itself"),
+        ):
+            with self.subTest(link=link):
+                self.put("decisions/storage.md", "---\ntopic: storage\n---\n\n## Current\n")
+                out = self.refused(
+                    "decision",
+                    "--topic",
+                    "storage",
+                    "--evidence",
+                    QUOTE,
+                    "Use Postgres",
+                    "--link",
+                    link,
+                )
+                self.assertIn(word, out)
+        out = self.refused(
+            "decision",
+            "--topic",
+            "app",
+            "--evidence",
+            QUOTE,
+            "Use Postgres",
+            "--link",
+            "storage:some reason here",
+        )
+        self.assertIn("juno project links", out)
+        self.assertNotIn("Links:", self.get("projects/app.md"))

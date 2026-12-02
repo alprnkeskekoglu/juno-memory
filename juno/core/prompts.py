@@ -24,6 +24,9 @@ PASSIVE_TAGS = (
     "bash-stderr",
     "user-prompt-submit-hook",
 )
+FRAME_TAG_RE = re.compile(
+    r"<(/?\s*(?:" + "|".join(UNTRUSTED_TAGS + PASSIVE_TAGS) + r")(?![\w-]))", re.I
+)
 BLOCK_OPEN_RE = re.compile(r"<(" + "|".join(UNTRUSTED_TAGS + PASSIVE_TAGS) + r")(?=[\s>/])[^>]*>")
 LINE_MARKERS = (
     "another claude session sent a message:",

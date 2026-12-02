@@ -41,7 +41,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "backlog": ("backlog", "the personal work list"),
     "ideas": ("ideas", "list ideas"),
     "tasks": ("tasks", "list ticket files (needs [jira])"),
-    "digest": ("digest", "rebuild _generated/learned.md"),
+    "digest": ("digest", "rebuild _generated/learned.md and the hubs"),
     "compact": ("compact", "archive old cards"),
     "profiles": ("profiles", "regenerate the tickets blocks of repo profiles (needs [jira])"),
     "snapshot": ("snapshot", "commit the vault (signed)"),
@@ -62,6 +62,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "privacy": ("privacy", "acknowledge an id finding on a line, or list the acknowledged ones"),
     "voice": ("voice", "import past messages into the writing voice, forget a batch, status"),
     "undo": ("undo", "revert a write by its id"),
+    "writes": ("writes", "list recorded writes with their undo ids (read-only)"),
     "cap": ("cap", "show or (user-approved) raise this session's write cap"),
     "decay": ("decay", "list vault files with no recorded use (read-only)"),
     "report": ("report", "write the weekly report to _generated/reports (no model call)"),
@@ -93,6 +94,7 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None
         sys.stderr.write(f"juno: unknown verb {verb!r}\n\n{top_help()}")
         return 2
     args = build_parser(verb).parse_args(argv[1:])
+    args.juno_verb = verb
     module = importlib.import_module(f"juno.cmd.{VERBS[verb][0]}")
     code: int = module.run(args, env)
     return code

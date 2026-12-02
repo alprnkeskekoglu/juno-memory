@@ -4,9 +4,9 @@ from collections.abc import Callable
 
 from juno.core import fold, privacy
 from juno.core.detect import Tickets
-from juno.core.errors import Refused
+from juno.core.errors import LENGTH, Refused
 from juno.core.redact import find_secrets
-from juno.core.vaultfmt import Fields, parse_frontmatter
+from juno.core.vaultfmt import Fields, parse_frontmatter, search_unfenced
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,59}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -38,7 +38,7 @@ def check_private(text: str, label: str) -> str:
 def checked_line(raw: str, label: str, low: int, high: int) -> str:
     value = privacy.clean_line(raw, label)
     if not low <= len(value) <= high:
-        raise Refused(f"{label} must be {low}-{high} characters")
+        raise Refused(f"{label} must be {low}-{high} characters", LENGTH)
     return value
 
 
@@ -261,11 +261,11 @@ def set_field(text: str, name: str, value: str | None) -> str:
 
 
 def append_line(text: str, heading: str, line: str) -> str:
-    head = re.search(rf"^## {re.escape(heading)}[ \t]*$\n?", text, re.M)
+    head = search_unfenced(re.compile(rf"^## {re.escape(heading)}[ \t]*$\n?", re.M), text)
     if not head:
         return text.rstrip("\n") + f"\n\n## {heading}\n{line}\n"
-    nxt = re.search(r"^## ", text[head.end() :], re.M)
-    end = head.end() + nxt.start() if nxt else len(text)
+    nxt = search_unfenced(re.compile(r"^## ", re.M), text, head.end())
+    end = nxt.start() if nxt else len(text)
     block = text[head.end() : end].rstrip("\n")
     tail = "\n\n" if nxt else "\n"
     return (
@@ -352,11 +352,11 @@ def apply_changes(
 
 
 def section_span(text: str, heading: str) -> tuple[int, int]:
-    head = re.search(rf"^## {re.escape(heading)}[ \t]*$\n?", text, re.M)
+    head = search_unfenced(re.compile(rf"^## {re.escape(heading)}[ \t]*$\n?", re.M), text)
     if not head:
         raise Refused(f"the item has no ## {heading} section; fix it by hand")
-    nxt = re.search(r"^## ", text[head.end() :], re.M)
-    return head.end(), head.end() + nxt.start() if nxt else len(text)
+    nxt = search_unfenced(re.compile(r"^## ", re.M), text, head.end())
+    return head.end(), nxt.start() if nxt else len(text)
 
 
 def append_section(text: str, heading: str, lines: list[str]) -> str:

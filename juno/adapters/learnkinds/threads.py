@@ -2,7 +2,7 @@ import time
 from typing import Any
 
 from juno.adapters import cardwrite, queues, store
-from juno.adapters.learnkinds.base import Ctx, status_of, today, vault_text
+from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today, vault_text
 from juno.core import candidates, extract, extract_place
 from juno.core.textchecks import as_list
 from juno.core.vaultfmt import THREAD_RE
@@ -36,6 +36,42 @@ def state(ctx: Ctx) -> str:
     return "Open thread lines:\n" + ("\n".join(rows) or "-")
 
 
+def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int]]:
+    """The caller holds the vault lock, so the text read here is the text written."""
+    threads = data.get(KEY)
+    if not isinstance(threads, dict):
+        return [], {}
+    path = cardwrite.safe_path(ctx.cfg, "threads.md")
+    if path is None:
+        return [], {"path": len(as_list(threads.get("open"))) + len(as_list(threads.get("close")))}
+    old = store.read_text(path)
+    text, out = extract_place.apply_threads(
+        old,
+        threads,
+        extract.segment_tags(list(ctx.seg.repos), list(ctx.seg.tickets)),
+        today(),
+        ctx.digest or "",
+    )
+    return [Placed("threads.md", old if text is None else text, "thread", notes=(out,))], {
+        "invalid": out["dropped"]
+    }
+
+
+def write(ctx: Ctx, placed: list[Placed]) -> dict[str, Any]:
+    for item in placed:
+        commit(ctx, item)
+    out: dict[str, Any] = placed[0].notes[0]
+    if out["proposals"]:
+        out["queued"] = queues.update(
+            ctx.cfg,
+            queues.THREADS,
+            lambda queue: candidates.add_proposals(
+                queue, out["proposals"], ctx.seg.sid, ctx.now or time.time()
+            ),
+        )
+    return out
+
+
 def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     raw = data.get(KEY)
     if raw is None:
@@ -45,34 +81,17 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
         sections[KEY] = "dropped:invalid"
         return
     proposed = len(as_list(threads.get("open"))) + len(as_list(threads.get("close")))
-    path = cardwrite.safe_path(ctx.cfg, "threads.md")
-    if path is None:
+    if cardwrite.safe_path(ctx.cfg, "threads.md") is None:
         sections[KEY] = "dropped:path" if proposed else "none"
         return
     try:
         with cardwrite.vault_lock(ctx.cfg):
-            text, out = extract_place.apply_threads(
-                store.read_text(path),
-                threads,
-                extract.segment_tags(list(ctx.seg.repos), list(ctx.seg.tickets)),
-                today(),
-                ctx.digest or "",
-            )
-            if text is not None:
-                store.backup(ctx.cfg, path)
-                store.write_text(path, text)
+            placed, _ = propose(ctx, data)
+            out = write(ctx, placed)
     except TimeoutError:
         sections[KEY] = "dropped:vault lock busy" if proposed else "none"
         return
     out["proposed"] = len(out["proposals"])
-    if out["proposals"]:
-        out["queued"] = queues.update(
-            ctx.cfg,
-            queues.THREADS,
-            lambda queue: candidates.add_proposals(
-                queue, out["proposals"], ctx.seg.sid, ctx.now or time.time()
-            ),
-        )
     ctx.result[KEY] = {k: v for k, v in out.items() if k != "proposals"}
     done = len(out["opened"]) + len(out["updated"]) + out["proposed"]
     sections[KEY] = status_of(proposed, done, {"invalid": out["dropped"]})

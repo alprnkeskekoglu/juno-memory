@@ -6,6 +6,7 @@ from juno.core.vaultfmt import is_archived, is_private, kind_of, parse_frontmatt
 
 Check = tuple[str, str, str]
 LINK_SHOWN = 20
+ORPHAN_SHOWN = 20
 
 SHARED_LINKS = "%d bare links name a stem with more than one file (a path link is exact)"
 
@@ -14,7 +15,13 @@ ORPHAN_KINDS = frozenset({"decision", "knowledge", "procedure", "project", "note
 
 
 def link_checks(files: Mapping[str, str]) -> list[Check]:
-    """Wikilinks and local Markdown links (see links.refs): missing files WARN with a ghost
+    return scan_links(files)[0]
+
+
+def scan_links(files: Mapping[str, str]) -> tuple[list[Check], list[str]]:
+    """The link checks and the notes nothing links to (sorted by folder).
+
+    Wikilinks and local Markdown links (see links.refs): missing files WARN with a ghost
     summary, missing #headings WARN separately, and INFO counts (never names) for links into
     private or archived notes and for notes nothing links to."""
     by_rel = {r[:-3].casefold(): r for r in files}
@@ -95,14 +102,27 @@ def link_checks(files: Mapping[str, str]) -> list[Check]:
             f"{to_hidden} links from visible notes point to private or archived notes (not listed)"
         )
         out.append(("INFO", "links", said))
-    orphans = sum(
-        1
-        for rel in files
-        if kind_of(rel) in ORPHAN_KINDS and rel not in hidden and rel not in linked_in
+    orphans = sorted(
+        (
+            rel
+            for rel in files
+            if kind_of(rel) in ORPHAN_KINDS and rel not in hidden and rel not in linked_in
+        ),
+        key=lambda rel: (rel.split("/", 1)[0], rel),
     )
     if orphans:
-        said = f"{orphans} notes are not linked from any other file "
+        said = f"{len(orphans)} notes are not linked from any other file "
         out.append(
             ("INFO", "links", said + "(decisions, knowledge, procedures, projects, notes, ideas)")
         )
-    return out
+        shown = ", ".join(rel[:-3] for rel in orphans[:ORPHAN_SHOWN])
+        more = f", {len(orphans) - ORPHAN_SHOWN} more" if len(orphans) > ORPHAN_SHOWN else ""
+        out.append(
+            (
+                "INFO",
+                "links",
+                f"unlinked: {shown}{more}; for a note or knowledge file run juno link <file> "
+                '--link "<target>:<reason>"',
+            )
+        )
+    return out, orphans

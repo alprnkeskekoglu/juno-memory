@@ -1,5 +1,7 @@
 import contextlib
+import secrets
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from juno import config
@@ -18,11 +20,12 @@ def instructions(
     seg: Segment,
     digest: str | None = None,
     turns: tuple[list[tuple[int, str]], int] | None = None,
+    kinds: Sequence[Any] | None = None,
 ) -> list[str]:
     ctx = Ctx(cfg, seg, digest, turns=turns[0] if turns else None)
     keys: list[str] = []
     bullets: list[str] = []
-    for kind in learnkinds.KINDS:
+    for kind in kinds or learnkinds.KINDS:
         lines = kind.instructions(ctx)
         if lines:
             keys.append(kind.KEY)
@@ -35,11 +38,12 @@ def vault_state(
     seg: Segment,
     digest: str | None = None,
     turns: tuple[list[tuple[int, str]], int] | None = None,
+    kinds: Sequence[Any] | None = None,
 ) -> str:
     ctx = Ctx(
         cfg, seg, digest, turns=turns[0] if turns else None, turns_total=turns[1] if turns else 0
     )
-    ranked = sorted(learnkinds.KINDS, key=lambda kind: kind.STATE_RANK)
+    ranked = sorted(kinds or learnkinds.KINDS, key=lambda kind: kind.STATE_RANK)
     body = [kind.state(ctx) for kind in ranked if kind.STATE_RANK < STATE_TAIL]
     tail = "".join(kind.state(ctx) for kind in ranked if kind.STATE_RANK >= STATE_TAIL)
     return extract_prompt.vault_state([text for text in body if text], tail)
@@ -75,6 +79,7 @@ def apply(
     card_files: list[str],
     now: float | None = None,
     turns: tuple[list[tuple[int, str]], int] | None = None,
+    run: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     ctx = Ctx(
         cfg,
@@ -84,6 +89,7 @@ def apply(
         now or time.time(),
         turns=turns[0] if turns else None,
         turns_total=turns[1] if turns else 0,
+        run=run or "card-" + secrets.token_hex(4),
     )
     sections = dict.fromkeys(learnkinds.KEYS, "none")
     ctx.result["extract_error"] = None

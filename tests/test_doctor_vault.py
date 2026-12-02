@@ -4,7 +4,7 @@ import time
 import unittest
 
 from juno.adapters import queues
-from juno.core import doctor_fit, doctor_profiles
+from juno.core import doctor_fit, doctor_profiles, doctor_runs
 from juno.core import doctor_vault as dv
 from tests.support import timing
 from tests.support.write import SID, WriteCase
@@ -244,11 +244,11 @@ class Pure(unittest.TestCase):
             {"t": now - 5, "status": "failed", "error": "boom", "sid": "abcdefgh12"},
             {"t": now - 99 * 86400, "status": "ok"},
         ]
-        out = dv.card_run_checks(rows, "end", now)
+        out = doctor_runs.card_run_checks(rows, "end", now)
         self.assertEqual(out[0][0], "WARN")
         self.assertIn("1 ok, 1 failed, 0 skipped, $0.10", out[0][2])
         self.assertIn("abcdefgh failed", out[1][2])
-        self.assertEqual(dv.card_run_checks([], "end", now)[0][0], "INFO")
+        self.assertEqual(doctor_runs.card_run_checks([], "end", now)[0][0], "INFO")
         learning = dv.learning_checks(rows, {"rules": 1, "threads": 2, "backlog": 3}, now)
         self.assertIn("2 queued", learning[0][2])
         self.assertIn("backlog 3", learning[0][2])
@@ -280,8 +280,28 @@ class Collected(WriteCase):
         fails = {n for n, rows in grouped.items() if any(s == "FAIL" for s, _ in rows)}
         self.assertEqual(fails - {"shim", "plugin root", "settings"}, set())
         self.assertEqual(
-            warns - {"plugin", "shim", "settings", "settings merge", "autoMemoryEnabled"}, set()
+            warns - {"plugin", "shim", "settings", "settings merge", "autoMemoryEnabled", "repos"},
+            set(),
         )
+
+    def test_pack_fit_hint_quotes_a_spaced_profile_name(self) -> None:
+        big = "## Gotchas\n" + "- " + "x" * 300 + "\n"
+        out = doctor_fit.pack_fit_checks(
+            {"my app": big}, "", 100, 100, {"my app": (2, False, False)}
+        )
+        self.assertIn("juno consolidate 'projects/my app.md' --section Gotchas", out[0][2])
+        plain = doctor_fit.pack_fit_checks({"app": big}, "", 100, 100, {"app": (2, True, False)})
+        self.assertIn("juno consolidate projects/app.md --section Gotchas", plain[0][2])
+
+    def test_set_aside_queue_files_are_listed(self) -> None:
+        self.assertNotIn("queues", self.doctor()[1])
+        cards = os.path.join(self.sb.state, "cards")
+        os.makedirs(cards, exist_ok=True)
+        with open(os.path.join(cards, "candidates.json.bad"), "w", encoding="utf-8") as handle:
+            handle.write("{")
+        rows = self.doctor()[1]["queues"]
+        self.assertEqual(rows[0][0], "WARN")
+        self.assertIn("candidates.json.bad", rows[0][1])
 
     def test_json_skips_the_probe(self) -> None:
         self.assertEqual(self.doctor()[1]["pretooluse"][0][0], "INFO")

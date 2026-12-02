@@ -387,4 +387,14 @@ const xdgFile = '/h/.local/state/juno/status.json'
 assert.deepEqual((await readStatus(fakeFs({ [macFile]: ours }, SID, now, noState), now)).status, ours)
 assert.deepEqual((await readStatus(fakeFs({ [xdgFile]: ours }, SID, now, noState), now)).status, ours)
 assert.deepEqual((await readStatus(fakeFs({ [macFile]: theirs, [xdgFile]: ours }, SID, now, noState), now)).status, null)
+// line 2: what Juno settled itself at this session's start (status.auto)
+{
+  const L2 = (over, mine = true, o = { cols: 140 }) => plain(formatLine2(m({ status: { ...status, ...over }, mine }), o))
+  assert.match(L2({ auto: { n: 3, run: 'auto-1a2b3c4d', kinds: { triggers: 3 } } }), /▸ Juno settled 3 — juno writes --last/)
+  assert.match(L2({ auto: { n: 3 } }, true, { cols: 140, ascii: true }), /> Juno settled 3 -- juno writes --last/)
+  const item = formatLine2(m({ status: { ...status, auto: { n: 3 } } }), { cols: 140 }).find((s) => /Juno settled/.test(s.t))
+  assert.equal(item.c, 'green')
+  for (const auto of [undefined, null, {}, { n: 0 }, { n: 'x' }, { n: -1 }]) assert.equal(L2({ auto }), '', JSON.stringify(auto))
+  assert.equal(L2({ auto: { n: 3 } }, false), '')
+}
 console.log('ok')

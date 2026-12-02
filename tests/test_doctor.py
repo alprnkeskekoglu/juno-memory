@@ -3,10 +3,13 @@ import os
 import re
 import unittest
 
+from juno import config
+from juno.adapters import cardjob, knownrepos, ledgerio
 from tests.support import SandboxCase, settings_variants
+from tests.support.hooks import SID, git
 
 
-class Doctor(SandboxCase):
+class DoctorCase(SandboxCase):
     def doctor(self, *extra: str) -> tuple[int, str]:
         return self.sb.cli("doctor", *self.sb.install_args(), *extra)
 
@@ -20,6 +23,8 @@ class Doctor(SandboxCase):
         self.assertEqual(code, 0 if data["ok"] else 1)
         return {c["name"]: c["status"] for c in data["checks"]}
 
+
+class Doctor(DoctorCase):
     def test_clean_after_init(self) -> None:
         self.installed()
         code, out = self.doctor()
@@ -121,6 +126,69 @@ class Doctor(SandboxCase):
         self.installed()
         os.unlink(os.path.join(self.sb.bin, "juno"))
         self.assertEqual(self.statuses()["shim"], "WARN")
+
+
+class DoctorRepos(DoctorCase):
+    def details(self) -> dict[str, str]:
+        code, out = self.doctor("--json")
+        self.assertEqual(code, 0, out)
+        return {c["name"]: c["detail"] for c in json.loads(out)["checks"]}
+
+    def session_in(self, cwd: str) -> None:
+        cfg = config.load(dict(self.sb.env))
+        ledgerio.append(cfg, SID, {"ev": "start", "cwd": cwd, "repos": []})
+
+    def make_repo(self, *parts: str) -> str:
+        path = os.path.join(self.sb.home, *parts)
+        os.makedirs(path)
+        git(path, "init", "-q")
+        return path
+
+    def record(self, name: str, path: str) -> None:
+        knownrepos.record(config.load(dict(self.sb.env)), name, path)
+
+    def test_no_roots_and_no_repos_is_quiet(self) -> None:
+        self.installed()
+        self.assertNotIn("repos", self.statuses())
+
+    def test_auto_detected_repos_are_listed_as_info_without_a_roots_hint(self) -> None:
+        self.installed()
+        for name in ("iris", "atlas", "beta", "gamma"):
+            self.record(name, self.make_repo("claude", name))
+        self.assertEqual(self.statuses()["repos"], "INFO")
+        detail = self.details()["repos"]
+        self.assertIn("4 repos found by their git folder", detail)
+        self.assertIn("atlas, beta, gamma, +1 more", detail)
+        self.assertNotIn("roots =", detail)
+
+    def test_a_recorded_repo_that_no_longer_exists_warns(self) -> None:
+        self.installed()
+        self.record("gone", os.path.join(self.sb.home, "gone"))
+        self.assertEqual(self.statuses()["repos"], "WARN")
+        self.assertIn("1 auto-detected repos no longer exist", self.details()["repos"])
+
+
+class DoctorSessionEnd(DoctorCase):
+    def test_no_decisions_yet_is_info(self) -> None:
+        self.installed()
+        self.assertEqual(self.statuses()["session end"], "INFO")
+
+    def test_last_skip_reasons_are_listed(self) -> None:
+        self.installed()
+        cfg = config.load(dict(self.sb.env))
+        cardjob.log_decision(cfg, SID, "end", "launched", "other")
+        cardjob.log_decision(cfg, SID, "end", "skipped", "not meaningful")
+        cardjob.log_decision(cfg, SID, "end", "failed", "launch failed: OSError")
+        code, out = self.doctor()
+        self.assertEqual(code, 0, out)
+        self.assertIn(
+            "WARN session end: card decisions (7 days): 1 launched or stubbed, 1 skipped "
+            "(1 not meaningful), 1 failed",
+            out,
+        )
+        self.assertIn(f"INFO session end: {SID[:8]} skipped at", out)
+        self.assertIn(": not meaningful", out)
+        self.assertIn("WARN session end: " + SID[:8] + " failed at", out)
 
 
 if __name__ == "__main__":

@@ -64,10 +64,16 @@ class Build(unittest.TestCase):
                     "last_reminder_seq",
                     "errors_24h",
                     "last_error",
+                    "auto",
                 ]
             ),
         )
         self.assertEqual(got["v"], 1)
+        self.assertIsNone(got["auto"])
+        auto = {"n": 2, "run": "auto-1a2b3c4d", "kinds": {"triggers": 2}}
+        self.assertEqual(build(auto=auto)["auto"], auto)
+        self.assertEqual(build(previous={"auto": auto})["auto"], auto)
+        self.assertEqual(build(previous={"auto": auto}, auto={})["auto"], {})
         self.assertRegex(got["updated"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4}$")
 
     def test_counters_carry_over_and_increase(self) -> None:

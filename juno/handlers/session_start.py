@@ -5,7 +5,9 @@ from typing import Any
 from juno import config, hookcore
 from juno.adapters import (
     armsio,
+    autosettle,
     cardjob,
+    healthio,
     ledgerio,
     prune,
     reportauto,
@@ -20,7 +22,7 @@ from juno.adapters import (
 )
 from juno.adapters.vaultview import DiskVault
 from juno.core import arms as core_arms
-from juno.core import inject, packs, routing
+from juno.core import autonomy, inject, packs, routing
 from juno.core.packs import Caps
 from juno.core.tomlio import read_key, set_runtime
 from juno.handlers import delivery
@@ -87,6 +89,15 @@ def weekly_report_line(cfg: config.Config) -> str:
         return ""
 
 
+def silence_line(cfg: config.Config, sid: str) -> str:
+    try:
+        line = healthio.notice(cfg, sid)
+    except OSError as exc:
+        store.log_error(cfg, "health", exc)
+        return ""
+    return inject.trim(inject.neutralize(line), 300, "health") if line else ""
+
+
 def stalefix_line(cfg: config.Config) -> str:
     try:
         return stalerun.notice(cfg)
@@ -95,21 +106,34 @@ def stalefix_line(cfg: config.Config) -> str:
         return ""
 
 
+def auto_pass(cfg: config.Config, seg: Any) -> dict[str, Any]:
+    try:
+        done = autosettle.run_pass(cfg, seg)
+    except Exception as exc:
+        store.log_error(cfg, "autosettle", exc)
+        return {}
+    return autosettle.status_field(done) if done else {}
+
+
 def extra_blocks(cfg: config.Config, source: str) -> list[str]:
     if source == "compact":
         return []
-    from juno.adapters import learned, queues
-    from juno.core import candidates
+    from juno.adapters import hubsio, learned, queues
+    from juno.core import candidates, staged
 
     with steps.step("learned_rebuild"):
         if learned.stale(cfg):
             learned.rebuild(cfg)
+    with steps.step("hubs_rebuild"):
+        if hubsio.stale(cfg):
+            hubsio.rebuild(cfg)
     with steps.step("nudges"):
         rules = queues.pending(cfg, queues.RULES)
         nudges = [
             candidates.rules_nudge(rules),
             candidates.import_nudge([*rules, *queues.pending(cfg, queues.SELF)]),
             candidates.threads_nudge(queues.pending(cfg, queues.THREADS)),
+            staged.nudge(rules),
         ]
     return [inject.context_block([n]) for n in nudges if n]
 
@@ -139,8 +163,6 @@ def session_context(
     sid = str(payload.get("session_id") or "")
     cwd = payload_cwd(payload)
     source = str(payload.get("source") or "startup")[:20]
-    with steps.step("prune"):
-        prune.prune_state(cfg)
     refresh_plugin_root(cfg)
     with steps.step("fold"):
         seg = ledgerio.fold(cfg, sid)
@@ -160,11 +182,14 @@ def session_context(
     ledgerio.record(cfg, seg, start)
     capture_title(cfg, seg, payload)
     compact = source == "compact"
+    auto: dict[str, Any] | None = None
     if compact:
         ledgerio.record(cfg, seg, {"ev": "packs_reset"})
         topicsio.reset(cfg, sid)
     with steps.step("stub_pass"):
         previous = None if compact else stubs.stub_ended_segments(cfg, sid)
+    with steps.step("prune"):
+        prune.prune_state(cfg, keep={sid})
     lines = [segment_line(sid), f"Juno vault: {cfg.vault}."]
     if previous:
         lines.append(
@@ -177,6 +202,10 @@ def session_context(
             lines.append(hook_error_line(cfg))
             lines.append(weekly_report_line(cfg))
             lines.append(stalefix_line(cfg))
+            lines.append(silence_line(cfg, sid))
+        with steps.step("autosettle"):
+            auto = auto_pass(cfg, seg)
+            lines.append(autonomy.notice(auto))
     blocks = [inject.context_block(lines)]
     if not compact:
         with steps.step("general"):
@@ -188,7 +217,7 @@ def session_context(
     with steps.step("pack"):
         blocks.append(start_context(cfg, view, seg, found, cwd, left))
     with steps.step("status"):
-        status.update(cfg, seg)
+        status.update(cfg, seg, auto=auto)
     return "\n\n".join(b for b in blocks if b)
 
 

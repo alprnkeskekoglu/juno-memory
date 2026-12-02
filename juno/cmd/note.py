@@ -6,7 +6,7 @@ from juno import config
 from juno.adapters import gate, store
 from juno.cmd import gateio, linkargs, write
 from juno.core import fold, linkline, writegate
-from juno.core.errors import Refused
+from juno.core.errors import LENGTH, Refused
 
 MIN_CHARS = 20
 SCAN_FILES = 50
@@ -37,7 +37,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     text = gate.scan_text(cfg, args.text, "note")
     if len(text) < MIN_CHARS:
-        raise Refused(f"note must be at least {MIN_CHARS} characters")
+        raise Refused(f"note must be at least {MIN_CHARS} characters", LENGTH)
     writegate.check_length(text, "note")
     slug = args.slug or fold.slug(text, write.preset(cfg))[:40].strip("-") or "note"
     writegate.check_slug(slug)

@@ -1,12 +1,14 @@
 import contextlib
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from juno import config
-from juno.adapters import fs, ledgerio, store, writelog
-from juno.core import fold, nativememory, privacy, writegate
-from juno.core.errors import Refused
+from juno.adapters import fs, ledgerio, replay, store, writelog
+from juno.core import autonomy, candidates, fold, nativememory, privacy, staged, writegate
+from juno.core.errors import CAP, EVIDENCE, FORMAT, PATH, Refused
 from juno.core.ledger import Segment
 
 
@@ -24,7 +26,7 @@ def prefixes(cfg: config.Config) -> list[str]:
 def scan_text(cfg: config.Config, text: str, label: str) -> str:
     value = "\n".join(" ".join(line.split()) for line in fold.nfc(text).strip().splitlines())
     if not value:
-        raise Refused(f"{label} is empty")
+        raise Refused(f"{label} is empty", FORMAT)
     return privacy.check(value, label, prefixes(cfg))
 
 
@@ -37,7 +39,18 @@ def scan_line(cfg: config.Config, text: str, label: str, limit: int = writegate.
 def anchor(
     cfg: config.Config, seg: Segment, evidence: str | None, user_only: bool, label: str = "evidence"
 ) -> str:
+    replaying = replay.active()
+    if replaying:
+        return replaying.anchor
     text = scan_evidence(cfg, evidence, label)
+    if text.startswith(autonomy.EVIDENCE_PREFIX):
+        raise Refused(
+            f"{label} cannot be an automatic settling (auto:); give your own words", EVIDENCE
+        )
+    if staged.EVIDENCE_RE.match(text):
+        raise Refused(
+            f"{label} cannot be a staged approval (staged); give your own words", EVIDENCE
+        )
     preset = cfg.get_str("language", "preset")
     folded = fold.fold(text, preset)
     if len(text) >= cfg.get_int("caps", "quote_min_chars"):
@@ -47,7 +60,8 @@ def anchor(
     if user_only:
         raise Refused(
             f"{label} must be words you typed or chose in this segment "
-            f"(at least {cfg.get_int('caps', 'quote_min_chars')} characters, verbatim)"
+            f"(at least {cfg.get_int('caps', 'quote_min_chars')} characters, verbatim)",
+            EVIDENCE,
         )
     kind, _, name = text.partition(":")
     if kind == "repo" and name in seg.repos:
@@ -56,7 +70,8 @@ def anchor(
         return f"ticket {name.upper()}"
     raise Refused(
         f"{label} is not anchored in this session: quote words typed or chosen in this "
-        "segment, or give repo:<name> or ticket:<KEY> that the session touched"
+        "segment, or give repo:<name> or ticket:<KEY> that the session touched",
+        EVIDENCE,
     )
 
 
@@ -64,21 +79,42 @@ def import_evidence(source: str) -> str:
     """Evidence of the native-memory import. Only juno/cmd/import_memory.py calls this; `anchor`
     never accepts an `import:` string, so no verb argument can claim it."""
     if not nativememory.SOURCE_RE.match(source):
-        raise Refused("import evidence must look like import:memory/<project>/<file>.md")
+        raise Refused("import evidence must look like import:memory/<project>/<file>.md", EVIDENCE)
     return source
+
+
+def auto_evidence(kind: str, item: Mapping[str, Any]) -> str:
+    """Evidence of an automatic settling. Only juno/adapters/autosettle.py calls this; `anchor`
+    refuses every `auto:` string, so no verb argument can claim it."""
+    try:
+        return autonomy.evidence(kind, str(item.get("id")))
+    except ValueError as error:
+        raise Refused(str(error)) from None
+
+
+def staged_evidence(seg: Segment, item: Mapping[str, Any], preset: str = "none") -> str:
+    """Evidence of a staged write the user chose in this segment. Only juno/adapters/staging.py
+    calls this; `anchor` refuses every `staged rNNNNNN:` string, so no verb argument claims it."""
+    cid = str(item.get("id"))
+    for pid, text in seg.quote_sources():
+        if candidates.chosen([(pid, text)], cid, preset):
+            return staged.evidence(cid, pid)
+    raise Refused(f"the user did not choose {cid} in this segment", EVIDENCE)
 
 
 def scan_evidence(cfg: config.Config, text: str | None, label: str) -> str:
     value = " ".join(fold.nfc(text).split())
     if not value:
-        raise Refused(f"{label} is required")
+        raise Refused(f"{label} is required", EVIDENCE)
     return privacy.check(value, label, prefixes(cfg))
 
 
 def vault_file(cfg: config.Config, rel: str) -> str:
     path = store.vault_file(cfg, rel)
     if path is None:
-        raise Refused(f"{rel} is not a plain vault path (outside the vault or through a symlink)")
+        raise Refused(
+            f"{rel} is not a plain vault path (outside the vault or through a symlink)", PATH
+        )
     return path
 
 
@@ -96,7 +132,8 @@ def check_run_cap(cfg: config.Config, seg: Segment) -> None:
         raise Refused(
             f"this session already made {limit} vault writes (the cap is {limit}); it can be "
             'raised only with `juno cap raise --by N --evidence "<user\'s words>"` after the '
-            "user approves, or by [caps] run_max in juno.toml"
+            "user approves, or by [caps] run_max in juno.toml",
+            CAP,
         )
 
 
@@ -112,7 +149,14 @@ def commit(
     delete: bool = False,
     engine: bool = False,
     run_cap: bool = True,
+    refresh: bool = True,
 ) -> Result:
+    replaying = replay.active()
+    if replaying:
+        evidence = replaying.evidence
+        extra = {**(extra or {}), **replaying.extra}
+        if replaying.auto:
+            engine, run_cap, refresh = True, False, False
     path = vault_file(cfg, rel)
     existed = os.path.isfile(path)
     old = store.read_text(path)
@@ -144,11 +188,16 @@ def commit(
         },
     )
     rec: dict[str, object] = {"ev": "vault_write", "id": wid, "verb": verb, "file": rel}
+    if engine:
+        rec["engine"] = True
     if card:
         rec["card"] = rel
     ledgerio.record(cfg, seg, rec)
-    from juno.adapters import status  # late: status reads the gate's cap
+    if refresh:
+        from juno.adapters import status  # late: status reads the gate's cap
 
-    with contextlib.suppress(OSError):
-        status.update(cfg, seg)
+        with contextlib.suppress(OSError):
+            status.update(cfg, seg)
+    if replaying:
+        replaying.wrote.append(wid)
     return Result(wid, rel, True)

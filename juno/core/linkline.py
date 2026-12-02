@@ -1,15 +1,14 @@
 """The final `Links:` line of a note or knowledge file: `Links: [[target]] (reason), ...`."""
 
-import re
 from collections.abc import Callable, Sequence
 
 from juno.core import links
 from juno.core.errors import Refused
+from juno.core.linkreasons import ENTRY_RE
 
 MIN_REASON_WORDS = 2
 MIN_REASON_CHARS = 8
 MAX_REASON_CHARS = 200
-ENTRY_RE = re.compile(r"\[\[([^\[\]\n]+)\]\](?:[ \t]*\(([^()\n]*)\))?")
 BAD_TARGET = ("[[", "]]", "|", "\n", " · ")
 BAD_REASON = ("[[", "]]", "|", "\n", " · ", "(", ")")
 
