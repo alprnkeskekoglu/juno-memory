@@ -12,7 +12,7 @@ from unittest import mock
 
 from juno import cli, config
 from juno.adapters import autosettle, gate, ledgerio, queues
-from juno.core import autonomy, candidates, migrate, vaultfmt
+from juno.core import autonomy, candidates, vaultfmt
 from juno.core.errors import Refused
 from tests.support import REPO
 from tests.support.hooks import OTHER_SID, SID, HookCase
@@ -187,60 +187,23 @@ class Rules(Case):
         super().setUp()
         self.typed(QUOTE + ", please remember that")
 
-    def test_ac2_a_verbatim_typed_quote_is_accepted_not_pinned_and_undoable(self) -> None:
+    def test_a_rule_candidate_with_a_verbatim_typed_quote_stays_pending(self) -> None:
         item = self.rule_item()
         self.seed(queues.RULES, item)
         text = self.start()
-        self.assertEqual(self.statuses(queues.RULES), {item["id"]: "accepted"})
-        body = self.read("rules/global.md")
-        self.assertRegex(
-            body, r'· Run the formatter before every commit · src: user pid00002 · "always'
+        self.assertEqual(self.statuses(queues.RULES), {item["id"]: "pending"})
+        self.assertEqual(self.writes(), [])
+        self.assertNotIn("Juno settled", text)
+        self.assertFalse(
+            os.path.exists(self.vp("rules/global.md")) and self.read("rules/global.md")
         )
-        entry = vaultfmt.rule_entries(body)[0]
-        self.assertFalse(entry.pinned)
-        row = self.writes()[0]
-        self.assertEqual(
-            (row["actor"], row["verb"], row["auto_kind"]), ("auto", "rule", "rules_verbatim")
-        )
-        self.assertIn("rules_verbatim 1", text)
-        self.assertEqual(self.verb("undo", "--run", row["run"])[0], 0)
-        self.assertEqual(self.read("rules/global.md"), "")
-
-    def test_ac2_a_quote_that_matches_only_an_option_description_stays_pending(self) -> None:
-        sid = OTHER_SID
-        said = "Use the shared lint config in every repository we touch"
-        ledgerio.append(self.cfg(), sid, {"ev": "ask", "tid": "toolu_answer01", "clean": True})
-        ledgerio.append(
-            self.cfg(), sid, {"ev": "answer", "tid": "toolu_answer01", "k": 0, "text": said}
-        )
-        item = self.rule_item(
-            quote="Use the shared lint config in every repository",
-            pid="answer01",
-            rule="Use the shared lint config",
-        )
-        self.seed(queues.RULES, item)
         self.start()
         self.assertEqual(self.statuses(queues.RULES), {item["id"]: "pending"})
-        self.assertEqual(
-            self.read("rules/global.md") if os.path.exists(self.vp("rules/global.md")) else "", ""
-        )
 
-    def test_ac2_a_gone_ledger_or_a_nosave_segment_stays_pending(self) -> None:
-        gone = self.rule_item(sid="ffffffff-0000-4000-8000-000000000000")
-        self.seed(queues.RULES, gone)
-        self.start()
-        self.assertEqual(self.statuses(queues.RULES), {gone["id"]: "pending"})
-        self.typed("[nosave] keep this out of memory today", "pid00009", nosave=True)
-        item = self.rule_item(rule="Run the formatter before each commit please")
+    def test_a_rule_candidate_is_offered_to_the_user_at_the_start(self) -> None:
+        item = self.rule_item()
         self.seed(queues.RULES, item)
-        self.start()
-        self.assertEqual(self.statuses(queues.RULES)[item["id"]], "pending")
-
-    def test_a_quote_that_is_not_verbatim_in_the_typed_prompt_stays_pending(self) -> None:
-        item = self.rule_item(quote="never run the formatter before you commit anything")
-        self.seed(queues.RULES, item)
-        self.start()
-        self.assertEqual(self.statuses(queues.RULES), {item["id"]: "pending"})
+        self.assertIn(str(item["id"]), self.start())
 
     def test_ac4_a_privacy_hit_keeps_the_item_pending_and_writes_nothing(self) -> None:
         item = self.rule_item(
@@ -258,39 +221,22 @@ class Rules(Case):
         self.assertEqual(self.writes(), [])
         self.assertEqual(self.read("threads.md"), before)
 
-    def test_ac7_the_kind_list_can_switch_a_kind_off(self) -> None:
-        self.set_config('[autonomy]\nkinds = ["triggers"]\n')
-        item = self.rule_item()
-        self.seed(queues.RULES, item)
-        self.start()
-        self.assertEqual(self.statuses(queues.RULES), {item["id"]: "pending"})
-
 
 class Hardening(Case):
-    def test_rules_wait_while_the_vault_core_does_not_carry_the_autonomy_sentence(self) -> None:
-        self.typed(QUOTE + ", please remember that")
-        old = self.read("core.md").replace(migrate.RULES_AUTO, "")
-        self.write("core.md", old)
-        self.write("knowledge/alpha.md", KNOWLEDGE)
-        rule, trig = self.rule_item(), self.triggers_item()
-        self.seed(queues.RULES, rule, trig)
-        self.start()
-        self.assertEqual(
-            self.statuses(queues.RULES), {rule["id"]: "pending", trig["id"]: "accepted"}
-        )
-
     def test_an_unexpected_error_on_one_item_does_not_silence_session_start(self) -> None:
-        self.typed(QUOTE + ", please remember that")
         self.write("knowledge/alpha.md", KNOWLEDGE)
         rule, trig = self.rule_item(), self.triggers_item()
         self.seed(queues.RULES, rule, trig)
-        with mock.patch.object(autosettle, "typed_rule", side_effect=RuntimeError("boom")):
+        self.seed(queues.THREADS, self.thread_item())
+        self.write("threads.md", "# Threads\n\n" + THREAD + "\n")
+        with mock.patch.object(autosettle, "thread", side_effect=RuntimeError("boom")):
             text = self.start()
         self.assertIn("Juno vault:", text)
         self.assertIn("RULES (follow)", text)
         self.assertEqual(
             self.statuses(queues.RULES), {rule["id"]: "pending", trig["id"]: "accepted"}
         )
+        self.assertEqual(set(self.statuses(queues.THREADS).values()), {"pending"})
         self.assertIn("autosettle RuntimeError", self.errors())
 
     def test_an_error_outside_the_items_is_logged_and_the_start_goes_on(self) -> None:
@@ -338,11 +284,11 @@ class Switches(Case):
         self.assertTrue(cfg.get_bool("autonomy", "auto"))
         self.assertEqual(
             cfg.get_list("autonomy", "kinds"),
-            ["triggers", "import", "threads", "staged", "backfill", "rules_verbatim"],
+            ["triggers", "import", "threads", "staged", "backfill"],
         )
         self.assertEqual(
             set(autonomy.SETTLED),
-            {"triggers", "import", "threads", "staged", "rules_verbatim"},
+            {"triggers", "import", "threads", "staged"},
         )
         self.assertEqual(autonomy.enabled_kinds(False, autonomy.KINDS), ())
 
@@ -460,12 +406,21 @@ class Never(Case):
         self.assertNotIn("backlog", autonomy.KINDS)
         self.assertNotIn("roots", autonomy.KINDS)
 
-    def test_ac7_an_accepted_rule_candidate_is_never_pinned(self) -> None:
+    def test_ac7_the_pass_never_writes_a_rule_so_nothing_is_pinned_either(self) -> None:
         self.typed(QUOTE + ", please remember that")
         self.seed(queues.RULES, self.rule_item())
         self.start()
-        entries = vaultfmt.rule_entries(self.read("rules/global.md"))
-        self.assertEqual([e.pinned for e in entries], [False])
+        path = self.vp("rules/global.md")
+        body = self.read("rules/global.md") if os.path.exists(path) else ""
+        self.assertEqual(vaultfmt.rule_entries(body), [])
+        self.assertNotIn("rule", {r["verb"] for r in self.writes()})
+        with open(
+            os.path.join(REPO, "juno", "adapters", "autosettle.py"), encoding="utf-8"
+        ) as handle:
+            source = handle.read()
+        for word in ("rulepolicy.rule_line", "append_line", "rules_verbatim"):
+            self.assertNotIn(word, source, word)
+        self.assertNotIn("rules_verbatim", autonomy.KINDS)
 
 
 class Evidence(Case):
@@ -523,10 +478,10 @@ class Reporting(Case):
         self.assertIsNone(autonomy.settled_counts([{"verb": "note"}]))
         self.assertTrue(callable(report.build))
 
-    def test_the_rules_invariant_in_core_md_names_the_autonomy_exception(self) -> None:
+    def test_the_rules_invariant_in_core_md_has_no_autonomy_exception(self) -> None:
         core = self.read("core.md")
         block = re.search(r"## Rules\n(.*?)\n<!-- /juno:invariant -->", core, re.S)
         assert block
-        self.assertIn("[autonomy]", block.group(1))
-        self.assertIn("juno undo --run", block.group(1))
+        self.assertNotIn("[autonomy]", block.group(1))
+        self.assertNotIn("juno undo --run", block.group(1))
         self.assertLessEqual(len(core), config.DEFAULTS["caps"]["core_chars"])

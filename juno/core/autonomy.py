@@ -2,18 +2,16 @@
 
 Kinds: `triggers` (knowledge trigger proposals), `import` (native-memory candidates), `threads`
 (thread close suggestions), `staged` (refused writes whose evidence was already anchored: refused
-for the run cap or a busy vault) and `rules_verbatim` (rule candidates whose quote is words the
-user typed). `backfill` is a name only: its queue does not exist yet."""
+for the run cap or a busy vault). `backfill` is a name only: its queue does not exist yet.
+Rule candidates are never settled automatically: the user is always asked."""
 
 import os
 import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from juno.core import fold
-
-KINDS = ("triggers", "import", "threads", "staged", "backfill", "rules_verbatim")
-SETTLED = ("triggers", "import", "threads", "staged", "rules_verbatim")
+KINDS = ("triggers", "import", "threads", "staged", "backfill")
+SETTLED = ("triggers", "import", "threads", "staged")
 ACTOR = "auto"
 RUN_PREFIX = "auto-"
 EVIDENCE_PREFIX = "auto:"
@@ -34,14 +32,6 @@ def evidence(kind: str, cid: str) -> str:
     if kind not in KINDS or not EVIDENCE_RE.match(text):
         raise ValueError(f"not an automatic settling: {text!r}")
     return text
-
-
-def verbatim(quote: str, typed: Mapping[str, str], pid: str, preset: str) -> bool:
-    """The folded quote is part of the prompt the user typed that `pid` (8 chars) names."""
-    folded = fold.fold(quote, preset)
-    return bool(folded) and any(
-        folded in fold.fold(text, preset) for p, text in typed.items() if p[:8] == pid
-    )
 
 
 def status_field(count: int, run: str, counts: Mapping[str, int]) -> dict[str, Any]:

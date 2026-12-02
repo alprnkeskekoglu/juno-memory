@@ -14,12 +14,10 @@ from typing import Any
 
 from juno import config
 from juno.adapters import env as envmod
-from juno.adapters import fs, gate, ledgerio, queues, replay, staging, store
+from juno.adapters import fs, gate, queues, replay, staging, store
 from juno.core import (
     autonomy,
     candidates,
-    fold,
-    migrate,
     nativememory,
     privacy,
     rulepolicy,
@@ -87,53 +85,6 @@ class Pass:
 
 def today() -> str:
     return time.strftime("%Y-%m-%d")
-
-
-def rule_text(p: Pass, raw: object) -> str:
-    rule = gate.scan_line(p.cfg, str(raw or ""), "rule")
-    limit = p.cfg.get_int("caps", "rule_max_chars")
-    if len(rule) > limit:
-        raise Refused(f"rule is longer than {limit} characters")
-    return rule
-
-
-def caps_hit(p: Pass, scope: rulepolicy.Scope, text: str, rule: str) -> bool:
-    return rulepolicy.check_caps(
-        scope.name,
-        scope.relpath,
-        text,
-        p.cfg.get_int("caps", scope.cap_key),
-        p.cfg.get_int("caps", "global_rules_chars"),
-        rule,
-    )
-
-
-def typed_rule(p: Pass, item: Item) -> str | None:
-    """A rule candidate whose quote is still verbatim in a prompt the user typed (a kept ledger)."""
-    cfg, preset = p.cfg, p.preset
-    sid, pid = item.get("sid"), str(item.get("pid") or "")
-    if not isinstance(sid, str) or not pid or not ledgerio.exists(cfg, sid):
-        return None
-    source = ledgerio.fold(cfg, sid)
-    if source.nosave or source.private:
-        return None
-    rule = rule_text(p, item.get("rule"))
-    quote = gate.scan_line(cfg, fold.nfc(str(item.get("quote") or "")), "quote")
-    problem = fold.quote_problem(
-        quote, rule, preset, cfg.language_list("stopwords"), cfg.get_int("caps", "quote_min_chars")
-    )
-    if problem or not autonomy.verbatim(quote, source.prompts, pid, preset):
-        return None
-    scope = rulepolicy.parse_scope(str(item.get("scope") or ""))
-    text = gate.read(cfg, scope.relpath)
-    raw = ",".join(item["triggers"]) if item.get("triggers") else None
-    triggers = rulepolicy.topic_triggers(scope.name, text, raw, preset)
-    if caps_hit(p, scope, text, rule):
-        return PRESENT
-    line = rulepolicy.rule_line(today(), rule, pid, quote)
-    new = rulepolicy.append_line(text, scope.name, line, triggers)
-    p.commit("rules_verbatim", item, "rule", scope.relpath, new)
-    return WROTE
 
 
 def import_self(p: Pass, item: Item) -> str | None:
@@ -219,7 +170,7 @@ def rule_kind(item: Item) -> str:
         return "staged"
     if candidates.is_triggers(item):
         return "triggers"
-    return "import" if candidates.in_import_batch(item) else "rules_verbatim"
+    return "import" if candidates.in_import_batch(item) else "rule"
 
 
 def sweep(
@@ -262,12 +213,6 @@ def sweep(
                 queues.write(p.cfg, queue, items)
 
 
-def rules_allow(cfg: config.Config) -> bool:
-    """The vault's own `core.md` Rules block says Juno may accept a rule (schema 7 or newer)."""
-    match = migrate.RULES_BLOCK_RE.search(gate.read(cfg, "core.md"))
-    return match is not None and migrate.RULES_AUTO_MARK in match.group(2)
-
-
 def refusal(cfg: config.Config, seg: Segment) -> str | None:
     env = cfg.env
     if not cfg.get_bool("autonomy", "auto"):
@@ -287,11 +232,8 @@ def run_pass(cfg: config.Config, seg: Segment) -> Pass | None:
     if refusal(cfg, seg):
         return None
     kinds = autonomy.enabled_kinds(True, cfg.get_list("autonomy", "kinds"))
-    if not rules_allow(cfg):
-        kinds = tuple(k for k in kinds if k != "rules_verbatim")
     p = Pass(cfg, seg, autonomy.run_id(), kinds, time.monotonic() + BUDGET_SECONDS)
     plan: list[tuple[queues.Queue, dict[str, Handler], Callable[[Item], str]]] = [
-        (queues.RULES, {"rules_verbatim": typed_rule}, rule_kind),
         (queues.SELF, {"import": import_self}, lambda _: "import"),
         (queues.THREADS, {"threads": thread}, lambda _: "threads"),
         (queues.RULES, {"triggers": triggers}, rule_kind),

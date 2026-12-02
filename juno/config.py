@@ -115,7 +115,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "self": {"max_lines": 12, "max_chars": 1200, "inject": False},
     "autonomy": {
         "auto": True,
-        "kinds": ["triggers", "import", "threads", "staged", "backfill", "rules_verbatim"],
+        "kinds": ["triggers", "import", "threads", "staged", "backfill"],
     },
     "stale": {
         "auto_fix": False,
