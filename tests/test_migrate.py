@@ -27,12 +27,12 @@ class Core(unittest.TestCase):
         with self.assertRaises(ValueError):
             migrate.plan(1, 4, steps)
 
-    def test_code_schema_is_six_with_five_steps(self) -> None:
-        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 6)
-        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4])
+    def test_code_schema_is_seven_with_six_steps(self) -> None:
+        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 7)
+        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6])
         steps = migratesteps.steps_for(config.load({}))
-        self.assertEqual(sorted(steps), [1, 2, 3, 4, 5])
-        self.assertEqual(migrate.plan(1, 6, steps), [1, 2, 3, 4, 5])
+        self.assertEqual(sorted(steps), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(migrate.plan(1, 7, steps), [1, 2, 3, 4, 5, 6])
 
     def test_decision_files_merge_without_duplicates(self) -> None:
         head = "---\ntopic: ABC-6\nupdated: 2026-05-03\nvalid_from: 2026-05-03\n---\n"
@@ -141,7 +141,7 @@ class Command(SandboxCase):
             handle.write(text.replace(migrate.PRIVACY_NEW, migrate.PRIVACY_OLD))
         self.set_schema(1)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 6)
+        self.assertEqual(self.schema(), 7)
         with open(core, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), text)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
@@ -172,7 +172,7 @@ class Command(SandboxCase):
     def test_step_two_rewrites_quote_rule_and_cap_sentence(self) -> None:
         rules, core = self.make_schema_two()
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 6)
+        self.assertEqual(self.schema(), 7)
         self.assertEqual(self.read(os.path.join("protocol", "rules.md")), rules)
         self.assertEqual(self.read("core.md"), core)
         backups = os.listdir(os.path.join(self.sb.state, "backups"))
@@ -180,6 +180,33 @@ class Command(SandboxCase):
         old = os.path.join(self.sb.state, "backups", first, "protocol", "rules.md")
         with open(old, encoding="utf-8") as handle:
             self.assertIn(migrate.RULES_QUOTE_OLD, handle.read())
+
+    def schema_six_core(self, core: str) -> str:
+        old = core.replace(migrate.RULES_AUTO, "")
+        for was, now in migrate.CORE_TRIMS:
+            if now:
+                old = old.replace(now, was, 1)
+        return old.replace(
+            "the session context.", "the session context" + migrate.CORE_TRIMS[0][0] + ".", 1
+        )
+
+    def test_step_six_adds_the_autonomy_sentence_and_the_trims_once(self) -> None:
+        core = self.read("core.md")
+        old = self.schema_six_core(core)
+        self.assertGreater(len(old.strip()) + len(migrate.RULES_AUTO), 3600)
+        self.assertLess(len(core.strip()), 3600)
+        self.write("core.md", old)
+        self.set_schema(6)
+        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.schema(), 7)
+        self.assertEqual(self.read("core.md"), core)
+        self.assertEqual(migrate.add_rules_auto(core), core)
+
+    def test_step_six_leaves_an_edited_rules_invariant_alone(self) -> None:
+        edited = self.schema_six_core(self.read("core.md")).replace(
+            migrate.RULES_END, "Never touch rules."
+        )
+        self.assertEqual(migrate.add_rules_auto(edited), edited)
 
     def test_step_two_is_idempotent(self) -> None:
         self.make_schema_two()
@@ -200,7 +227,7 @@ class Command(SandboxCase):
         self.write(os.path.join("protocol", "rules.md"), rules)
         self.write("core.md", core)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 6)
+        self.assertEqual(self.schema(), 7)
         self.assertEqual(self.read(os.path.join("protocol", "rules.md")), rules)
         self.assertEqual(self.read("core.md"), core)
 
@@ -225,7 +252,7 @@ class Command(SandboxCase):
             "---\ntitle: U\n---\n## Decisions\n- Only here (user pid1, 2026-05-04)\n",
         )
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 6)
+        self.assertEqual(self.schema(), 7)
         task = self.read("tasks/ABC-1.md")
         self.assertNotIn("Decisions", task)
         self.assertIn("## Notes\n- keep", task)

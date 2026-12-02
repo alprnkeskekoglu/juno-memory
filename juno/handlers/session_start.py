@@ -5,6 +5,7 @@ from typing import Any
 from juno import config, hookcore
 from juno.adapters import (
     armsio,
+    autosettle,
     cardjob,
     healthio,
     ledgerio,
@@ -21,7 +22,7 @@ from juno.adapters import (
 )
 from juno.adapters.vaultview import DiskVault
 from juno.core import arms as core_arms
-from juno.core import inject, packs, routing
+from juno.core import autonomy, inject, packs, routing
 from juno.core.packs import Caps
 from juno.core.tomlio import read_key, set_runtime
 from juno.handlers import delivery
@@ -105,6 +106,15 @@ def stalefix_line(cfg: config.Config) -> str:
         return ""
 
 
+def auto_pass(cfg: config.Config, seg: Any) -> dict[str, Any]:
+    try:
+        done = autosettle.run_pass(cfg, seg)
+    except Exception as exc:
+        store.log_error(cfg, "autosettle", exc)
+        return {}
+    return autosettle.status_field(done) if done else {}
+
+
 def extra_blocks(cfg: config.Config, source: str) -> list[str]:
     if source == "compact":
         return []
@@ -171,6 +181,7 @@ def session_context(
     ledgerio.record(cfg, seg, start)
     capture_title(cfg, seg, payload)
     compact = source == "compact"
+    auto: dict[str, Any] | None = None
     if compact:
         ledgerio.record(cfg, seg, {"ev": "packs_reset"})
         topicsio.reset(cfg, sid)
@@ -191,6 +202,9 @@ def session_context(
             lines.append(weekly_report_line(cfg))
             lines.append(stalefix_line(cfg))
             lines.append(silence_line(cfg, sid))
+        with steps.step("autosettle"):
+            auto = auto_pass(cfg, seg)
+            lines.append(autonomy.notice(auto))
     blocks = [inject.context_block(lines)]
     if not compact:
         with steps.step("general"):
@@ -202,7 +216,7 @@ def session_context(
     with steps.step("pack"):
         blocks.append(start_context(cfg, view, seg, found, cwd, left))
     with steps.step("status"):
-        status.update(cfg, seg)
+        status.update(cfg, seg, auto=auto)
     return "\n\n".join(b for b in blocks if b)
 
 

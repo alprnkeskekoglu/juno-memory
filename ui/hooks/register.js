@@ -350,6 +350,10 @@ export function line2Items(status, usage, nowMs, seen, o = {}) {
   if (!o.hideWrites && writeState(status)?.level === 'full') {
     items.push(seg(`${g.warn} vault write cap reached ${g.dash} juno cap raise --by N`, { c: 'red' }))
   }
+  const settled = status?.auto?.n
+  if (!o.hideWrites && Number.isInteger(settled) && settled > 0) {
+    items.push(seg(`${g.mark} Juno settled ${settled} ${g.dash} juno writes --last`, { c: GREEN }))
+  }
   const fresh = (at) => typeof at === 'number' && nowMs - at >= 0 && nowMs - at < FRESH_MS
   if (status && fresh(seen?.ruleAt)) items.push(seg(ruleText(status.last_rule), { c: GREEN }))
   if (status && fresh(seen?.reminderAt)) items.push(seg(`${g.mark} handoff reminder sent`))

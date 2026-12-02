@@ -47,6 +47,7 @@ def rows(
                 "verb": rec.get("verb", ""),
                 "file": "(private note)" if hidden else rec["file"],
                 "text": "" if hidden else short_text(rec),
+                "actor": str(rec.get("actor") or ""),
                 "undone": rec["id"] in gone,
             }
         )
@@ -60,7 +61,9 @@ def render(found: list[dict[str, object]]) -> str:
         return "no writes recorded"
     lines = [f"Juno: {len(found)} writes, newest first (revert one with `juno undo <id>`)"]
     for row in found:
-        mark = " (undone)" if row["undone"] else ""
+        mark = (f" [{row['actor']}]" if row["actor"] else "") + (
+            " (undone)" if row["undone"] else ""
+        )
         text = f"  {row['text']}" if row["text"] else ""
         lines.append(f"{row['id']}  {row['time']}  {row['verb']}  {row['file']}{text}{mark}")
     return "\n".join(lines)

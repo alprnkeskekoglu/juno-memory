@@ -95,6 +95,7 @@ def update(
     seg: Segment,
     rule: Mapping[str, Any] | None = None,
     reminded: bool = False,
+    auto: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     errors, last_error = error_summary(cfg)
     targets = routing.card_targets(seg) if seg.sid else []
@@ -117,6 +118,7 @@ def update(
         rule=rule,
         reminded=reminded,
         silent=healthcache.status_field(cfg),
+        auto=auto,
     )
     write_status(cfg.state, status)
     return status

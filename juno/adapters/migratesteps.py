@@ -17,6 +17,17 @@ def stale_exception(vault: str) -> None:
         fs.atomic_write(path, updated.encode("utf-8"))
 
 
+def rules_auto(vault: str) -> None:
+    path = os.path.join(vault, "core.md")
+    raw = fs.read_bytes(path)
+    if raw is None:
+        return
+    text = raw.decode("utf-8")
+    updated = migrate.add_rules_auto(text)
+    if updated != text:
+        fs.atomic_write(path, updated.encode("utf-8"))
+
+
 def _replace_in(vault: str, rel: str, old: str, new: str) -> None:
     path = os.path.join(vault, rel)
     raw = fs.read_bytes(path)
@@ -94,6 +105,7 @@ STEPS: dict[int, migrate.Step] = {
     2: quote_and_cap_text,
     3: ticket_decisions,
     4: card_link_reasons,
+    6: rules_auto,
 }
 
 

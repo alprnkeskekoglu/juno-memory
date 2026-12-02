@@ -35,6 +35,7 @@ def build_status(
     rule: Mapping[str, Any] | None = None,
     reminded: bool = False,
     silent: Mapping[str, Any] | None = None,
+    auto: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     status: dict[str, Any] = {
         "v": STATUS_VERSION,
@@ -56,6 +57,7 @@ def build_status(
         "last_reminder_seq": int(previous.get("last_reminder_seq") or 0) + (1 if reminded else 0),
         "errors_24h": errors_24h,
         "last_error": dict(last_error) if last_error else None,
+        "auto": previous.get("auto") if auto is None else dict(auto),
     }
     if silent:
         status["silent"] = {"days": silent["days"], "cause": silent["cause"]}

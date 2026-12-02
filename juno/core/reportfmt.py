@@ -87,6 +87,15 @@ def signal_lines(s: Mapping[str, Any]) -> list[str]:
     return out
 
 
+def auto_lines(auto: Mapping[str, Mapping[str, int]] | None) -> list[str]:
+    if auto is None:
+        return [line("settled by Juno", "none this week")]
+    return [
+        line(kind, f"{n['settled']} settled, {n['undone']} undone")
+        for kind, n in sorted(auto.items())
+    ]
+
+
 def retrieval_lines(r: Mapping[str, Any]) -> list[str]:
     recall, paired = r["recall"], r["paired"]
     out = [
@@ -191,6 +200,7 @@ def proposal_lines(items: list[Mapping[str, Any]]) -> list[str]:
 def render(report: Mapping[str, Any]) -> str:
     parts = [
         ("## Signals", signal_lines(report["signals"])),
+        ("## Settled automatically", auto_lines(report["auto"])),
         ("## Retrieval", retrieval_lines(report["retrieval"])),
         ("## Arms", arm_lines(report["arms"])),
         ("## Memory", memory_lines(report["memory"])),

@@ -1,6 +1,7 @@
 """`juno triggers propose` (#36): queue a trigger candidate for every knowledge file without
 `triggers:`, proposed from its title and body (no model call). Nothing reaches a knowledge
-file until the user accepts the candidate with `juno rule accept`."""
+file until the user accepts the candidate with `juno rule accept` or `[autonomy]` settles it
+at the next SessionStart."""
 
 import argparse
 import time
@@ -69,9 +70,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         )
     if counts["queued"]:
         print(
-            "Juno: no knowledge file was changed; see `juno rule pending`, then "
-            "`juno rule accept <id>` or `juno rule reject <id>` (the id must be in a prompt you "
-            "typed or an answer you chose)"
+            "Juno: no knowledge file was changed yet; see `juno rule pending`. With `[autonomy]` "
+            "on, the next SessionStart applies them; or run `juno rule accept <id>` or "
+            "`juno rule reject <id>` (the id must be in a prompt you typed or an answer you chose)"
         )
     return 0
 

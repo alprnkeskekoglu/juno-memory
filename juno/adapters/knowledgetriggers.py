@@ -3,7 +3,8 @@
 A file without `triggers:` is never injected by a matching call. When the session read one with
 Read, Grep or Glob, triggers from its title and body are queued as a candidate; a file that has
 triggers gets the user-language form of what the user typed before the read. Nothing is written
-to the file until the user accepts the candidate (`juno rule accept`).
+to the file until the user accepts the candidate (`juno rule accept`) or `[autonomy]` settles it
+(adapters/autosettle.py).
 """
 
 import json

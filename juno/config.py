@@ -110,6 +110,10 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "decay": {"window_days": 90},
     "keys": {"weight": 0.0, "model": ""},
     "self": {"max_lines": 12, "max_chars": 1200, "inject": False},
+    "autonomy": {
+        "auto": True,
+        "kinds": ["triggers", "import", "threads", "staged", "backfill", "rules_verbatim"],
+    },
     "stale": {
         "auto_fix": False,
         "weekday": "sun",

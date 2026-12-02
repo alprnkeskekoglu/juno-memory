@@ -1,11 +1,13 @@
 import contextlib
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from juno import config
 from juno.adapters import fs, ledgerio, store, writelog
-from juno.core import fold, nativememory, privacy, writegate
+from juno.core import autonomy, fold, nativememory, privacy, writegate
 from juno.core.errors import CAP, EVIDENCE, FORMAT, PATH, Refused
 from juno.core.ledger import Segment
 
@@ -38,6 +40,10 @@ def anchor(
     cfg: config.Config, seg: Segment, evidence: str | None, user_only: bool, label: str = "evidence"
 ) -> str:
     text = scan_evidence(cfg, evidence, label)
+    if text.startswith(autonomy.EVIDENCE_PREFIX):
+        raise Refused(
+            f"{label} cannot be an automatic settling (auto:); give your own words", EVIDENCE
+        )
     preset = cfg.get_str("language", "preset")
     folded = fold.fold(text, preset)
     if len(text) >= cfg.get_int("caps", "quote_min_chars"):
@@ -68,6 +74,15 @@ def import_evidence(source: str) -> str:
     if not nativememory.SOURCE_RE.match(source):
         raise Refused("import evidence must look like import:memory/<project>/<file>.md", EVIDENCE)
     return source
+
+
+def auto_evidence(kind: str, item: Mapping[str, Any]) -> str:
+    """Evidence of an automatic settling. Only juno/adapters/autosettle.py calls this; `anchor`
+    refuses every `auto:` string, so no verb argument can claim it."""
+    try:
+        return autonomy.evidence(kind, str(item.get("id")))
+    except ValueError as error:
+        raise Refused(str(error)) from None
 
 
 def scan_evidence(cfg: config.Config, text: str | None, label: str) -> str:
@@ -117,6 +132,7 @@ def commit(
     delete: bool = False,
     engine: bool = False,
     run_cap: bool = True,
+    refresh: bool = True,
 ) -> Result:
     path = vault_file(cfg, rel)
     existed = os.path.isfile(path)
@@ -152,8 +168,9 @@ def commit(
     if card:
         rec["card"] = rel
     ledgerio.record(cfg, seg, rec)
-    from juno.adapters import status  # late: status reads the gate's cap
+    if refresh:
+        from juno.adapters import status  # late: status reads the gate's cap
 
-    with contextlib.suppress(OSError):
-        status.update(cfg, seg)
+        with contextlib.suppress(OSError):
+            status.update(cfg, seg)
     return Result(wid, rel, True)

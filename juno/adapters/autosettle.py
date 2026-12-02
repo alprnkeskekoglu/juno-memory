@@ -1,0 +1,280 @@
+"""The automatic settle pass (spec 12.15), run once by SessionStart.
+
+Each pending candidate of an enabled kind is re-checked and written through `gate.commit` as actor
+`auto`, one run id for the pass, so `juno undo --run <id>` reverts all of it. An item that fails any
+check stays pending for the user. Local file writes only, no model call."""
+
+import os
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from juno import config
+from juno.adapters import env as envmod
+from juno.adapters import fs, gate, ledgerio, queues, store
+from juno.core import (
+    autonomy,
+    candidates,
+    fold,
+    migrate,
+    nativememory,
+    privacy,
+    rulepolicy,
+    selfguard,
+    selfmodel,
+    topics,
+    vaultfmt,
+    writegate,
+)
+from juno.core.errors import Refused
+from juno.core.ledger import Segment
+
+LOCK_SECONDS = 0.3
+BUDGET_SECONDS = 1.5
+WROTE, PRESENT = "wrote", "present"
+
+Item = queues.Item
+Handler = Callable[["Pass", Item], str | None]
+
+
+@dataclass
+class Pass:
+    cfg: config.Config
+    seg: Segment
+    run: str
+    kinds: tuple[str, ...]
+    deadline: float
+    left: int = autonomy.PER_PASS
+    counts: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def preset(self) -> str:
+        return self.cfg.get_str("language", "preset")
+
+    def commit(self, kind: str, item: Item, verb: str, rel: str, text: str) -> None:
+        extra: dict[str, object] = {
+            "actor": autonomy.ACTOR,
+            "run": self.run,
+            "auto_kind": kind,
+            "candidate": item["id"],
+        }
+        res = gate.commit(
+            self.cfg,
+            self.seg,
+            verb,
+            rel,
+            text,
+            gate.auto_evidence(kind, item),
+            extra=extra,
+            engine=True,
+            run_cap=False,
+            refresh=False,
+        )
+        if res.changed:
+            self.counts[kind] = self.counts.get(kind, 0) + 1
+            self.left -= 1
+
+    @property
+    def total(self) -> int:
+        return sum(self.counts.values())
+
+    def spent(self) -> bool:
+        return self.left <= 0 or time.monotonic() >= self.deadline
+
+
+def today() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+def rule_text(p: Pass, raw: object) -> str:
+    rule = gate.scan_line(p.cfg, str(raw or ""), "rule")
+    limit = p.cfg.get_int("caps", "rule_max_chars")
+    if len(rule) > limit:
+        raise Refused(f"rule is longer than {limit} characters")
+    return rule
+
+
+def caps_hit(p: Pass, scope: rulepolicy.Scope, text: str, rule: str) -> bool:
+    return rulepolicy.check_caps(
+        scope.name,
+        scope.relpath,
+        text,
+        p.cfg.get_int("caps", scope.cap_key),
+        p.cfg.get_int("caps", "global_rules_chars"),
+        rule,
+    )
+
+
+def typed_rule(p: Pass, item: Item) -> str | None:
+    """A rule candidate whose quote is still verbatim in a prompt the user typed (a kept ledger)."""
+    cfg, preset = p.cfg, p.preset
+    sid, pid = item.get("sid"), str(item.get("pid") or "")
+    if not isinstance(sid, str) or not pid or not ledgerio.exists(cfg, sid):
+        return None
+    source = ledgerio.fold(cfg, sid)
+    if source.nosave or source.private:
+        return None
+    rule = rule_text(p, item.get("rule"))
+    quote = gate.scan_line(cfg, fold.nfc(str(item.get("quote") or "")), "quote")
+    problem = fold.quote_problem(
+        quote, rule, preset, cfg.language_list("stopwords"), cfg.get_int("caps", "quote_min_chars")
+    )
+    if problem or not autonomy.verbatim(quote, source.prompts, pid, preset):
+        return None
+    scope = rulepolicy.parse_scope(str(item.get("scope") or ""))
+    text = gate.read(cfg, scope.relpath)
+    raw = ",".join(item["triggers"]) if item.get("triggers") else None
+    triggers = rulepolicy.topic_triggers(scope.name, text, raw, preset)
+    if caps_hit(p, scope, text, rule):
+        return PRESENT
+    line = rulepolicy.rule_line(today(), rule, pid, quote)
+    new = rulepolicy.append_line(text, scope.name, line, triggers)
+    p.commit("rules_verbatim", item, "rule", scope.relpath, new)
+    return WROTE
+
+
+def import_self(p: Pass, item: Item) -> str | None:
+    source, name = str(item.get("source") or ""), str(item.get("file") or "")
+    if not nativememory.SOURCE_RE.match(source) or name not in selfmodel.FILES:
+        return None
+    text = gate.scan_line(p.cfg, str(item.get("text") or ""), "self line")
+    if selfguard.content_problem(text, text):
+        return None
+    rel, day = f"self/{name}.md", today()
+    line = selfmodel.import_line(text, day, source)
+    new, status = selfmodel.record(
+        gate.read(p.cfg, rel), line, p.preset, day, f"# {name.capitalize()}\n\n"
+    )
+    if status != "added":
+        return None
+    p.commit("import", item, "self", rel, new)
+    return WROTE
+
+
+def triggers(p: Pass, item: Item) -> str | None:
+    from juno.adapters import knowledgetriggers, vaultview  # late: heavy, only for this kind
+
+    cfg = p.cfg
+    rel = str(item.get("file") or "")
+    if not rel.startswith("knowledge/") or not topics.KNOWLEDGE_RE.match(rel[len("knowledge/") :]):
+        return None
+    text = gate.read(cfg, rel)
+    if not text or vaultfmt.hidden_reason(rel, text, vaultview.read_retired(cfg.state)):
+        return None
+    wanted = [t for t in item.get("triggers") or [] if isinstance(t, str)]
+    found = rulepolicy.clean_triggers(gate.scan_text(cfg, ",".join(wanted), "triggers"), p.preset)
+    merged = knowledgetriggers.merged_triggers(cfg, text, found)
+    if topics.triggers_problem(merged):
+        return None
+    if merged == knowledgetriggers.merged_triggers(cfg, text, []):
+        return PRESENT
+    p.commit("triggers", item, "knowledge", rel, knowledgetriggers.with_triggers(text, merged))
+    return WROTE
+
+
+def thread(p: Pass, item: Item) -> str | None:
+    line = str(item.get("line") or "").rstrip()
+    reasons = [line, *map(str, item.get("signals") or []), str(item.get("reason") or "")]
+    if privacy.scan("\n".join(reasons), p.cfg.privacy_prefixes()):
+        return None
+    lines = gate.read(p.cfg, "threads.md").splitlines()
+    at = next((i for i, x in enumerate(lines) if x.rstrip() == line), None)
+    if at is None or not vaultfmt.THREAD_RE.match(line):
+        return None
+    del lines[at]
+    p.commit("threads", item, "thread-close", "threads.md", writegate.join(lines))
+    return WROTE
+
+
+def rule_kind(item: Item) -> str:
+    if candidates.is_triggers(item):
+        return "triggers"
+    return "import" if candidates.in_import_batch(item) else "rules_verbatim"
+
+
+def sweep(
+    p: Pass, queue: queues.Queue, handlers: dict[str, Handler], kind: Callable[[Item], str]
+) -> None:
+    """Settle the pending items of the wanted kinds of one queue, oldest first."""
+    wanted = {k: h for k, h in handlers.items() if k in p.kinds}
+    if not wanted or p.spent():
+        return
+    lock = os.path.join(p.cfg.state, "vault.lock")
+    with queues.locked(p.cfg, queue, LOCK_SECONDS):
+        items = queues.read(p.cfg, queue)
+        changed = False
+        try:
+            with fs.locked(lock, LOCK_SECONDS):
+                for item in items:
+                    if p.spent():
+                        break
+                    handler = wanted.get(kind(item))
+                    if item.get("status") != "pending" or handler is None:
+                        continue
+                    try:
+                        outcome = handler(p, item)
+                    except Refused:
+                        continue
+                    except OSError:
+                        raise
+                    except Exception as exc:
+                        store.log_error(p.cfg, "autosettle", exc)
+                        continue
+                    if outcome:
+                        done = "closed" if queue is queues.THREADS else "accepted"
+                        queues.mark([item], done)
+                        item.update(by=autonomy.ACTOR, run=p.run)
+                        changed = True
+        finally:
+            if changed:
+                queues.write(p.cfg, queue, items)
+
+
+def rules_allow(cfg: config.Config) -> bool:
+    """The vault's own `core.md` Rules block says Juno may accept a rule (schema 7 or newer)."""
+    match = migrate.RULES_BLOCK_RE.search(gate.read(cfg, "core.md"))
+    return match is not None and migrate.RULES_AUTO_MARK in match.group(2)
+
+
+def refusal(cfg: config.Config, seg: Segment) -> str | None:
+    env = cfg.env
+    if not cfg.get_bool("autonomy", "auto"):
+        return "[autonomy] auto is off"
+    if env.get("JUNO_DISABLE") == "1" or not envmod.is_interactive(env):
+        return "not an interactive session"
+    if envmod.agent_context(env):
+        return "agent context"
+    if seg.sid.startswith("job-") or seg.nosave or seg.private:
+        return "a job, [nosave] or private segment"
+    return None
+
+
+def run_pass(cfg: config.Config, seg: Segment) -> Pass | None:
+    """Settle what qualifies; the pass when it wrote something, else None. Never raises for a
+    busy lock or an unreadable queue: that work waits for the next start."""
+    if refusal(cfg, seg):
+        return None
+    kinds = autonomy.enabled_kinds(True, cfg.get_list("autonomy", "kinds"))
+    if not rules_allow(cfg):
+        kinds = tuple(k for k in kinds if k != "rules_verbatim")
+    p = Pass(cfg, seg, autonomy.run_id(), kinds, time.monotonic() + BUDGET_SECONDS)
+    plan: list[tuple[queues.Queue, dict[str, Handler], Callable[[Item], str]]] = [
+        (queues.RULES, {"rules_verbatim": typed_rule}, rule_kind),
+        (queues.SELF, {"import": import_self}, lambda _: "import"),
+        (queues.THREADS, {"threads": thread}, lambda _: "threads"),
+        (queues.RULES, {"triggers": triggers}, rule_kind),
+    ]
+    for queue, handlers, kind in plan:
+        try:
+            sweep(p, queue, handlers, kind)
+        except queues.QueueError, TimeoutError:
+            continue
+        except OSError as exc:
+            store.log_error(cfg, "autosettle", exc)
+            break
+    return p if p.total else None
+
+
+def status_field(p: Pass) -> dict[str, Any]:
+    return autonomy.status_field(p.total, p.run, p.counts)

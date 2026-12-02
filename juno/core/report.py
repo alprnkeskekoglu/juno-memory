@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from juno.core import fold, keys, selfmodel, writegate
+from juno.core import autonomy, fold, keys, selfmodel, writegate
 
 DATE_END_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\s*$")
 DAY = 86400
@@ -272,6 +272,7 @@ def build(raw: Raw) -> dict[str, Any]:
             "writes": write_counts(raw["writes"]),
             "pitfall_repeats": raw["pitfall_repeats"],
         },
+        "auto": autonomy.settled_counts(raw["writes"]),
         "retrieval": retrieval(raw),
         "arms": raw["arms"] or None,
         "memory": memory(raw),
