@@ -38,10 +38,18 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
     return found
 
 
-def record(cfg: config.Config, name: str, now: float | None = None) -> None:
+def record(
+    cfg: config.Config,
+    name: str,
+    trigger: str = "",
+    agent: str = "main",
+    sid: str = "",
+    now: float | None = None,
+) -> None:
     """Append one fire; a state dir that cannot be written never fails the hook."""
     stamp = time.time() if now is None else now
-    data = (json.dumps({"t": round(stamp, 3), "name": name}) + "\n").encode()
+    row = {"t": round(stamp, 3), "name": name, "trigger": trigger, "agent": agent, "sid": sid}
+    data = (json.dumps(row) + "\n").encode()
     with contextlib.suppress(OSError):
         store.state_dir(cfg)
         fd = os.open(path(cfg), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -52,7 +60,7 @@ def record(cfg: config.Config, name: str, now: float | None = None) -> None:
             os.close(fd)
         if big:
             keep = [r for r in rows(cfg) if r["t"] >= stamp - DAYS * DAY]
-            text = "".join(json.dumps({"t": r["t"], "name": r["name"]}) + "\n" for r in keep)
+            text = "".join(json.dumps(r) + "\n" for r in keep)
             fs.atomic_write(path(cfg), text.encode(), 0o600)
 
 
@@ -62,3 +70,32 @@ def top(
     cutoff = (time.time() if now is None else now) - days * DAY
     counts = Counter(r["name"] for r in rows(cfg) if r["t"] >= cutoff)
     return sorted(counts.items(), key=lambda p: (-p[1], p[0]))[:limit]
+
+
+def noisy(
+    cfg: config.Config, threshold: int, now: float | None = None, days: int = DAYS
+) -> list[tuple[str, int, str]]:
+    """Names fired more than `threshold` times in the window, with their most frequent trigger
+    ('' for rows written before triggers were logged)."""
+    cutoff = (time.time() if now is None else now) - days * DAY
+    counts: Counter[str] = Counter()
+    triggers: dict[str, Counter[str]] = {}
+    for row in rows(cfg):
+        if row["t"] < cutoff:
+            continue
+        counts[row["name"]] += 1
+        raw = row.get("trigger")
+        if isinstance(raw, str):
+            triggers.setdefault(row["name"], Counter()).update(t for t in raw.split(", ") if t)
+    found: list[tuple[str, int, str]] = []
+    for name, count in sorted(counts.items(), key=lambda p: (-p[1], p[0])):
+        if count > threshold:
+            seen = triggers.get(name)
+            found.append(
+                (
+                    name,
+                    count,
+                    sorted(seen.items(), key=lambda p: (-p[1], p[0]))[0][0] if seen else "",
+                )
+            )
+    return found

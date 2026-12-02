@@ -34,3 +34,16 @@ def most_fired(top: list[tuple[str, int]]) -> list[Check]:
         return []
     shown = ", ".join(f"{name} ({count})" for name, count in top)
     return [("INFO", "topics", f"most injected in the last 7 days: {shown}")]
+
+
+def noisy(found: list[tuple[str, int, str]], threshold: int) -> list[Check]:
+    return [
+        (
+            "WARN",
+            "topics",
+            f"{name} was injected {count} times in the last 7 days (over {threshold})"
+            + (f"; most frequent trigger: {trigger}" if trigger else "")
+            + "; narrow its triggers",
+        )
+        for name, count, trigger in found
+    ]

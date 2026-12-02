@@ -243,6 +243,8 @@ def content_checks(
         {name: text for name, (text, _) in knowledge.items()}, cfg.get_str("language", "preset")
     )
     out += doctor_topics.most_fired(firesio.top(cfg))
+    limit = cfg.get_int("thresholds", "fire_warn_7d")
+    out += doctor_topics.noisy(firesio.noisy(cfg, limit), limit)
     out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
     pending_threads = len(queues.pending(cfg, queues.THREADS))
     out += dv.thread_checks(
