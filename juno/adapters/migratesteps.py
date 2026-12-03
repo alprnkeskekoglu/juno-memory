@@ -48,6 +48,19 @@ def rules_one_policy(vault: str) -> None:
         fs.atomic_write(path, updated.encode("utf-8"))
 
 
+def procedure_trigger(vault: str) -> None:
+    """Schema 9: the verb list in core.md says when to write a procedure (issue #49). A verb
+    list edited by hand is left alone."""
+    path = os.path.join(vault, "core.md")
+    raw = fs.read_bytes(path)
+    if raw is None:
+        return
+    text = raw.decode("utf-8")
+    updated = migrate.add_procedure_trigger(text)
+    if updated != text:
+        fs.atomic_write(path, updated.encode("utf-8"))
+
+
 def _replace_in(vault: str, rel: str, old: str, new: str) -> None:
     path = os.path.join(vault, rel)
     raw = fs.read_bytes(path)
@@ -127,6 +140,7 @@ STEPS: dict[int, migrate.Step] = {
     4: card_link_reasons,
     6: rules_promote,
     7: rules_one_policy,
+    8: procedure_trigger,
 }
 
 

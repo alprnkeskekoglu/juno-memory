@@ -27,12 +27,12 @@ class Core(unittest.TestCase):
         with self.assertRaises(ValueError):
             migrate.plan(1, 4, steps)
 
-    def test_code_schema_is_eight_with_seven_steps(self) -> None:
-        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 8)
-        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6, 7])
+    def test_code_schema_is_nine_with_eight_steps(self) -> None:
+        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 9)
+        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6, 7, 8])
         steps = migratesteps.steps_for(config.load({}))
-        self.assertEqual(sorted(steps), [1, 2, 3, 4, 5, 6, 7])
-        self.assertEqual(migrate.plan(1, 8, steps), [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(sorted(steps), [1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(migrate.plan(1, 9, steps), [1, 2, 3, 4, 5, 6, 7, 8])
 
     def test_decision_files_merge_without_duplicates(self) -> None:
         head = "---\ntopic: ABC-6\nupdated: 2026-05-03\nvalid_from: 2026-05-03\n---\n"
@@ -141,7 +141,7 @@ class Command(SandboxCase):
             handle.write(text.replace(migrate.PRIVACY_NEW, migrate.PRIVACY_OLD))
         self.set_schema(1)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 8)
+        self.assertEqual(self.schema(), 9)
         with open(core, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), text)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
@@ -172,7 +172,7 @@ class Command(SandboxCase):
     def test_step_two_rewrites_quote_rule_and_cap_sentence(self) -> None:
         rules, core = self.make_schema_two()
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 8)
+        self.assertEqual(self.schema(), 9)
         self.assertEqual(self.read(os.path.join("protocol", "rules.md")), rules)
         self.assertEqual(self.read("core.md"), core)
         backups = os.listdir(os.path.join(self.sb.state, "backups"))
@@ -204,7 +204,7 @@ class Command(SandboxCase):
         self.assertTrue(migrate.rules_says_only(self.read("core.md")))
         self.set_schema(7)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 8)
+        self.assertEqual(self.schema(), 9)
         self.assertEqual(self.read("core.md"), core)
         self.assertIn(migrate.RULES_END + migrate.RULES_PROMOTE, core)
         self.assertLess(len(core.strip()), 3600)
@@ -224,6 +224,39 @@ class Command(SandboxCase):
         self.assertNotIn("Rules", out)
         self.assertEqual(self.read("core.md"), edited)
 
+    def schema_eight_core(self, core: str) -> str:
+        """The stock 1.0.19 core.md: no procedure trigger clause, untrimmed wording."""
+        old = core.replace(migrate.PROCEDURE_NEW, migrate.PROCEDURE_OLD, 1)
+        for was, now in migrate.PROCEDURE_TRIMS:
+            old = old.replace(now, was, 1)
+        return old
+
+    def test_step_eight_adds_the_procedure_trigger_and_stays_under_budget(self) -> None:
+        core = self.read("core.md")
+        self.assertIn(migrate.PROCEDURE_NEW, core)
+        self.assertLess(len(core.strip()), 3600)
+        old = self.schema_eight_core(core)
+        self.assertNotEqual(old, core)
+        self.assertGreater(len(old.strip()) + len(migrate.PROCEDURE_NEW), 3600)
+        self.write("core.md", old)
+        self.set_schema(8)
+        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.schema(), 9)
+        self.assertEqual(self.read("core.md"), core)
+        self.assertEqual(migrate.add_procedure_trigger(core), core)
+        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.read("core.md"), core)
+
+    def test_step_eight_leaves_an_edited_verb_list_alone(self) -> None:
+        old = self.schema_eight_core(self.read("core.md"))
+        edited = old.replace(migrate.PROCEDURE_OLD, '`procedure --slug S "step"`,', 1)
+        self.assertEqual(migrate.add_procedure_trigger(edited), edited)
+        self.write("core.md", edited)
+        self.set_schema(8)
+        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.schema(), 9)
+        self.assertEqual(self.read("core.md"), edited)
+
     def test_step_six_adds_the_promotion_sentence_trims_once_and_creates_the_header(self) -> None:
         core = self.read("core.md")
         old = self.schema_six_core(core)
@@ -233,7 +266,7 @@ class Command(SandboxCase):
         os.unlink(os.path.join(self.sb.vault, "self", "preferences.md"))
         self.set_schema(6)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 8)
+        self.assertEqual(self.schema(), 9)
         self.assertEqual(self.read("core.md"), core)
         self.assertEqual(migrate.add_rules_promote(core), core)
         self.assertEqual(self.read("self/preferences.md"), prefs.HEADER)
@@ -257,7 +290,7 @@ class Command(SandboxCase):
         code, out = self.sb.cli("migrate")
         self.assertEqual(code, 0)
         self.assertIn("promotion stays off", out)
-        self.assertEqual(self.schema(), 8)
+        self.assertEqual(self.schema(), 9)
         self.assertEqual(self.read("core.md"), edited)
 
     def test_step_two_is_idempotent(self) -> None:
@@ -279,7 +312,7 @@ class Command(SandboxCase):
         self.write(os.path.join("protocol", "rules.md"), rules)
         self.write("core.md", core)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 8)
+        self.assertEqual(self.schema(), 9)
         self.assertEqual(self.read(os.path.join("protocol", "rules.md")), rules)
         self.assertEqual(self.read("core.md"), core)
 
@@ -304,7 +337,7 @@ class Command(SandboxCase):
             "---\ntitle: U\n---\n## Decisions\n- Only here (user pid1, 2026-05-04)\n",
         )
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 8)
+        self.assertEqual(self.schema(), 9)
         task = self.read("tasks/ABC-1.md")
         self.assertNotIn("Decisions", task)
         self.assertIn("## Notes\n- keep", task)
@@ -350,7 +383,7 @@ class Command(SandboxCase):
 
     def test_newer_vault_refused(self) -> None:
         with open(self.toml, "w", encoding="utf-8") as handle:
-            handle.write("schema_version = 9\n")
+            handle.write("schema_version = 10\n")
         code, out = self.sb.cli("migrate")
         self.assertEqual(code, 2)
         self.assertIn("newer", out)

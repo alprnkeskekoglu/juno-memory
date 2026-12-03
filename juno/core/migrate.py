@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping
 
 from juno.core import vaultfmt, writegate
 
-CODE_SCHEMA_VERSION = 8
+CODE_SCHEMA_VERSION = 9
 
 Step = Callable[[str], None]
 SCHEMA_RE = re.compile(r"^schema_version\s*=\s*(\d+)\s*$", re.M)
@@ -49,6 +49,25 @@ RULES_ONLY_NEW = "with my own quote or by the promotion below, never from"
 RULES_ONLY_TRIM = (
     "Details and examples: `protocol/vault-files.md`.",
     "Examples: `protocol/vault-files.md`.",
+)
+
+# Schema 9: the verb list says when to write a procedure (issue #49); the trims keep core.md
+# under its 3,600-character budget.
+PROCEDURE_OLD = '`procedure --slug S --title T "step" "step"`,'
+PROCEDURE_NEW = (
+    '`procedure --slug S --title T "step" "step"` (once a multi-step flow worked and will repeat),'
+)
+PROCEDURE_TRIMS = (
+    (
+        "Vault: the Juno vault; its absolute path is the `Juno vault:` line",
+        "Vault: its absolute path is the `Juno vault:` line",
+    ),
+    ("are refused; the refusal names the verb.", "are refused, naming the verb."),
+    ("A near-duplicate updates the existing line.", "A near-duplicate updates that line."),
+    (
+        "and replaces your own earlier card or stub of this segment.",
+        "and replaces this segment's earlier card or stub.",
+    ),
 )
 
 RULES_QUOTE_OLD = (
@@ -155,6 +174,17 @@ def rules_one_policy(core_text: str) -> str:
         + core_text[match.end() :]
     )
     return fixed.replace(RULES_ONLY_TRIM[0], RULES_ONLY_TRIM[1], 1)
+
+
+def add_procedure_trigger(core_text: str) -> str:
+    """Add the procedure trigger clause to the verb list and trim to make room; text without the
+    shipped verb entry (edited by hand, or already migrated) is returned unchanged."""
+    if core_text.count(PROCEDURE_OLD) != 1:
+        return core_text
+    added = core_text.replace(PROCEDURE_OLD, PROCEDURE_NEW, 1)
+    for old, new in PROCEDURE_TRIMS:
+        added = added.replace(old, new, 1)
+    return added
 
 
 def replace_exact(text: str, old: str, new: str) -> str:
