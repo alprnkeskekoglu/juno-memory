@@ -177,7 +177,7 @@ class Proof(WriteCase):
         with open(toml, "w", encoding="utf-8") as handle:
             handle.write(migrate.write_schema(text, 5))
         self.run_migrate()
-        self.assertEqual(migrate.read_schema(self.get("juno-brain.toml")), 8)
+        self.assertEqual(migrate.read_schema(self.get("juno-brain.toml")), 9)
         self.check(before)
         self.assertEqual(snapshot(self.sb.vault).keys(), moved.keys())
 

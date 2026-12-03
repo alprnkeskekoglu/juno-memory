@@ -71,6 +71,13 @@ def log_cites(cfg: config.Config, seg: Segment, data: dict[str, Any]) -> None:
         usageio.append(cfg.state, seg.sid, usageio.cited_rels(cfg, evidence), "cite")
 
 
+def proposed_count(value: object) -> int:
+    """How many items the model returned for one kind (a lone object counts as one)."""
+    if isinstance(value, list):
+        return len(value)
+    return 1 if isinstance(value, dict) and value else 0
+
+
 def apply(
     cfg: config.Config,
     seg: Segment,
@@ -99,6 +106,9 @@ def apply(
         ctx.result["extract_error"] = str(exc)
         return ctx.result, dict.fromkeys(learnkinds.KEYS, f"dropped:{exc}")
     log_cites(cfg, seg, data)
+    ctx.result["proposed"] = {
+        kind.KEY: proposed_count(data.get(kind.KEY)) for kind in learnkinds.KINDS
+    }
     for kind in learnkinds.KINDS:
         if kind.KEY in data and not isinstance(data[kind.KEY], kind.SHAPE):
             sections[kind.KEY] = "dropped:invalid"
