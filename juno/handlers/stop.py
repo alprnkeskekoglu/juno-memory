@@ -2,7 +2,7 @@ import os
 from typing import Any
 
 from juno import config
-from juno.adapters import ledgerio, status
+from juno.adapters import ledgerio, prefseen, status, store
 from juno.core import routing
 from juno.core.ledger import Segment
 from juno.core.redact import chunks, redact
@@ -51,6 +51,10 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
         limit = cfg.get_int("caps", "last_message_chars")
         excerpt = chunks(redact(message[:limit]))[0]
         ledgerio.record(cfg, seg, {"ev": "stop", "msg": excerpt})
+        try:
+            prefseen.record(cfg, seg, message)
+        except Exception as exc:
+            store.log_error(cfg, "pref-seen", exc)
     if cfg.get_str("handoff", "mode") != "reminder" or not should_remind(cfg, seg, payload):
         status.update(cfg, seg)
         return None
