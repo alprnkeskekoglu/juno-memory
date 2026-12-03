@@ -12,6 +12,7 @@ MARKER_STARTS = (
     "===",
     "[juno core",
     "[global rules",
+    "[learned preferences",
     RULES_LABEL.casefold(),
     CONTEXT_LABEL.casefold(),
 )

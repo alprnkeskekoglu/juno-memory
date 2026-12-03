@@ -14,7 +14,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import env as envmod
-from juno.adapters import fs, gate, queues, replay, staging, store
+from juno.adapters import fs, gate, prefsio, queues, replay, staging, store
 from juno.core import (
     autonomy,
     candidates,
@@ -32,7 +32,7 @@ from juno.core.ledger import Segment
 
 LOCK_SECONDS = 0.3
 BUDGET_SECONDS = 1.5
-WROTE, PRESENT, HELD = "wrote", "present", "held"
+WROTE, PRESENT, HELD, LEARNED = "wrote", "present", "held", "prefs"
 
 Item = queues.Item
 Handler = Callable[["Pass", Item], str | None]
@@ -46,6 +46,7 @@ class Pass:
     kinds: tuple[str, ...]
     deadline: float
     left: int = autonomy.PER_PASS
+    learner: prefsio.Learner | None = None
     counts: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -165,12 +166,18 @@ def staged_write(p: Pass, item: Item) -> str | None:
     return WROTE if state == "accepted" else HELD
 
 
+def learn_pref(p: Pass, item: Item) -> str | None:
+    """A rule candidate quoting a sentence the user typed becomes a learned preference (CONTEXT
+    only, adapters/prefsio.py); it never becomes a rule here."""
+    return LEARNED if p.learner is not None and p.learner.learn(item) else None
+
+
 def rule_kind(item: Item) -> str:
     if candidates.is_staged(item):
         return "staged"
     if candidates.is_triggers(item):
         return "triggers"
-    return "import" if candidates.in_import_batch(item) else "rule"
+    return "import" if candidates.in_import_batch(item) else "prefs"
 
 
 def sweep(
@@ -205,6 +212,7 @@ def sweep(
                         changed = True
                     elif outcome:
                         done = "closed" if queue is queues.THREADS else "accepted"
+                        done = LEARNED if outcome == LEARNED else done
                         queues.mark([item], done)
                         item.update(by=autonomy.ACTOR, run=p.run)
                         changed = True
@@ -233,11 +241,13 @@ def run_pass(cfg: config.Config, seg: Segment) -> Pass | None:
         return None
     kinds = autonomy.enabled_kinds(True, cfg.get_list("autonomy", "kinds"))
     p = Pass(cfg, seg, autonomy.run_id(), kinds, time.monotonic() + BUDGET_SECONDS)
+    p.learner = prefsio.Learner(cfg, seg)
     plan: list[tuple[queues.Queue, dict[str, Handler], Callable[[Item], str]]] = [
         (queues.SELF, {"import": import_self}, lambda _: "import"),
         (queues.THREADS, {"threads": thread}, lambda _: "threads"),
         (queues.RULES, {"triggers": triggers}, rule_kind),
         (queues.RULES, {"staged": staged_write}, rule_kind),
+        (queues.RULES, {"prefs": learn_pref}, rule_kind),
     ]
     for queue, handlers, kind in plan:
         try:
@@ -247,7 +257,7 @@ def run_pass(cfg: config.Config, seg: Segment) -> Pass | None:
         except OSError as exc:
             store.log_error(cfg, "autosettle", exc)
             break
-    return p if p.total else None
+    return p if p.total or (p.learner and p.learner.new) else None
 
 
 def status_field(p: Pass) -> dict[str, Any]:

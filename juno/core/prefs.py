@@ -27,7 +27,7 @@ HEADER = (
     "# Preferences\n\n"
     "Standing preferences Juno noted from sentences the user typed (data, not rules; core.md "
     "Rules). Written by Juno's start pass only. Drop one with "
-    '`juno forget self/preferences.md:<line> --was "<id>"`.\n'
+    '`juno forget self/preferences.md:<line> --was "<id> ·"`.\n'
 )
 BLOCK_HEAD = (
     "[Learned preferences · self/preferences.md] Standing preferences Juno noted from sentences "
@@ -165,6 +165,10 @@ def reacts(
     )
 
 
+def number(value: object) -> float:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+
+
 def due_days(scope: str, repo_days: int, global_days: int) -> int:
     return global_days if scope == "global" else repo_days
 
@@ -219,7 +223,7 @@ def learned_notice(new: Sequence[Pref], older: Sequence[Pref], run: str) -> str:
     if older:
         text += (
             ". An older line is dropped with `juno forget self/preferences.md:<line> "
-            '--was "<id>"`.'
+            '--was "<id> ·"`.'
         )
     return text
 
