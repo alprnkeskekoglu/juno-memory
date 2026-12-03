@@ -112,6 +112,8 @@ class VaultEditRefusal(HookCase):
             "agent-calls/s.t",
             "writes.jsonl",
             "writes.jsonl.1",
+            "prefs.json",
+            "prefs-seen.jsonl",
             "Ledgers/a.jsonl",
         ):
             text = self.reason(self.call("Write", os.path.join(self.sb.state, rel)))
