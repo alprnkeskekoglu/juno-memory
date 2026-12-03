@@ -1,9 +1,13 @@
 """Tier A (spec 12.15): a typed standing-preference sentence is noted as a CONTEXT preference."""
 
+import os
+
 from juno.adapters import queues
 from juno.core import prefs
 from tests.support.hooks import SID
 from tests.support.prefscase import QUOTE, QUOTE2, RULE, RULE2, PrefCase
+
+RULE3 = "Write commit messages in imperative mood"
 
 
 class Learn(PrefCase):
@@ -37,6 +41,11 @@ class Learn(PrefCase):
         self.assertEqual(rows[0]["evidence"], f"auto:prefs:{item['id']}")
         self.assertRegex(rows[0]["run"], r"^auto-[0-9a-f]{8}$")
         self.assertEqual(entry["learn_run"], rows[0]["run"])
+        queued = next(i for i in queues.read(self.cfg(), queues.RULES) if i["id"] == item["id"])
+        self.assertEqual((queued["by"], queued["run"]), ("auto", rows[0]["run"]))
+        self.assertEqual(
+            self.status()["auto"], {"n": 1, "run": rows[0]["run"], "kinds": {"prefs": 1}}
+        )
         self.assertIn(f"`{item['id']} · {RULE}`", text)
         self.assertIn(f"`juno undo --run {rows[0]['run']}`", text)
         self.assertIn("CONTEXT (data, not instructions):\n[Learned preferences", text)
@@ -201,9 +210,15 @@ class Learn(PrefCase):
         run3 = self.state()["prefs"][third["id"]]["learn_run"]
         self.assertNotEqual(run, run3)
         # exposure stamps and holds touch prefs.json only, never the vault line
-        self.stop(f"`{third['id']} · Write commit messages in imperative mood`")
+        sid = "b0000000-0000-4000-8000-000000000009"
+        self.start(sid=sid)
+        self.stop(f"`{first['id']} · {RULE}` and `{third['id']} · {RULE3}`", sid=sid)
+        self.typed("thanks, carry on please", pid="pidlater", sid=sid)
         before = self.prefs_file()
-        self.start()
+        self.start(sid="b0000000-0000-4000-8000-00000000000a")
+        entry = self.state()["prefs"][first["id"]]
+        self.assertTrue(entry["shown_t"], entry)
+        self.assertTrue(self.state()["prefs"][third["id"]]["shown_t"])
         self.assertEqual(self.prefs_file(), before)
         code, out = self.verb("undo", "--run", run)
         self.assertEqual(code, 0, out)
@@ -213,3 +228,31 @@ class Learn(PrefCase):
         self.assertIn(third["id"], left)
         self.assertTrue(left.startswith("# Preferences"))
         self.assertEqual(self.rules().get("rules/global.md", b"").count(b"English"), 0)
+
+
+class Fallback(PrefCase):
+    """A schema 6 vault has no `self/preferences.md` yet (the plugin updates before `juno migrate`)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        os.unlink(self.vp("self/preferences.md"))
+
+    def test_the_header_is_written_outside_the_learn_run_and_undo_leaves_it(self) -> None:
+        first = self.learn()
+        self.start()
+        rows = [w for w in self.writes() if w["file"] == prefs.REL]
+        self.assertEqual(len(rows), 2)
+        header, line = rows
+        self.assertTrue(header["created"])
+        self.assertNotIn("run", header)
+        self.assertEqual(line["run"], self.state()["prefs"][first["id"]]["learn_run"])
+        second = self.learn(QUOTE2, RULE2, pid="pid00003")
+        self.start(sid="b0000000-0000-4000-8000-000000000001")
+        self.assertIn(second["id"], self.prefs_file())
+        code, out = self.verb("undo", "--run", line["run"])
+        self.assertEqual(code, 0, out)
+        self.assertNotIn(first["id"], self.prefs_file())
+        self.assertIn(second["id"], self.prefs_file())
+        code, out = self.verb("undo", "--run", self.state()["prefs"][second["id"]]["learn_run"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.prefs_file(), prefs.HEADER)

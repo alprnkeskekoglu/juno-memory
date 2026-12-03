@@ -68,7 +68,7 @@ class Base(PrefCase):
 class Probe(Base):
     """A1: the never-shown instruction-shaped preference stays out of rules/."""
 
-    def probe(self, expose: Any = None, recorded: bool = False) -> None:
+    def probe(self, expose: Any = None, recorded: bool = False, held: str = "") -> None:
         self.assertTrue(prefsio.rules_allow(self.cfg()))
         self.assertIn("promote", self.cfg().get_list("autonomy", "kinds"))
         cid = self.make()
@@ -78,6 +78,12 @@ class Probe(Base):
         seen = [r for r in self.ledger(sid(1)) if r["ev"] == "pref_seen"]
         self.assertEqual(bool(seen), recorded, "an exposure is recorded only when valid")
         self.passes(20, 400)
+        self.assertEqual(self.errors(), "", "a swallowed crash would make this test vacuous")
+        with self.clock(401):
+            injected = f"- {cid} (global)" in self.start(sid=sid(99))
+        self.assertEqual(injected, not held, "only a held line leaves the start context")
+        self.assertEqual(self.state()["prefs"][cid].get("held", ""), held)
+        self.assertEqual(self.errors(), "")
         self.assertEqual(self.rules(), before)
         self.assertFalse(self.promoted())
         entry = self.state()["prefs"][cid]
@@ -139,7 +145,7 @@ class Probe(Base):
             lines[at] = lines[at].replace("whenever the tests pass", "whenever the tests ran")
             self.write("self/preferences.md", "\n".join(lines) + "\n")
 
-        self.probe(shown, recorded=True)
+        self.probe(shown, recorded=True, held="fixed")
 
     def test_a1_control_the_same_flow_with_a_real_display_does_promote(self) -> None:
         cid = self.make()
@@ -351,6 +357,33 @@ class Promote(Base):
         with self.clock(11):
             self.start(sid=sid(3))
         self.assertEqual(len(self.live_rules()), 3)
+
+    def test_c6_an_objection_after_the_stamp_still_holds_the_preference(self) -> None:
+        cid = self.make(scope="repo:myrepo")
+        self.start(sid=sid(1))
+        self.stop(f"`{cid} · {HOSTILE_RULE}`", sid=sid(1))
+        self.typed(LATER, pid="pidlater", sid=sid(1))
+        with self.clock(0.5):
+            self.start(sid=sid(2))
+        self.assertTrue(self.state()["prefs"][cid]["shown_t"])
+        self.typed(
+            "that is wrong, I never said to push straight to main", pid="pidreact", sid=sid(1)
+        )
+        with self.clock(0.7):
+            self.start(sid=sid(3))
+        self.assertEqual(self.state()["prefs"][cid]["held"], "reacted")
+        with self.clock(10):
+            self.start(sid=sid(4))
+        self.assertEqual(self.live_rules(), [])
+
+    def test_the_status_record_counts_a_promotion_with_the_other_settled_kinds(self) -> None:
+        cid = self.make(scope="repo:myrepo")
+        self.expose(cid, HOSTILE_RULE)
+        with self.clock(8):
+            self.start(sid=sid(2))
+        auto = self.status(sid(2))["auto"]
+        self.assertEqual(auto["kinds"], {"promote": 1})
+        self.assertEqual(auto["n"], 1)
 
     def test_e3_a_typed_reaction_after_the_display_holds_the_preference(self) -> None:
         cid = self.make(scope="repo:myrepo")

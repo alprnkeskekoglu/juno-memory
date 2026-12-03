@@ -106,6 +106,11 @@ class PrefCase(HookCase):
             code = cli.main(list(argv), env)
         return code, buffer.getvalue()
 
+    def status(self, sid: str = SID) -> dict[str, Any]:
+        with open(os.path.join(self.sb.state, "status", sid + ".json"), encoding="utf-8") as handle:
+            found: dict[str, Any] = json.load(handle)
+        return found
+
     def state(self) -> dict[str, Any]:
         path = os.path.join(self.sb.state, "prefs.json")
         if not os.path.exists(path):

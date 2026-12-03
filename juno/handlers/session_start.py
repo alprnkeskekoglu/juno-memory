@@ -117,7 +117,7 @@ def auto_pass(cfg: config.Config, seg: Any) -> autosettle.Pass | None:
 
 def prefs_pass(
     cfg: config.Config, seg: Any, done: autosettle.Pass | None, repos: list[str], settle: bool
-) -> tuple[str, list[str]]:
+) -> tuple[str, list[str], dict[str, int], str]:
     """Learned preferences at this start: the CONTEXT block and the first-reply notices (what was
     learned, what is still unshown, what was promoted). `settle` is false on a compact."""
     try:
@@ -130,10 +130,11 @@ def prefs_pass(
         run = learner.run if learner else ""
         notes = [prefs.learned_notice(fresh, older, run) if settle else "", *promoted]
         block = prefsio.start_block(cfg, state, lines, repos)
-        return block, [inject.neutralize(n).rstrip("\n") for n in notes if n]
+        counts = {"prefs": len(new), "promote": len(promoted)}
+        return block, [inject.neutralize(n).rstrip("\n") for n in notes if n], counts, run
     except Exception as exc:
         store.log_error(cfg, "prefs", exc)
-        return "", []
+        return "", [], {}, ""
 
 
 def extra_blocks(cfg: config.Config, source: str) -> list[str]:
@@ -230,7 +231,11 @@ def session_context(
             auto = autosettle.status_field(done) if done and done.total else {}
             lines.append(autonomy.notice(auto))
     with steps.step("prefs"):
-        pref_block, pref_notes = prefs_pass(cfg, seg, done, list(found), not compact)
+        pref_block, pref_notes, pref_counts, pref_run = prefs_pass(
+            cfg, seg, done, list(found), not compact
+        )
+        if auto is not None:
+            auto = autonomy.merge_status(auto, pref_counts, pref_run)
     lines.extend(pref_notes)
     blocks = [inject.context_block(lines), pref_block]
     if not compact:

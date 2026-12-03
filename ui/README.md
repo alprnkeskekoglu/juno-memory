@@ -31,7 +31,7 @@ Line 2, only when something needs attention, ` ╰ ` then items joined by `  · 
 5. `⚠ <limit> at <p>%` for each window at 90% or more
 6. `⚠ vault write cap reached — juno cap raise --by N` (red, at the write cap)
 7. `⚠ no memory written in <days>d — juno doctor` (orange; only while the status record has `silent {days, cause}`, that is while `juno doctor` would warn that the pipeline is silent; pressable like item 1)
-8. `▸ Juno settled N — juno writes --last` (green; `auto.n` of the status record, the approvals Juno settled itself at this session's start under `[autonomy]` (learned preferences are reported in the start context, not counted here); this session's file only)
+8. `▸ Juno settled N — juno writes --last` (green; `auto.n` of the status record, the approvals Juno settled itself at this session's start under `[autonomy]` (learned and promoted preferences, 12.15.1, are counted too, kinds `prefs` and `promote`); this session's file only)
 
 Pressable items (underlined; Tab or click, then Enter): `● dirty` and `▸ handoff card out of date` open the pane `juno-card` with the card file's text (read with `$.fs.read`; a dim line when the file is missing), and `⚠ N hook errors` and `⚠ no memory written` open `juno-doctor`, which runs `juno doctor` once per press (never on a poll) and shows its stdout, plus stderr on a non-zero exit. Each pane has a Dismiss button.
 

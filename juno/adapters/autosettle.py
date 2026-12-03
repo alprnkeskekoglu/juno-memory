@@ -214,7 +214,8 @@ def sweep(
                         done = "closed" if queue is queues.THREADS else "accepted"
                         done = LEARNED if outcome == LEARNED else done
                         queues.mark([item], done)
-                        item.update(by=autonomy.ACTOR, run=p.run)
+                        run = p.learner.run if outcome == LEARNED and p.learner else p.run
+                        item.update(by=autonomy.ACTOR, run=run)
                         changed = True
         finally:
             if changed:

@@ -50,6 +50,19 @@ def status_field(count: int, run: str, counts: Mapping[str, int]) -> dict[str, A
     return {"n": count, "run": run, "kinds": {k: v for k, v in counts.items() if v}}
 
 
+def merge_status(auto: Mapping[str, Any], counts: Mapping[str, int], run: str) -> dict[str, Any]:
+    """The status field with the learned and promoted preferences of the start added."""
+    more = {k: v for k, v in counts.items() if v}
+    if not more:
+        return dict(auto)
+    kinds = {**(auto.get("kinds") or {}), **more}
+    return {
+        "n": int(auto.get("n") or 0) + sum(more.values()),
+        "run": auto.get("run") or run,
+        "kinds": kinds,
+    }
+
+
 def notice(auto: Mapping[str, Any] | None) -> str:
     if not auto or not auto.get("n"):
         return ""

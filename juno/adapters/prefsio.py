@@ -208,6 +208,23 @@ def hold_of(
     return ""
 
 
+def reacted_after_display(cfg: config.Config, pref: prefs.Pref, entry: prefsstate.Entry) -> bool:
+    """C6 again at every start: a prompt typed in the segment of the display after the stamp
+    still counts while that ledger exists."""
+    sid = entry.get("shown_sid")
+    if not entry.get("shown_t") or not isinstance(sid, str) or not ledgerio.exists(cfg, sid):
+        return False
+    source = ledgerio.fold(cfg, sid)
+    preset = prefsstate.preset(cfg)
+    stop, cues = cfg.language_list("stopwords"), cfg.language_list("user_cues")
+    for rec in source.pref_seen:
+        if pref.id in (rec.get("ids") or []):
+            later = source.typed_after(int(prefs.number(rec.get("turn"))))
+            if any(prefs.reacts(side_of(pref), text, preset, stop, cues) for _, text in later):
+                return True
+    return False
+
+
 def refresh(cfg: config.Config, now: float) -> tuple[State, list[prefs.Pref]]:
     """Reconcile state with the file and apply the holds; saved when anything changed."""
     state = prefsstate.load(cfg)
@@ -218,6 +235,8 @@ def refresh(cfg: config.Config, now: float) -> tuple[State, list[prefs.Pref]]:
         if entry is None or entry.get("held"):
             continue
         hold = hold_of(cfg, pref, entry, state, lines)
+        if not hold and not pref.promoted and reacted_after_display(cfg, pref, entry):
+            hold = prefs.HOLD_REACTED
         if hold:
             entry["held"] = hold
             changed = True
@@ -398,12 +417,16 @@ def promote(
         run,
     ):
         return ""
+    entry.update(
+        promoted_t=now,
+        promote_run=run,
+        line_sha=prefs.line_sha(prefs.promoted_line(pref.line, day)),
+    )
+    prefsstate.save(cfg, state)  # saved before the mark: a failed mark then holds it as undone
     marked = prefs.promoted_line(pref.line, day)
     full = gate.read(cfg, prefs.REL).splitlines()
     full[pref.number - 1] = marked
     commit(cfg, seg, "self", prefs.REL, "\n".join(full) + "\n", "promote", pref.id, run)
-    entry.update(promoted_t=now, promote_run=run, line_sha=prefs.line_sha(marked))
-    prefsstate.save(cfg, state)
     shown = time.strftime("%Y-%m-%d", time.localtime(prefs.number(entry.get("shown_t"))))
     days = round((now - prefs.number(entry.get("shown_t"))) / prefs.DAY)
     return prefs.promoted_notice(pref, scope.relpath, shown, days, run)
