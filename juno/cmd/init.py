@@ -55,7 +55,8 @@ def init_vault(cfg: config.Config, dry: bool) -> str | None:
         say(f"vault: would create {path} from the template")
         return None
     created = datetime.date.today().isoformat()
-    vault.populate(path, paths.template_dir(), created)
+    skip = frozenset() if cfg.get_list("jira", "prefixes") else TICKET_DIRS
+    vault.populate(path, paths.template_dir(), created, skip_dirs=skip)
     git_ok = vault.git_init(path)
     say(f"vault: created {path}" + ("" if git_ok else " (git init failed; run it by hand)"))
     return None
@@ -187,6 +188,7 @@ STYLE_MARKER = "output-style-asked"
 BAND_MARKER = "status-band-asked"
 IMPORT_MARKER = "memory-import-asked"
 JIRA_MARKER = "jira-asked"
+TICKET_DIRS = frozenset({"tasks"})  # created on the first ticket write, only with [jira]
 PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 STYLE_CHOICES = {
     "1": "juno:juno-calm",

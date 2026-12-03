@@ -153,6 +153,7 @@ class Command(SandboxCase):
             return handle.read()
 
     def write(self, rel: str, text: str) -> None:
+        os.makedirs(os.path.dirname(os.path.join(self.sb.vault, rel)), exist_ok=True)
         with open(os.path.join(self.sb.vault, rel), "w", encoding="utf-8") as handle:
             handle.write(text)
 

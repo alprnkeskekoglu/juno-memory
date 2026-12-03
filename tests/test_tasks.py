@@ -53,6 +53,12 @@ class TaskSet(TaskCase):
         self.assertIn("## Notes", self.read("tasks/ABC-100.md"))
         self.assertNotIn("url", fields)
 
+    def test_creates_the_tasks_folder_when_the_vault_has_none(self) -> None:
+        self.assertFalse(os.path.exists(os.path.join(self.cfg().vault, "tasks")))
+        code, out = self.juno("task", "set", "ABC-100", "--title", "T", "--status", "open")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.fields("ABC-100")["status"], "open")
+
     def test_url_defaults_from_base_url(self) -> None:
         with open(self.sb.config, encoding="utf-8") as handle:
             text = handle.read()

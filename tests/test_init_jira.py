@@ -1,3 +1,4 @@
+import os
 import tomllib
 import unittest
 from unittest import mock
@@ -75,6 +76,27 @@ class Offer(SandboxCase):
         _, out, asked = self.init({}, tty=False)
         self.assertFalse(any(QUESTION in q for q in asked))
         self.assertIn("jira: off", out)
+
+
+class TicketFolder(SandboxCase):
+    def vault(self) -> str:
+        return config.load(self.sb.env).vault
+
+    def test_without_jira_the_vault_has_no_tasks_folder(self) -> None:
+        with mock.patch.object(init, "interactive", return_value=False):
+            code, out = self.sb.cli("init", *self.sb.install_args())
+        self.assertEqual(code, 0, out)
+        self.assertTrue(os.path.isdir(os.path.join(self.vault(), "handoffs")))
+        self.assertFalse(os.path.exists(os.path.join(self.vault(), "tasks")))
+
+    def test_with_jira_the_vault_gets_the_tasks_folder(self) -> None:
+        os.makedirs(os.path.dirname(self.sb.config), exist_ok=True)
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write('\n[jira]\nprefixes = ["ABC"]\n')
+        with mock.patch.object(init, "interactive", return_value=False):
+            code, out = self.sb.cli("init", *self.sb.install_args())
+        self.assertEqual(code, 0, out)
+        self.assertTrue(os.path.isdir(os.path.join(self.vault(), "tasks")))
 
 
 if __name__ == "__main__":

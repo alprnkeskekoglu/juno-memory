@@ -168,7 +168,7 @@ All of these are off unless you turn them on.
 
    - writes `juno.toml` (default `~/.config/juno/juno.toml`) with the interpreter and plugin root;
    - creates the state directory (on macOS `~/Library/Application Support/juno`, elsewhere `~/.local/state/juno`);
-   - creates an empty vault from `vault-template/` (default `~/juno-vault`) and runs `git init` in it. An existing vault is never overwritten;
+   - creates an empty vault from `vault-template/` (default `~/juno-vault`) (without `tasks/` unless `[jira] prefixes` is set; the first ticket file creates it) and runs `git init` in it. An existing vault is never overwritten;
    - merges a small set of entries into `~/.claude/settings.json`: the vault as an additional directory, read and edit permissions for it, a deny on editing `rules/` and `.git/`, and `autoMemoryEnabled: false`. The original file is backed up first and every added entry is recorded in `install-manifest.json`;
    - installs a `juno` command at `~/.local/bin/juno`. Make sure that directory is on your PATH.
 
