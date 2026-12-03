@@ -27,12 +27,12 @@ class Core(unittest.TestCase):
         with self.assertRaises(ValueError):
             migrate.plan(1, 4, steps)
 
-    def test_code_schema_is_seven_with_six_steps(self) -> None:
-        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 7)
-        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6])
+    def test_code_schema_is_eight_with_seven_steps(self) -> None:
+        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 8)
+        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6, 7])
         steps = migratesteps.steps_for(config.load({}))
-        self.assertEqual(sorted(steps), [1, 2, 3, 4, 5, 6])
-        self.assertEqual(migrate.plan(1, 7, steps), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(sorted(steps), [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(migrate.plan(1, 8, steps), [1, 2, 3, 4, 5, 6, 7])
 
     def test_decision_files_merge_without_duplicates(self) -> None:
         head = "---\ntopic: ABC-6\nupdated: 2026-05-03\nvalid_from: 2026-05-03\n---\n"
@@ -141,7 +141,7 @@ class Command(SandboxCase):
             handle.write(text.replace(migrate.PRIVACY_NEW, migrate.PRIVACY_OLD))
         self.set_schema(1)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 7)
+        self.assertEqual(self.schema(), 8)
         with open(core, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), text)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
@@ -172,7 +172,7 @@ class Command(SandboxCase):
     def test_step_two_rewrites_quote_rule_and_cap_sentence(self) -> None:
         rules, core = self.make_schema_two()
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 7)
+        self.assertEqual(self.schema(), 8)
         self.assertEqual(self.read(os.path.join("protocol", "rules.md")), rules)
         self.assertEqual(self.read("core.md"), core)
         backups = os.listdir(os.path.join(self.sb.state, "backups"))
@@ -182,13 +182,47 @@ class Command(SandboxCase):
             self.assertIn(migrate.RULES_QUOTE_OLD, handle.read())
 
     def schema_six_core(self, core: str) -> str:
-        old = core.replace(migrate.RULES_PROMOTE, "")
+        old = self.schema_seven_core(core).replace(migrate.RULES_PROMOTE, "")
         for was, now in migrate.CORE_TRIMS:
             if now:
                 old = old.replace(now, was, 1)
         return old.replace(
             "the session context.", "the session context" + migrate.CORE_TRIMS[0][0] + ".", 1
         )
+
+    def schema_seven_core(self, core: str) -> str:
+        """The stock 1.0.18 core.md: promotion allowed, first Rules sentence still says only."""
+        return core.replace(migrate.RULES_ONLY_NEW, migrate.RULES_ONLY_OLD, 1).replace(
+            migrate.RULES_ONLY_TRIM[1], migrate.RULES_ONLY_TRIM[0], 1
+        )
+
+    def test_step_seven_names_promotion_in_the_first_rules_sentence(self) -> None:
+        core = self.read("core.md")
+        self.assertEqual(core.count(migrate.RULES_ONLY_NEW), 1)
+        self.assertNotIn(migrate.RULES_ONLY_OLD, core)
+        self.write("core.md", self.schema_seven_core(core))
+        self.assertTrue(migrate.rules_says_only(self.read("core.md")))
+        self.set_schema(7)
+        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.schema(), 8)
+        self.assertEqual(self.read("core.md"), core)
+        self.assertIn(migrate.RULES_END + migrate.RULES_PROMOTE, core)
+        self.assertLess(len(core.strip()), 3600)
+        self.assertFalse(migrate.rules_says_only(core))
+        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.read("core.md"), core)
+
+    def test_step_seven_leaves_a_fixed_or_edited_line_alone(self) -> None:
+        core = self.read("core.md")
+        self.assertEqual(migrate.rules_one_policy(core), core)
+        edited = self.schema_seven_core(core).replace(migrate.RULES_PROMOTE, " Mine.")
+        self.assertEqual(migrate.rules_one_policy(edited), edited)
+        self.write("core.md", edited)
+        self.set_schema(7)
+        code, out = self.sb.cli("migrate")
+        self.assertEqual(code, 0)
+        self.assertNotIn("Rules", out)
+        self.assertEqual(self.read("core.md"), edited)
 
     def test_step_six_adds_the_promotion_sentence_trims_once_and_creates_the_header(self) -> None:
         core = self.read("core.md")
@@ -199,7 +233,7 @@ class Command(SandboxCase):
         os.unlink(os.path.join(self.sb.vault, "self", "preferences.md"))
         self.set_schema(6)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 7)
+        self.assertEqual(self.schema(), 8)
         self.assertEqual(self.read("core.md"), core)
         self.assertEqual(migrate.add_rules_promote(core), core)
         self.assertEqual(self.read("self/preferences.md"), prefs.HEADER)
@@ -223,7 +257,7 @@ class Command(SandboxCase):
         code, out = self.sb.cli("migrate")
         self.assertEqual(code, 0)
         self.assertIn("promotion stays off", out)
-        self.assertEqual(self.schema(), 7)
+        self.assertEqual(self.schema(), 8)
         self.assertEqual(self.read("core.md"), edited)
 
     def test_step_two_is_idempotent(self) -> None:
@@ -245,7 +279,7 @@ class Command(SandboxCase):
         self.write(os.path.join("protocol", "rules.md"), rules)
         self.write("core.md", core)
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 7)
+        self.assertEqual(self.schema(), 8)
         self.assertEqual(self.read(os.path.join("protocol", "rules.md")), rules)
         self.assertEqual(self.read("core.md"), core)
 
@@ -270,7 +304,7 @@ class Command(SandboxCase):
             "---\ntitle: U\n---\n## Decisions\n- Only here (user pid1, 2026-05-04)\n",
         )
         self.assertEqual(self.sb.cli("migrate")[0], 0)
-        self.assertEqual(self.schema(), 7)
+        self.assertEqual(self.schema(), 8)
         task = self.read("tasks/ABC-1.md")
         self.assertNotIn("Decisions", task)
         self.assertIn("## Notes\n- keep", task)

@@ -35,6 +35,19 @@ def rules_promote(vault: str) -> None:
         fs.atomic_write(target, prefs.HEADER.encode("utf-8"))
 
 
+def rules_one_policy(vault: str) -> None:
+    """Schema 8: the stock 1.0.18 Rules line that says `juno rule` only and also allows
+    promotion names both paths (issue #47). Other text is left alone."""
+    path = os.path.join(vault, "core.md")
+    raw = fs.read_bytes(path)
+    if raw is None:
+        return
+    text = raw.decode("utf-8")
+    updated = migrate.rules_one_policy(text)
+    if updated != text:
+        fs.atomic_write(path, updated.encode("utf-8"))
+
+
 def _replace_in(vault: str, rel: str, old: str, new: str) -> None:
     path = os.path.join(vault, rel)
     raw = fs.read_bytes(path)
@@ -113,6 +126,7 @@ STEPS: dict[int, migrate.Step] = {
     3: ticket_decisions,
     4: card_link_reasons,
     6: rules_promote,
+    7: rules_one_policy,
 }
 
 
