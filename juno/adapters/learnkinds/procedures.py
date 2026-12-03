@@ -19,13 +19,16 @@ MAX_TRIGGERS = 5
 def instructions(ctx: Ctx) -> list[str]:
     return [
         '- "procedures": at most 1 {"slug", "title", "steps", "triggers", "repos"}: a repeatable '
-        "step sequence that worked in this segment and will be needed again (a release, a "
-        'deploy check, a migration), not a one-off. "slug": lowercase words joined by `-`. '
-        '"title": 5-80 chars. "steps": 2-12 strings of 5-200 chars, each copied or closely '
-        "taken from a command or boundary in the digest. Never repo-specific run commands "
-        '(those belong in the project profile). "triggers": 0-5 whole words or commands that '
-        'mark when it applies. "repos": segment repos it is specific to, or []. No `·`, no '
-        "secrets, no second person. Skip what the existing procedure files already cover."
+        "step sequence that worked in this segment and will be needed again (a build or render "
+        "pipeline, a release, a deploy check, a migration). A multi-step flow this segment built "
+        "and verified working counts as repeatable unless the user said it is one-off. "
+        '"slug": lowercase words joined by `-`. "title": 5-80 chars. "steps": 2-12 strings of '
+        "5-200 chars; each step is either copied from a digest line, or contains a command, file "
+        "name or path (a token with a digit or one of `/ . _ -`) that appears verbatim in the "
+        "digest. Never repo-specific run commands (those belong in the project profile). "
+        '"triggers": 0-5 whole words or commands that mark when it applies. "repos": segment '
+        "repos it is specific to, or []. No `·`, no secrets, no second person. Skip what the "
+        "existing procedure files already cover."
     ]
 
 
