@@ -289,7 +289,7 @@ class SectionsAreIndependent(CardCase):
         self.assertEqual(self.sections(row)["rules"], "dropped:no extract block")
         self.redirty()
         row = self.run_card(with_extract(card(), "{broken"))
-        self.assertEqual(row["extract_error"], "extract block is not JSON")
+        self.assertEqual(row["extract_error"], "extract block is not JSON (line 1 col 2)")
         self.assertEqual(row["status"], "ok")
 
     def test_wrong_shape_drops_that_kind_only(self) -> None:

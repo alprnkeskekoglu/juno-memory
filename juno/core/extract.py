@@ -54,6 +54,21 @@ def split_extract(text: str) -> tuple[str, str | None]:
     return text[: match.start()], text[match.end() :]
 
 
+def first_object(text: str, first: ValueError) -> Any:
+    """The first JSON object in text, ignoring prose after it; the error names where it failed."""
+    start = text.find("{")
+    if start >= 0:
+        try:
+            return json.JSONDecoder().raw_decode(text, start)[0]
+        except ValueError as exc:
+            first = exc
+    if isinstance(first, json.JSONDecodeError):
+        raise ValueError(
+            f"extract block is not JSON (line {first.lineno} col {first.colno})"
+        ) from None
+    raise ValueError("extract block is not JSON") from None
+
+
 def parse_extract(raw: str | None) -> dict[str, Any]:
     if raw is None:
         raise ValueError("no extract block")
@@ -62,10 +77,11 @@ def parse_extract(raw: str | None) -> dict[str, Any]:
         lines = lines[1:]
     if lines and lines[-1].strip() == "```":
         lines = lines[:-1]
+    text = "\n".join(lines)
     try:
-        data = json.loads("\n".join(lines))
-    except ValueError:
-        raise ValueError("extract block is not JSON") from None
+        data = json.loads(text)
+    except ValueError as exc:
+        data = first_object(text, exc)
     if not isinstance(data, dict):
         raise ValueError("extract block is not a JSON object")
     return data
