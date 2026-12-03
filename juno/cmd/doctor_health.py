@@ -5,8 +5,8 @@ import time
 from collections import Counter
 
 from juno import config
-from juno.adapters import healthcache, healthio, knownrepos, ledgerio, writelog
-from juno.core import health
+from juno.adapters import healthcache, healthio, knownrepos, ledgerio, prefsio, prefsstate, writelog
+from juno.core import health, migrate, prefs
 from juno.core.doctor_vault import Check
 from juno.core.ledger import SIGNALS
 
@@ -107,3 +107,51 @@ def signal_checks(cfg: config.Config) -> list[Check]:
             f"meaningful: {shown}",
         )
     ]
+
+
+def prefs_checks(cfg: config.Config, now: float | None = None) -> list[Check]:
+    """Learned preferences (12.15.1): counts, promotion off, and lines never shown."""
+    now = time.time() if now is None else now
+    out: list[Check] = []
+    rows = prefsio.overview(cfg, now)
+    if rows:
+        kinds = Counter(r.get("kind", "") for r in rows)
+        out.append(
+            (
+                "INFO",
+                "prefs",
+                f"{len(rows)} learned preferences: {kinds['shown']} shown, "
+                f"{sum(1 for r in rows if r['due'])} waiting for their due day, "
+                f"{kinds['held']} held, {kinds['promoted']} promoted",
+            )
+        )
+    if not prefsio.rules_allow(cfg):
+        out.append(
+            (
+                "WARN",
+                "prefs",
+                "promotion of learned preferences is off: the Rules block of core.md lacks "
+                f"the sentence {migrate.RULES_PROMOTE.strip()!r}; preferences stay CONTEXT",
+            )
+        )
+    state = prefsstate.load(cfg)
+    cutoff = now - 14 * prefs.DAY
+    unseen = [
+        p.id
+        for p in prefsstate.read_lines(cfg)
+        if (e := state["prefs"].get(p.id))
+        and not p.promoted
+        and not e.get("shown_t")
+        and not e.get("held")
+        and prefs.number(e.get("learned_t")) < cutoff
+    ]
+    if unseen:
+        out.append(
+            (
+                "WARN",
+                "prefs",
+                f"{len(unseen)} preferences learned over 14 days ago were never shown to the "
+                f"user, so they cannot become rules ({', '.join(unseen[:3])})",
+            )
+        )
+    return out

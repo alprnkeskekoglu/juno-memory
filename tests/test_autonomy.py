@@ -284,11 +284,11 @@ class Switches(Case):
         self.assertTrue(cfg.get_bool("autonomy", "auto"))
         self.assertEqual(
             cfg.get_list("autonomy", "kinds"),
-            ["triggers", "import", "threads", "staged", "backfill"],
+            ["triggers", "import", "threads", "staged", "prefs", "promote", "backfill"],
         )
         self.assertEqual(
             set(autonomy.SETTLED),
-            {"triggers", "import", "threads", "staged"},
+            {"triggers", "import", "threads", "staged", "prefs", "promote"},
         )
         self.assertEqual(autonomy.enabled_kinds(False, autonomy.KINDS), ())
 
@@ -418,7 +418,7 @@ class Never(Case):
             os.path.join(REPO, "juno", "adapters", "autosettle.py"), encoding="utf-8"
         ) as handle:
             source = handle.read()
-        for word in ("rulepolicy.rule_line", "append_line", "rules_verbatim"):
+        for word in ("rulepolicy.rule_line", "append_line", "rules_verbatim", "rule-add", "rules/"):
             self.assertNotIn(word, source, word)
         self.assertNotIn("rules_verbatim", autonomy.KINDS)
 
@@ -452,7 +452,10 @@ class Evidence(Case):
                     with open(path, encoding="utf-8") as handle:
                         if re.search(r"\bauto_evidence\(", handle.read()):
                             callers.append(os.path.relpath(path, REPO))
-        self.assertEqual(sorted(callers), ["juno/adapters/autosettle.py", "juno/adapters/gate.py"])
+        self.assertEqual(
+            sorted(callers),
+            ["juno/adapters/autosettle.py", "juno/adapters/gate.py", "juno/adapters/prefsio.py"],
+        )
 
     def test_the_evidence_shape_is_checked(self) -> None:
         self.assertEqual(gate.auto_evidence("triggers", {"id": "r1a2b3c"}), "auto:triggers:r1a2b3c")
@@ -478,10 +481,14 @@ class Reporting(Case):
         self.assertIsNone(autonomy.settled_counts([{"verb": "note"}]))
         self.assertTrue(callable(report.build))
 
-    def test_the_rules_invariant_in_core_md_has_no_autonomy_exception(self) -> None:
+    def test_the_rules_invariant_in_core_md_names_only_the_promotion_exception(self) -> None:
         core = self.read("core.md")
         block = re.search(r"## Rules\n(.*?)\n<!-- /juno:invariant -->", core, re.S)
         assert block
-        self.assertNotIn("[autonomy]", block.group(1))
-        self.assertNotIn("juno undo --run", block.group(1))
+        self.assertIn(
+            "Juno may promote a learned preference it showed me (`[autonomy]`); "
+            "`juno undo --run <id>` reverts.",
+            block.group(1),
+        )
+        self.assertNotIn("accept a rule candidate", block.group(1))
         self.assertLessEqual(len(core), config.DEFAULTS["caps"]["core_chars"])

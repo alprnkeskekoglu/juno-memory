@@ -94,6 +94,8 @@ class Segment:
         self.full_packs = 0
         self.raw_prompts: dict[str, str] = {}
         self.synthetic: set[str] = set()
+        self.prompt_turn: dict[str, int] = {}
+        self.pref_seen: list[Record] = []
         self.asks: dict[str, bool] = {}
         self.answers: dict[tuple[str, int], str] = {}
         self.title: str | None = None
@@ -218,6 +220,7 @@ class Segment:
         self.raw_prompts[pid] = self.raw_prompts.get(pid, "") + text
         if rec.get("part", 0) == 0:
             self.turns += 1
+            self.prompt_turn[pid] = self.turns
             self.since_turns += 1
             self.cues += rec.get("cue") is True
             if self.compact_carded and self.since_turns >= COMPACT_TURNS:
@@ -236,6 +239,14 @@ class Segment:
             keys = self.rules.tickets.command_tickets(text)
         typed = rec.get("tickets") or []
         return [k for k in keys if k in typed]
+
+    def typed_after(self, turn: int) -> list[tuple[str, str]]:
+        """The prompts the user typed after the `turn`-th one (pid, text), oldest first."""
+        texts = self.prompts
+        return [(p, texts.get(p, "")) for p, n in self.prompt_turn.items() if n > turn]
+
+    def on_pref_seen(self, rec: Record) -> None:
+        self.pref_seen.append(rec)
 
     def ask_clean(self, tid: str) -> bool:
         return self.asks.get(tid) is True

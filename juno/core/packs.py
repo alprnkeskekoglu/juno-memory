@@ -13,7 +13,7 @@ MAX_THREAD_LINES = 5
 SUBAGENT_HEADER = (
     "Juno memory applies in this subagent. Subagents cannot write the Juno vault; they can read "
     "vault files and run `juno search`, `juno recap`, `juno tasks`, `juno ideas`, `juno stale`, "
-    "`juno rule list`, `juno backlog list` and `juno backlog show`."
+    "`juno rule list`, `juno prefs`, `juno backlog list` and `juno backlog show`."
 )
 Card = dict[str, Any]
 Wanted = list[tuple[str, str]]

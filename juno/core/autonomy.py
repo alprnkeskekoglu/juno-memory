@@ -2,16 +2,20 @@
 
 Kinds: `triggers` (knowledge trigger proposals), `import` (native-memory candidates), `threads`
 (thread close suggestions), `staged` (refused writes whose evidence was already anchored: refused
-for the run cap or a busy vault). `backfill` is a name only: its queue does not exist yet.
-Rule candidates are never settled automatically: the user is always asked."""
+for the run cap or a busy vault), `prefs` (a rule candidate quoting a sentence the user typed is
+noted as a learned preference, CONTEXT only) and `promote` (a preference the user was shown and
+kept becomes a rule). `backfill` is a name only: its queue does not exist yet. A rule candidate
+is never accepted as a rule directly: the user is asked, or it goes through `prefs` first."""
 
 import os
 import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-KINDS = ("triggers", "import", "threads", "staged", "backfill")
-SETTLED = ("triggers", "import", "threads", "staged")
+from juno.core import fold
+
+KINDS = ("triggers", "import", "threads", "staged", "prefs", "promote", "backfill")
+SETTLED = ("triggers", "import", "threads", "staged", "prefs", "promote")
 ACTOR = "auto"
 RUN_PREFIX = "auto-"
 EVIDENCE_PREFIX = "auto:"
@@ -34,8 +38,29 @@ def evidence(kind: str, cid: str) -> str:
     return text
 
 
+def verbatim(quote: str, typed: Mapping[str, str], pid: str, preset: str) -> bool:
+    """The folded quote is part of the prompt the user typed that `pid` (8 chars) names."""
+    folded = fold.fold(quote, preset)
+    return bool(folded) and any(
+        folded in fold.fold(text, preset) for p, text in typed.items() if p[:8] == pid
+    )
+
+
 def status_field(count: int, run: str, counts: Mapping[str, int]) -> dict[str, Any]:
     return {"n": count, "run": run, "kinds": {k: v for k, v in counts.items() if v}}
+
+
+def merge_status(auto: Mapping[str, Any], counts: Mapping[str, int], run: str) -> dict[str, Any]:
+    """The status field with the learned and promoted preferences of the start added."""
+    more = {k: v for k, v in counts.items() if v}
+    if not more:
+        return dict(auto)
+    kinds = {**(auto.get("kinds") or {}), **more}
+    return {
+        "n": int(auto.get("n") or 0) + sum(more.values()),
+        "run": auto.get("run") or run,
+        "kinds": kinds,
+    }
 
 
 def notice(auto: Mapping[str, Any] | None) -> str:

@@ -3,7 +3,7 @@ import time
 
 from juno import config
 from juno.adapters import decisionmoveio, fs
-from juno.core import migrate, taskfile, writegate
+from juno.core import migrate, prefs, taskfile, writegate
 
 
 def stale_exception(vault: str) -> None:
@@ -15,6 +15,24 @@ def stale_exception(vault: str) -> None:
     updated = migrate.add_stale_exception(text)
     if updated != text:
         fs.atomic_write(path, updated.encode("utf-8"))
+
+
+def rules_promote(vault: str) -> None:
+    """Schema 7: the Rules block names learned-preference promotion, and `self/preferences.md`
+    gets its header. A Rules block edited by hand is left alone; promotion then stays off."""
+    path = os.path.join(vault, "core.md")
+    raw = fs.read_bytes(path)
+    if raw is not None:
+        text = raw.decode("utf-8")
+        updated = migrate.add_rules_promote(text)
+        if updated != text:
+            fs.atomic_write(path, updated.encode("utf-8"))
+        elif migrate.RULES_PROMOTE_MARK not in text.partition("## Rules")[2].partition("<!--")[0]:
+            print("migrate: core.md Rules block was edited; promotion stays off (juno doctor)")
+    target = os.path.join(vault, *prefs.REL.split("/"))
+    if fs.read_bytes(target) is None:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        fs.atomic_write(target, prefs.HEADER.encode("utf-8"))
 
 
 def _replace_in(vault: str, rel: str, old: str, new: str) -> None:
@@ -94,6 +112,7 @@ STEPS: dict[int, migrate.Step] = {
     2: quote_and_cap_text,
     3: ticket_decisions,
     4: card_link_reasons,
+    6: rules_promote,
 }
 
 

@@ -56,6 +56,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "pack_knowledge_chars": 300,
         "subagent_chars": 3000,
         "subagent_global_rules_chars": 2500,
+        "prefs_lines": 8,
+        "prefs_chars": 1200,
     },
     "thresholds": {
         "meaningful_tool_calls": 15,
@@ -115,7 +117,9 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "self": {"max_lines": 12, "max_chars": 1200, "inject": False},
     "autonomy": {
         "auto": True,
-        "kinds": ["triggers", "import", "threads", "staged", "backfill"],
+        "kinds": ["triggers", "import", "threads", "staged", "prefs", "promote", "backfill"],
+        "promote_days": 7,
+        "promote_days_global": 14,
     },
     "stale": {
         "auto_fix": False,

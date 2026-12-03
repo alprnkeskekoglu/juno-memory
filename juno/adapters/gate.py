@@ -84,8 +84,9 @@ def import_evidence(source: str) -> str:
 
 
 def auto_evidence(kind: str, item: Mapping[str, Any]) -> str:
-    """Evidence of an automatic settling. Only juno/adapters/autosettle.py calls this; `anchor`
-    refuses every `auto:` string, so no verb argument can claim it."""
+    """Evidence of an automatic settling. Only juno/adapters/autosettle.py and
+    juno/adapters/prefsio.py call this; `anchor` refuses every `auto:` string, so no verb argument
+    can claim it."""
     try:
         return autonomy.evidence(kind, str(item.get("id")))
     except ValueError as error:

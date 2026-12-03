@@ -1,6 +1,6 @@
 from typing import Any
 
-from juno.adapters import queues
+from juno.adapters import prefsstate, queues
 from juno.adapters.learnkinds.base import Ctx, list_md, status_of, vault_text
 from juno.core import candidates, extract, topics, vaultfmt
 from juno.core.textchecks import as_list
@@ -50,7 +50,9 @@ def state(ctx: Ctx) -> str:
         texts = vaultfmt.rule_texts(text)
         if texts:
             blocks.append(f"[{head}]\n" + "\n".join("- " + t for t in texts))
-    return "Existing rules:\n" + ("\n".join(blocks) or "-")
+    held = [p.rule for p in prefsstate.read_lines(ctx.cfg) if not p.promoted]
+    noted = "\nLearned preferences (not rules yet):\n" + "\n".join("- " + r for r in held)
+    return "Existing rules:\n" + ("\n".join(blocks) or "-") + (noted if held else "")
 
 
 def rule_context(ctx: Ctx) -> extract.RuleContext:
@@ -96,6 +98,10 @@ def queue_rules(ctx: Ctx, items: list[object]) -> dict[str, int]:
         t, q = extract.rules_in(vault_text(ctx.cfg, "rules/" + name))
         texts += t
         quotes += q
+
+    for line in prefsstate.read_lines(ctx.cfg):
+        texts.append(line.rule)
+        quotes.append(line.quote)
 
     def change(queue: list[candidates.Item]) -> dict[str, int]:
         queue[:] = candidates.prune(queue, ctx.now)

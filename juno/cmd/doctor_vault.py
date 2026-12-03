@@ -422,6 +422,7 @@ def collect(cfg: config.Config, run_probe: bool) -> list[Check]:
     out += doctor_health.signal_checks(cfg)
     out += doctor_health.refusal_checks(cfg)
     out += doctor_health.repo_root_checks(cfg)
+    out += doctor_health.prefs_checks(cfg)
     out += shadow_checks(cfg)
     out += queue_checks(cfg)
     out += self_checks(cfg)

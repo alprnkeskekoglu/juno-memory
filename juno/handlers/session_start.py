@@ -9,6 +9,7 @@ from juno.adapters import (
     cardjob,
     healthio,
     ledgerio,
+    prefsio,
     prune,
     reportauto,
     repos,
@@ -22,7 +23,7 @@ from juno.adapters import (
 )
 from juno.adapters.vaultview import DiskVault
 from juno.core import arms as core_arms
-from juno.core import autonomy, inject, packs, routing
+from juno.core import autonomy, inject, packs, prefs, routing
 from juno.core.packs import Caps
 from juno.core.tomlio import read_key, set_runtime
 from juno.handlers import delivery
@@ -106,13 +107,34 @@ def stalefix_line(cfg: config.Config) -> str:
         return ""
 
 
-def auto_pass(cfg: config.Config, seg: Any) -> dict[str, Any]:
+def auto_pass(cfg: config.Config, seg: Any) -> autosettle.Pass | None:
     try:
-        done = autosettle.run_pass(cfg, seg)
+        return autosettle.run_pass(cfg, seg)
     except Exception as exc:
         store.log_error(cfg, "autosettle", exc)
-        return {}
-    return autosettle.status_field(done) if done else {}
+        return None
+
+
+def prefs_pass(
+    cfg: config.Config, seg: Any, done: autosettle.Pass | None, repos: list[str], settle: bool
+) -> tuple[str, list[str], dict[str, int], str]:
+    """Learned preferences at this start: the CONTEXT block and the first-reply notices (what was
+    learned, what is still unshown, what was promoted). `settle` is false on a compact."""
+    try:
+        promote_on = settle and autosettle.refusal(cfg, seg) is None
+        state, lines, promoted = prefsio.start_pass(cfg, seg, promote_on)
+        learner = done.learner if done else None
+        new = {p.id for p in learner.new} if learner else set()
+        fresh = [p for p in lines if p.id in new]
+        older = prefsio.unshown(state, lines, new) if settle else []
+        run = learner.run if learner else ""
+        notes = [prefs.learned_notice(fresh, older, run) if settle else "", *promoted]
+        block = prefsio.start_block(cfg, state, lines, repos)
+        counts = {"prefs": len(new), "promote": len(promoted)}
+        return block, [inject.neutralize(n).rstrip("\n") for n in notes if n], counts, run
+    except Exception as exc:
+        store.log_error(cfg, "prefs", exc)
+        return "", [], {}, ""
 
 
 def extra_blocks(cfg: config.Config, source: str) -> list[str]:
@@ -183,6 +205,7 @@ def session_context(
     capture_title(cfg, seg, payload)
     compact = source == "compact"
     auto: dict[str, Any] | None = None
+    done: autosettle.Pass | None = None
     if compact:
         ledgerio.record(cfg, seg, {"ev": "packs_reset"})
         topicsio.reset(cfg, sid)
@@ -204,9 +227,17 @@ def session_context(
             lines.append(stalefix_line(cfg))
             lines.append(silence_line(cfg, sid))
         with steps.step("autosettle"):
-            auto = auto_pass(cfg, seg)
+            done = auto_pass(cfg, seg)
+            auto = autosettle.status_field(done) if done and done.total else {}
             lines.append(autonomy.notice(auto))
-    blocks = [inject.context_block(lines)]
+    with steps.step("prefs"):
+        pref_block, pref_notes, pref_counts, pref_run = prefs_pass(
+            cfg, seg, done, list(found), not compact
+        )
+        if auto is not None:
+            auto = autonomy.merge_status(auto, pref_counts, pref_run)
+    lines.extend(pref_notes)
+    blocks = [inject.context_block(lines), pref_block]
     if not compact:
         with steps.step("general"):
             blocks.append(topicsio.general_block(cfg))

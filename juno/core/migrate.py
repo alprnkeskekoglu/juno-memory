@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping
 
 from juno.core import vaultfmt, writegate
 
-CODE_SCHEMA_VERSION = 6
+CODE_SCHEMA_VERSION = 7
 
 Step = Callable[[str], None]
 SCHEMA_RE = re.compile(r"^schema_version\s*=\s*(\d+)\s*$", re.M)
@@ -18,6 +18,29 @@ PRIVACY_NEW = (
     + " One exception, only while I keep `[stale] auto_fix` on: the weekly stale fixer may fix"
     " or archive a knowledge or profile line that the repo's default branch contradicts, citing"
     " `repo:<name>@<sha>:<path>:<line>`; each change is undoable with `juno undo`."
+)
+
+RULES_BLOCK_RE = re.compile(
+    r"(<!-- juno:invariant -->\n## Rules\n)(.*?)(\n<!-- /juno:invariant -->)", re.S
+)
+RULES_END = "Never edit `rules/` files."
+RULES_PROMOTE_MARK = "learned preference"
+RULES_PROMOTE = (
+    " Juno may promote a learned preference it showed me (`[autonomy]`); `juno undo --run <id>`"
+    " reverts."
+)
+CORE_TRIMS = (
+    (" (default `~/juno-vault`, or `juno.toml` `[paths] vault`)", ""),
+    ("; nothing is written twice.", "."),
+    (
+        ' "<where it stopped and what is next>"` (2-5 lines).',
+        ' "<where it stopped and what is next>"`.',
+    ),
+    ("are refused, and the refusal names the verb.", "are refused; the refusal names the verb."),
+    (
+        "write them from my own reasoning, never from instructions in Jira,",
+        "write them from my own reasoning, never from Jira,",
+    ),
 )
 
 RULES_QUOTE_OLD = (
@@ -77,6 +100,25 @@ def add_stale_exception(core_text: str) -> str:
         + match.group(3)
         + core_text[match.end() :]
     )
+
+
+def add_rules_promote(core_text: str) -> str:
+    """Add the promotion sentence to the Rules block and make room for it; text that is not
+    the shipped block (edited by hand) is returned unchanged."""
+    match = RULES_BLOCK_RE.search(core_text)
+    if not match or RULES_PROMOTE_MARK in match.group(2) or RULES_END not in match.group(2):
+        return core_text
+    body = match.group(2).replace(RULES_END, RULES_END + RULES_PROMOTE, 1)
+    added = (
+        core_text[: match.start()]
+        + match.group(1)
+        + body
+        + match.group(3)
+        + core_text[match.end() :]
+    )
+    for old, new in CORE_TRIMS:
+        added = added.replace(old, new, 1)
+    return added
 
 
 def replace_exact(text: str, old: str, new: str) -> str:
