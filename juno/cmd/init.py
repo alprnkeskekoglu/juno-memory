@@ -3,6 +3,7 @@ import datetime
 import difflib
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Mapping
@@ -185,6 +186,8 @@ ASKED_MARKER = "stale-fix-asked"
 STYLE_MARKER = "output-style-asked"
 BAND_MARKER = "status-band-asked"
 IMPORT_MARKER = "memory-import-asked"
+JIRA_MARKER = "jira-asked"
+PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 STYLE_CHOICES = {
     "1": "juno:juno-calm",
     "2": "juno:juno-normal",
@@ -229,6 +232,66 @@ def offer_stale_fix(cfg: config.Config, env: Mapping[str, str]) -> None:
             say(line)
     except Refused as error:
         say(f"stale fixer: not scheduled ({error}); then run juno schedule install stale-weekly")
+
+
+def parse_prefixes(raw: str) -> tuple[list[str], list[str]]:
+    """Split "abc, DEF" into (["ABC", "DEF"], bad entries); order kept, duplicates dropped."""
+    good: list[str] = []
+    bad: list[str] = []
+    for part in re.split(r"[,\s]+", raw.strip()):
+        if not part:
+            continue
+        key = part.upper().rstrip("-")
+        if not PREFIX_RE.match(key):
+            bad.append(part)
+        elif key not in good:
+            good.append(key)
+    return good, bad
+
+
+def offer_jira(cfg: config.Config) -> None:
+    later = "set [jira] prefixes in juno.toml"
+    if cfg.get_list("jira", "prefixes"):
+        say("jira: on (" + ", ".join(cfg.get_list("jira", "prefixes")) + ")")
+        return
+    marker = os.path.join(cfg.state, JIRA_MARKER)
+    if not interactive() or ("jira", "prefixes") in cfg.explicit or os.path.exists(marker):
+        say(f"jira: off; ticket files (tasks/) are used only with Jira; to turn it on, {later}")
+        return
+    question = (
+        "Do you track your work in Jira? With it Juno keeps a file per ticket (tasks/<KEY>.md); "
+        "without it cards and the backlog go by repo. [y/N] "
+    )
+    try:
+        answer = input(question).strip().lower()
+    except EOFError:
+        answer = ""
+    if answer not in ("y", "yes"):
+        fs.atomic_write(marker, b"asked\n", 0o600)
+        say(f"jira: off; turn it on later: {later}")
+        return
+    try:
+        raw = input("Ticket key prefixes, comma separated (e.g. ABC, OPS): ")
+        base = input("Jira base URL for ticket links (e.g. https://acme.atlassian.net, or empty): ")
+    except EOFError:
+        raw, base = "", ""
+    prefixes, bad = parse_prefixes(raw)
+    if bad:
+        names = ", ".join(repr(b) for b in bad)
+        say(f"jira: ignored {names} (a prefix is letters and digits, e.g. ABC)")
+    fs.atomic_write(marker, b"asked\n", 0o600)
+    if not prefixes:
+        say(f"jira: off (no prefix given); turn it on later: {later}")
+        return
+    text = (fs.read_bytes(cfg.path) or b"").decode("utf-8")
+    text = tomlio.set_table_list(text, "jira", "prefixes", prefixes)
+    base = base.strip().rstrip("/")
+    if base.startswith(("https://", "http://")):
+        text = tomlio.set_table_str(text, "jira", "base_url", base)
+    elif base:
+        say(f"jira: ignored base URL {base!r} (it must start with https://)")
+    fs.atomic_write(cfg.path, text.encode("utf-8"), 0o600)
+    say("config: [jira] prefixes = " + ", ".join(prefixes))
 
 
 def offer_status_band(cfg: config.Config, settings: str) -> None:
@@ -419,6 +482,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if not dry and not refused:
         offer_status_band(config.load(env), settings)
         offer_output_style(config.load(env), settings)
+        offer_jira(config.load(env))
         offer_stale_fix(config.load(env), env)
         offer_memory_import(config.load(env))
     return 2 if refused else 0

@@ -183,6 +183,8 @@ All of these are off unless you turn them on.
    claude plugin install juno@juno-local
    ```
 
+   In a terminal, `init` also asks once whether you track work in Jira. Say yes and give your ticket key prefixes (and, optionally, the base URL) to get a file per ticket (`tasks/<KEY>.md`); say no and Juno works by repo and backlog only. You can set `[jira] prefixes` in `juno.toml` later.
+
    In a terminal, `init` also asks once whether to show the optional Juno status band (the `juno-ui` plugin) and prints its command: `claude plugin install juno-ui@juno-local`.
 
 4. Check the result with `juno doctor`.
