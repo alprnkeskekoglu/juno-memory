@@ -25,12 +25,19 @@ def status(vault: str) -> str:
 
 
 def populate(
-    vault: str, template: str, created: str, skip: frozenset[str] = frozenset()
+    vault: str,
+    template: str,
+    created: str,
+    skip: frozenset[str] = frozenset(),
+    skip_dirs: frozenset[str] = frozenset(),
 ) -> list[str]:
+    """Copy the template into the vault; `skip` names top-level files, `skip_dirs` top folders."""
     written: list[str] = []
     for root, dirs, files in os.walk(template):
-        dirs[:] = [d for d in dirs if d != "__pycache__"]
         rel = os.path.relpath(root, template)
+        dirs[:] = [
+            d for d in dirs if d != "__pycache__" and not (rel == "." and d in skip_dirs)
+        ]
         target_dir = vault if rel == "." else os.path.join(vault, rel)
         os.makedirs(target_dir, exist_ok=True)
         for name in files:

@@ -164,15 +164,15 @@ All of these are off unless you turn them on.
    ./bin/juno init
    ```
 
-   `init` can be run again safely; in a terminal it asks a few optional questions once (status band, output style, stale fixer, and importing Claude's own memory). Use `./bin/juno init --dry-run` to preview. It does exactly this:
+   `init` can be run again safely; in a terminal it asks a few optional questions once (status band, output style, Jira, stale fixer, and importing Claude's own memory). Use `./bin/juno init --dry-run` to preview. It does exactly this:
 
    - writes `juno.toml` (default `~/.config/juno/juno.toml`) with the interpreter and plugin root;
    - creates the state directory (on macOS `~/Library/Application Support/juno`, elsewhere `~/.local/state/juno`);
-   - creates an empty vault from `vault-template/` (default `~/juno-vault`) and runs `git init` in it. An existing vault is never overwritten;
+   - creates an empty vault from `vault-template/` (default `~/juno-vault`) (without `tasks/` unless `[jira] prefixes` is set; the first ticket file creates it) and runs `git init` in it. An existing vault is never overwritten;
    - merges a small set of entries into `~/.claude/settings.json`: the vault as an additional directory, read and edit permissions for it, a deny on editing `rules/` and `.git/`, and `autoMemoryEnabled: false`. The original file is backed up first and every added entry is recorded in `install-manifest.json`;
    - installs a `juno` command at `~/.local/bin/juno`. Make sure that directory is on your PATH.
 
-   When an existing vault has an older schema, `init` stops and points to `juno migrate`. In a terminal it also asks optional questions at the end: the weekly stale fixer and the output style (both default to off), and the memory import below (defaults to yes).
+   When an existing vault has an older schema, `init` stops and points to `juno migrate`. In a terminal it also asks optional questions at the end: the output style, whether you track work in Jira, and the weekly stale fixer (all default to off), and the memory import below (defaults to yes).
 
    Because `init` turns Claude's own auto memory off, it also looks at `~/.claude/projects/*/memory/`. If Claude had remembered notes there, it asks once `Claude's own memory has N notes in M projects. Import them into Juno? [Y/n]`. Run it later with `juno import-memory` (`--dry-run` to preview). Project and reference notes go straight into the vault; feedback notes only become rule candidates and user notes self candidates (lines for `self/communication.md`), and you approve them all with one question at your next session start. Your original files stay untouched and `juno undo --run <id>` reverts the vault writes.
 
@@ -182,6 +182,8 @@ All of these are off unless you turn them on.
    claude plugin marketplace add "<path to this repository>"
    claude plugin install juno@juno-local
    ```
+
+   In a terminal, `init` also asks once whether you track work in Jira. Say yes and give your ticket key prefixes (and, optionally, the base URL) to get a file per ticket (`tasks/<KEY>.md`); say no and Juno works by repo and backlog only. You can set `[jira] prefixes` in `juno.toml` later.
 
    In a terminal, `init` also asks once whether to show the optional Juno status band (the `juno-ui` plugin) and prints its command: `claude plugin install juno-ui@juno-local`.
 

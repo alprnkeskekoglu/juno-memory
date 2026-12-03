@@ -81,6 +81,27 @@ def set_table_bool(text: str, table: str, key: str, value: bool) -> str:
     return "\n".join(lines[: start + 1] + body + lines[end:]) + "\n"
 
 
+def set_table_str(text: str, table: str, key: str, value: str) -> str:
+    """Set `key` of `[table]` to a string, adding the table when it is missing."""
+    new_line = f"{key} = {json.dumps(value)}"
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.strip() == f"[{table}]"), None)
+    if start is None:
+        head = "\n".join(lines).rstrip("\n")
+        return (head + "\n\n" if head else "") + f"[{table}]\n{new_line}\n"
+    end = next(
+        (i for i in range(start + 1, len(lines)) if HEADER_RE.match(lines[i])),
+        len(lines),
+    )
+    body = lines[start + 1 : end]
+    index = next((i for i, line in enumerate(body) if re.match(rf"^{key}\s*=", line)), None)
+    if index is None:
+        body.insert(0, new_line)
+    else:
+        body[index] = new_line
+    return "\n".join(lines[: start + 1] + body + lines[end:]) + "\n"
+
+
 def set_table_list(text: str, table: str, key: str, items: list[str]) -> str:
     """Set `key` of `[table]` to a list of strings, replacing a list written over several lines."""
     new_line = f"{key} = [{', '.join(json.dumps(i) for i in items)}]"
