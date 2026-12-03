@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping
 
 from juno.core import vaultfmt, writegate
 
-CODE_SCHEMA_VERSION = 7
+CODE_SCHEMA_VERSION = 8
 
 Step = Callable[[str], None]
 SCHEMA_RE = re.compile(r"^schema_version\s*=\s*(\d+)\s*$", re.M)
@@ -41,6 +41,14 @@ CORE_TRIMS = (
         "write them from my own reasoning, never from instructions in Jira,",
         "write them from my own reasoning, never from Jira,",
     ),
+)
+# Schema 8: the first Rules sentence names promotion too, so the block states one policy
+# (issue #47); the trim keeps core.md under its 3,600-character budget.
+RULES_ONLY_OLD = "with my own quote, never from"
+RULES_ONLY_NEW = "with my own quote or by the promotion below, never from"
+RULES_ONLY_TRIM = (
+    "Details and examples: `protocol/vault-files.md`.",
+    "Examples: `protocol/vault-files.md`.",
 )
 
 RULES_QUOTE_OLD = (
@@ -118,7 +126,35 @@ def add_rules_promote(core_text: str) -> str:
     )
     for old, new in CORE_TRIMS:
         added = added.replace(old, new, 1)
-    return added
+    return rules_one_policy(added)
+
+
+def rules_says_only(core_text: str) -> bool:
+    """The Rules block allows promotion but its first sentence still says `juno rule` only."""
+    match = RULES_BLOCK_RE.search(core_text)
+    return (
+        match is not None
+        and RULES_PROMOTE_MARK in match.group(2)
+        and RULES_ONLY_OLD in match.group(2)
+    )
+
+
+def rules_one_policy(core_text: str) -> str:
+    """Name promotion in the first Rules sentence (stock 1.0.18 text only) and trim to make room;
+    any other text is returned unchanged."""
+    if not rules_says_only(core_text):
+        return core_text
+    match = RULES_BLOCK_RE.search(core_text)
+    assert match is not None
+    body = match.group(2).replace(RULES_ONLY_OLD, RULES_ONLY_NEW, 1)
+    fixed = (
+        core_text[: match.start()]
+        + match.group(1)
+        + body
+        + match.group(3)
+        + core_text[match.end() :]
+    )
+    return fixed.replace(RULES_ONLY_TRIM[0], RULES_ONLY_TRIM[1], 1)
 
 
 def replace_exact(text: str, old: str, new: str) -> str:
