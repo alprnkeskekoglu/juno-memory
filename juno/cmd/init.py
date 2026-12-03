@@ -188,6 +188,9 @@ STYLE_MARKER = "output-style-asked"
 BAND_MARKER = "status-band-asked"
 IMPORT_MARKER = "memory-import-asked"
 JIRA_MARKER = "jira-asked"
+LANGUAGE_MARKER = "language-asked"
+LANGUAGE_CHOICES = {"1": "none", "2": "tr"}
+LANGUAGE_NAMES = {"none": "English", "tr": "Turkish"}
 TICKET_DIRS = frozenset({"tasks"})  # created on the first ticket write, only with [jira]
 PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 STYLE_CHOICES = {
@@ -234,6 +237,51 @@ def offer_stale_fix(cfg: config.Config, env: Mapping[str, str]) -> None:
             say(line)
     except Refused as error:
         say(f"stale fixer: not scheduled ({error}); then run juno schedule install stale-weekly")
+
+
+def locale_preset(env: Mapping[str, str]) -> str:
+    """The preset the system locale suggests: "tr" for a tr_* locale, else "none"."""
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = env.get(name, "")
+        if value:
+            return "tr" if value.lower().startswith("tr") else "none"
+    return "none"
+
+
+def offer_language(cfg: config.Config, env: Mapping[str, str]) -> None:
+    current = cfg.get_str("language", "preset")
+    later = "set [language] preset in juno.toml"
+    if ("language", "preset") in cfg.explicit:
+        say(f"language: {LANGUAGE_NAMES.get(current, current)} ({current})")
+        return
+    suggested = locale_preset(env)
+    marker = os.path.join(cfg.state, LANGUAGE_MARKER)
+    if not interactive() or os.path.exists(marker):
+        hint = f' (your locale suggests preset = "{suggested}")' if suggested != "none" else ""
+        say(f"language: English; for another language you write in, {later}{hint}")
+        return
+    default = next(k for k, v in LANGUAGE_CHOICES.items() if v == suggested)
+    question = (
+        "Which language do you write to Claude in? Juno then understands your corrections "
+        "and decisions and matches words with or without accents. "
+        f"1) English  2) Turkish [{default}]: "
+    )
+    try:
+        answer = input(question).strip() or default
+    except EOFError:
+        answer = ""
+    fs.atomic_write(marker, b"asked\n", 0o600)
+    preset = LANGUAGE_CHOICES.get(answer)
+    if preset is None:
+        say(f"language: left as English; change it later: {later}")
+        return
+    if preset == "none":
+        say("language: English")
+        return
+    text = (fs.read_bytes(cfg.path) or b"").decode("utf-8")
+    text = tomlio.set_table_str(text, "language", "preset", preset)
+    fs.atomic_write(cfg.path, text.encode("utf-8"), 0o600)
+    say(f'config: [language] preset = "{preset}"')
 
 
 def parse_prefixes(raw: str) -> tuple[list[str], list[str]]:
@@ -484,6 +532,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if not dry and not refused:
         offer_status_band(config.load(env), settings)
         offer_output_style(config.load(env), settings)
+        offer_language(config.load(env), env)
         offer_jira(config.load(env))
         offer_stale_fix(config.load(env), env)
         offer_memory_import(config.load(env))
