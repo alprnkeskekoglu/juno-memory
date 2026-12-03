@@ -323,7 +323,8 @@ def start_pass(
             state, lines = refresh(cfg, now)
             if stamp_pass(cfg, state, lines):
                 prefsstate.save(cfg, state)
-            if promote_on and rules_allow(cfg):
+            kinds = autonomy.enabled_kinds(True, cfg.get_list("autonomy", "kinds"))
+            if promote_on and "promote" in kinds and rules_allow(cfg):
                 for pref in lines:
                     entry = state["prefs"].get(pref.id)
                     if len(notices) >= prefs.PROMOTE_PER_PASS:
@@ -353,3 +354,53 @@ def promote(cfg: config.Config, seg: Segment, state: State, pref: prefs.Pref, en
     shown = time.strftime("%Y-%m-%d", time.localtime(prefs.number(entry.get("shown_t"))))
     days = round((now - prefs.number(entry.get("shown_t"))) / prefs.DAY)
     return prefs.promoted_notice(pref, scope.relpath, shown, days, run)
+
+
+def overview(cfg: config.Config, now: float | None = None) -> list[dict[str, str]]:
+    """One row per preference line for `juno prefs`, the doctor and the report; read-only (a
+    hold that was not saved yet is computed, not written)."""
+    now = time.time() if now is None else now
+    state = prefsstate.load(cfg)
+    lines = prefsstate.read_lines(cfg)
+    rows = []
+    for pref in lines:
+        entry = state["prefs"].get(pref.id)
+        if entry is None:
+            rows.append({"id": pref.id, "scope": pref.scope, "date": pref.date, "rule": pref.rule, "state": "no state (not verified)", "due": ""})
+            continue
+        if not entry.get("held") and not pref.promoted:
+            hold = hold_of(cfg, pref, entry, state, lines)
+            if hold:
+                entry = {**entry, "held": hold}
+        why = waiting(cfg, pref, entry, now)
+        due = ""
+        if entry.get("shown_t") and not entry.get("held") and not pref.promoted:
+            due = time.strftime("%Y-%m-%d", time.localtime(due_t(cfg, pref, entry)))
+        kind = "promoted" if pref.promoted else "shown" if entry.get("shown_t") else "learned"
+        rows.append(
+            {
+                "id": pref.id,
+                "scope": pref.scope,
+                "date": pref.date,
+                "rule": pref.rule,
+                "state": why or "due: promoted at the next start",
+                "kind": "held" if entry.get("held") else kind,
+                "due": due,
+            }
+        )
+    return rows
+
+
+def switches(cfg: config.Config) -> list[str]:
+    """What keeps promotion off, in words."""
+    off = []
+    if not cfg.get_bool("autonomy", "auto"):
+        off.append("[autonomy] auto is off")
+    if "promote" not in cfg.get_list("autonomy", "kinds"):
+        off.append("[autonomy] kinds lacks promote")
+    if not rules_allow(cfg):
+        off.append(
+            "core.md Rules block lacks the promotion sentence (juno doctor shows it); "
+            "preferences stay CONTEXT"
+        )
+    return off

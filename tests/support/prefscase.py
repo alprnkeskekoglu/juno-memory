@@ -96,6 +96,8 @@ class PrefCase(HookCase):
             return [json.loads(x) for x in handle.read().splitlines()]
 
     def verb(self, *argv: str) -> tuple[int, str]:
+        if not ledgerio.exists(self.cfg(), SID):
+            ledgerio.append(self.cfg(), SID, {"ev": "start", "source": "startup", "repos": []})
         buffer = io.StringIO()
         env = dict(self.env, CLAUDE_CODE_SESSION_ID=SID)
         with contextlib.redirect_stdout(buffer):
