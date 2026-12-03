@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, field
 
 from juno import config
-from juno.adapters import fs, gate, ledgerio, prefsstate, queues, store
+from juno.adapters import fs, gate, ledgerio, prefsstate, queues
 from juno.core import autonomy, extract, fold, migrate, prefs, rulepolicy, selfguard
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
@@ -32,7 +32,16 @@ def extra(run: str | None, kind: str, cid: str) -> dict[str, object]:
     return found
 
 
-def commit(cfg: config.Config, seg: Segment, verb: str, rel: str, text: str, kind: str, cid: str, run: str | None) -> bool:
+def commit(
+    cfg: config.Config,
+    seg: Segment,
+    verb: str,
+    rel: str,
+    text: str,
+    kind: str,
+    cid: str,
+    run: str | None,
+) -> bool:
     res = gate.commit(
         cfg,
         seg,
@@ -97,7 +106,16 @@ class Learner:
             commit(cfg, seg, "self", prefs.REL, prefs.HEADER, "prefs", cid, None)
             text = prefs.HEADER
         self.run = self.run or autonomy.run_id()
-        if not commit(cfg, seg, "self", prefs.REL, text.rstrip("\n") + "\n" + line + "\n", "prefs", cid, self.run):
+        if not commit(
+            cfg,
+            seg,
+            "self",
+            prefs.REL,
+            text.rstrip("\n") + "\n" + line + "\n",
+            "prefs",
+            cid,
+            self.run,
+        ):
             return False
         now = time.time()
         state["prefs"][cid] = {
@@ -119,7 +137,11 @@ class Learner:
 def verify(cfg: config.Config, item: Item) -> tuple[str, str, str, str, int] | None:
     """Every check of spec 12.15 section 4; (rule, quote, scope, pid, prompt chars) or None."""
     scope = str(item.get("scope") or "")
-    if item.get("kind") or item.get("batch") or not (scope == "global" or scope.startswith("repo:")):
+    if (
+        item.get("kind")
+        or item.get("batch")
+        or not (scope == "global" or scope.startswith("repo:"))
+    ):
         return None
     rulepolicy.parse_scope(scope)
     sid, pid = item.get("sid"), str(item.get("pid") or "")
@@ -135,7 +157,9 @@ def verify(cfg: config.Config, item: Item) -> tuple[str, str, str, str, int] | N
     if not autonomy.verbatim(quote, typed, pid, preset):
         return None
     prompt = next((t for p, t in typed.items() if p[:8] == pid), "")
-    if len(prompt) > prefs.PASTE_MAX or not fold.has_cue(quote, cfg.language_list("decision_cues"), preset):
+    if len(prompt) > prefs.PASTE_MAX or not fold.has_cue(
+        quote, cfg.language_list("decision_cues"), preset
+    ):
         return None
     if not 10 <= len(rule) <= prefs.RULE_MAX or not 1 <= len(quote) <= prefs.QUOTE_MAX:
         return None
@@ -155,7 +179,13 @@ def side_of(pref: prefs.Pref) -> prefs.Side:
     return prefs.Side(pref.scope, pref.rule, pref.quote)
 
 
-def hold_of(cfg: config.Config, pref: prefs.Pref, entry: prefsstate.Entry, state: State, lines: list[prefs.Pref]) -> str:
+def hold_of(
+    cfg: config.Config,
+    pref: prefs.Pref,
+    entry: prefsstate.Entry,
+    state: State,
+    lines: list[prefs.Pref],
+) -> str:
     """Why a preference must not be promoted any more (C3, C4, C5), or ''."""
     if entry.get("promote_run") and not pref.promoted:
         return prefs.HOLD_UNDONE
@@ -226,7 +256,8 @@ def stamp_pass(cfg: config.Config, state: State, lines: list[prefs.Pref]) -> boo
             continue
         for rec in source.pref_seen:
             later = source.typed_after(int(prefs.number(rec.get("turn"))))
-            shas = rec.get("sha") if isinstance(rec.get("sha"), dict) else {}
+            raw = rec.get("sha")
+            shas: dict[str, str] = raw if isinstance(raw, dict) else {}
             for cid in rec.get("ids") or []:
                 entry, pref = state["prefs"].get(cid), by_id.get(cid)
                 if not entry or not pref or entry.get("shown_t") or entry.get("held"):
@@ -235,7 +266,9 @@ def stamp_pass(cfg: config.Config, state: State, lines: list[prefs.Pref]) -> boo
                     continue
                 if not later:
                     waiting.append(sid)
-                elif any(prefs.reacts(side_of(pref), text, preset, stop, cues) for _, text in later):
+                elif any(
+                    prefs.reacts(side_of(pref), text, preset, stop, cues) for _, text in later
+                ):
                     entry["held"] = prefs.HOLD_REACTED
                     changed = True
                 else:
@@ -276,7 +309,9 @@ def unshown(state: State, lines: list[prefs.Pref], skip: set[str]) -> list[prefs
 
 def due_t(cfg: config.Config, pref: prefs.Pref, entry: prefsstate.Entry) -> float:
     days = prefs.due_days(
-        pref.scope, cfg.get_int("autonomy", "promote_days"), cfg.get_int("autonomy", "promote_days_global")
+        pref.scope,
+        cfg.get_int("autonomy", "promote_days"),
+        cfg.get_int("autonomy", "promote_days_global"),
     )
     return prefs.number(entry.get("shown_t")) + days * prefs.DAY
 
@@ -292,7 +327,9 @@ def waiting(cfg: config.Config, pref: prefs.Pref, entry: prefsstate.Entry, now: 
     if not entry.get("shown_t"):
         return "not shown to the user yet"
     if now < due_t(cfg, pref, entry):
-        return "quiet period until " + time.strftime("%Y-%m-%d", time.localtime(due_t(cfg, pref, entry)))
+        return "quiet period until " + time.strftime(
+            "%Y-%m-%d", time.localtime(due_t(cfg, pref, entry))
+        )
     scope = rulepolicy.parse_scope(pref.scope)
     try:
         present = rulepolicy.check_caps(
@@ -337,13 +374,29 @@ def start_pass(
     return state, lines, [n for n in notices if n]
 
 
-def promote(cfg: config.Config, seg: Segment, state: State, pref: prefs.Pref, entry: prefsstate.Entry, now: float) -> str:
+def promote(
+    cfg: config.Config,
+    seg: Segment,
+    state: State,
+    pref: prefs.Pref,
+    entry: prefsstate.Entry,
+    now: float,
+) -> str:
     scope = rulepolicy.parse_scope(pref.scope)
     text = gate.read(cfg, scope.relpath)
     day = today()
     line = rulepolicy.rule_line(day, pref.rule, pref.pid, pref.quote)
     run = autonomy.run_id()
-    if not commit(cfg, seg, "rule-add", scope.relpath, rulepolicy.append_line(text, scope.name, line, None), "promote", pref.id, run):
+    if not commit(
+        cfg,
+        seg,
+        "rule-add",
+        scope.relpath,
+        rulepolicy.append_line(text, scope.name, line, None),
+        "promote",
+        pref.id,
+        run,
+    ):
         return ""
     marked = prefs.promoted_line(pref.line, day)
     full = gate.read(cfg, prefs.REL).splitlines()
@@ -366,7 +419,16 @@ def overview(cfg: config.Config, now: float | None = None) -> list[dict[str, str
     for pref in lines:
         entry = state["prefs"].get(pref.id)
         if entry is None:
-            rows.append({"id": pref.id, "scope": pref.scope, "date": pref.date, "rule": pref.rule, "state": "no state (not verified)", "due": ""})
+            rows.append(
+                {
+                    "id": pref.id,
+                    "scope": pref.scope,
+                    "date": pref.date,
+                    "rule": pref.rule,
+                    "state": "no state (not verified)",
+                    "due": "",
+                }
+            )
             continue
         if not entry.get("held") and not pref.promoted:
             hold = hold_of(cfg, pref, entry, state, lines)

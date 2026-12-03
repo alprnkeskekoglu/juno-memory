@@ -32,7 +32,12 @@ class Exposure(PrefCase):
         self.assertEqual(len(self.seen()), 1)
 
     def test_e1_the_id_alone_the_text_alone_or_a_paraphrase_do_not_record(self) -> None:
-        for message in (self.cid, RULE, "I will answer in English from now on", f"{self.cid}: English"):
+        for message in (
+            self.cid,
+            RULE,
+            "I will answer in English from now on",
+            f"{self.cid}: English",
+        ):
             self.stop(message)
         self.assertEqual(self.seen(), [])
 

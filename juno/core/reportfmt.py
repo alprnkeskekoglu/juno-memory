@@ -96,6 +96,14 @@ def auto_lines(auto: Mapping[str, Mapping[str, int]] | None) -> list[str]:
     ]
 
 
+def prefs_lines(found: Mapping[str, Any] | None) -> list[str]:
+    if not found:
+        return []
+    due = ", ".join(f"{i} {d}" for i, d in found["due"]) or "none"
+    text = f"{found['active']} active · {found['shown']} shown · due {due} · {found['held']} held"
+    return [line("Preferences", text)]
+
+
 def retrieval_lines(r: Mapping[str, Any]) -> list[str]:
     recall, paired = r["recall"], r["paired"]
     out = [
@@ -200,7 +208,7 @@ def proposal_lines(items: list[Mapping[str, Any]]) -> list[str]:
 def render(report: Mapping[str, Any]) -> str:
     parts = [
         ("## Signals", signal_lines(report["signals"])),
-        ("## Settled automatically", auto_lines(report["auto"])),
+        ("## Settled automatically", auto_lines(report["auto"]) + prefs_lines(report.get("prefs"))),
         ("## Retrieval", retrieval_lines(report["retrieval"])),
         ("## Arms", arm_lines(report["arms"])),
         ("## Memory", memory_lines(report["memory"])),

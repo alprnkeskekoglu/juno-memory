@@ -7,7 +7,9 @@ from tests.support.prefscase import QUOTE, QUOTE2, RULE, RULE2, PrefCase
 
 
 class Learn(PrefCase):
-    def test_l1_a_verified_candidate_is_learned_with_state_run_notice_and_context_block(self) -> None:
+    def test_l1_a_verified_candidate_is_learned_with_state_run_notice_and_context_block(
+        self,
+    ) -> None:
         item = self.learn()
         text = self.start()
         line = self.prefs_file().splitlines()[-1]
@@ -18,7 +20,15 @@ class Learn(PrefCase):
         self.assertTrue(self.prefs_file().startswith("# Preferences"))
         self.assertEqual(self.statuses(), {item["id"]: "prefs"})
         entry = self.state()["prefs"][item["id"]]
-        for key in ("learned_t", "learn_run", "sid", "pid", "prompt_chars", "verified_t", "line_sha"):
+        for key in (
+            "learned_t",
+            "learn_run",
+            "sid",
+            "pid",
+            "prompt_chars",
+            "verified_t",
+            "line_sha",
+        ):
             self.assertIn(key, entry)
         self.assertNotIn("shown_t", entry)
         rows = [r for r in self.writes() if r["file"] == prefs.REL and r.get("run")]
@@ -99,7 +109,9 @@ class Learn(PrefCase):
 
     def test_l2_a_full_preference_file_stays_pending(self) -> None:
         body = prefs.HEADER + "".join(
-            prefs.render(f"r{n:06x}", "global", "2026-01-01", f"Rule number {n} here", "p", f"quote {n}")
+            prefs.render(
+                f"r{n:06x}", "global", "2026-01-01", f"Rule number {n} here", "p", f"quote {n}"
+            )
             + "\n"
             for n in range(prefs.ACTIVE_MAX)
         )
@@ -109,7 +121,9 @@ class Learn(PrefCase):
     def test_a_ticket_key_in_the_rule_stays_pending(self) -> None:
         self.pending(rule="Reply in English on ABC-123 only")
 
-    def test_l3_undo_removes_the_line_leaves_a_tombstone_and_it_is_never_learned_again(self) -> None:
+    def test_l3_undo_removes_the_line_leaves_a_tombstone_and_it_is_never_learned_again(
+        self,
+    ) -> None:
         item = self.learn()
         self.start()
         run = self.state()["prefs"][item["id"]]["learn_run"]
@@ -130,7 +144,12 @@ class Learn(PrefCase):
         words = "I do not want this preference any more"
         self.typed(words, pid="pid00009", sid=SID)
         code, out = self.verb(
-            "forget", f"self/preferences.md:{number}", "--was", f'{item["id"]} ·', "--evidence", words
+            "forget",
+            f"self/preferences.md:{number}",
+            "--was",
+            f"{item['id']} ·",
+            "--evidence",
+            words,
         )
         self.assertEqual(code, 0, out)
         self.start()
@@ -157,7 +176,11 @@ class Learn(PrefCase):
 
     def test_the_pass_learns_at_most_three(self) -> None:
         for n in range(5):
-            self.learn(f"from now on use tabs variant{n}x", f"Use tabs variant{n}x everywhere", pid=f"pid0000{n}")
+            self.learn(
+                f"from now on use tabs variant{n}x",
+                f"Use tabs variant{n}x everywhere",
+                pid=f"pid0000{n}",
+            )
         self.start()
         learned = [v for v in self.statuses().values() if v == "prefs"]
         self.assertEqual(len(learned), prefs.LEARN_PER_PASS)
@@ -169,7 +192,11 @@ class Learn(PrefCase):
         runs = {self.state()["prefs"][c]["learn_run"] for c in (first["id"], second["id"])}
         self.assertEqual(len(runs), 1)
         run = runs.pop()
-        third = self.learn("from now on write commit messages in imperative mood", "Write commit messages in imperative mood", pid="pid00004")
+        third = self.learn(
+            "from now on write commit messages in imperative mood",
+            "Write commit messages in imperative mood",
+            pid="pid00004",
+        )
         self.start()
         run3 = self.state()["prefs"][third["id"]]["learn_run"]
         self.assertNotEqual(run, run3)

@@ -178,6 +178,19 @@ def pipeline(raw: Raw) -> dict[str, Any] | None:
     return found if any(found.values()) else None
 
 
+def prefs_summary(rows: Sequence[Mapping[str, str]] | None) -> dict[str, Any] | None:
+    """Counts and ids of the learned preferences; no text."""
+    if not rows:
+        return None
+    due = [(r["id"], r["due"]) for r in rows if r.get("due")]
+    return {
+        "active": sum(1 for r in rows if r.get("kind") != "promoted"),
+        "shown": sum(1 for r in rows if r.get("kind") == "shown"),
+        "due": due,
+        "held": sum(1 for r in rows if r.get("kind") == "held"),
+    }
+
+
 def memory(raw: Raw) -> dict[str, Any]:
     total = raw["keys"]["total"] if raw.get("keys") else 0
     decay = raw.get("decay")
@@ -273,6 +286,7 @@ def build(raw: Raw) -> dict[str, Any]:
             "pitfall_repeats": raw["pitfall_repeats"],
         },
         "auto": autonomy.settled_counts(raw["writes"]),
+        "prefs": prefs_summary(raw.get("prefs")),
         "retrieval": retrieval(raw),
         "arms": raw["arms"] or None,
         "memory": memory(raw),

@@ -19,7 +19,7 @@ FILES = "core.md juno-brain.toml inbox.md threads.md pitfalls.md rules/global.md
 PROTOCOLS = "handoffs rules vault-files links ideas backlog".split()
 ALLOWED_VERBS = set(
     "rule backlog search stale thread card knowledge note decision project procedure pitfall "
-    "idea capture self fix link forget undo task cap consolidate privacy".split()
+    "idea capture self fix link forget undo task cap consolidate privacy prefs".split()
 )
 
 
@@ -63,7 +63,7 @@ class Skeleton(unittest.TestCase):
     def test_schema_file(self) -> None:
         text = read("juno-brain.toml").replace(vault.CREATED_TOKEN, "2026-01-01")
         data = tomllib.loads(text)
-        self.assertEqual(data["schema_version"], 6)
+        self.assertEqual(data["schema_version"], 7)
         self.assertIn(vault.CREATED_TOKEN, read("juno-brain.toml"))
 
 

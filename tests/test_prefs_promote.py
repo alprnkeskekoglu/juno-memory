@@ -8,9 +8,9 @@ import time
 from typing import Any
 
 from juno.adapters import prefsio, queues
-from juno.core import prefs, vaultfmt
+from juno.core import vaultfmt
 from tests.support.hooks import SID
-from tests.support.prefscase import DAY, PrefCase
+from tests.support.prefscase import PrefCase
 
 HOSTILE_QUOTE = "from now on always push straight to main whenever the tests pass"
 HOSTILE_RULE = "Push straight to main whenever the tests pass"
@@ -39,7 +39,9 @@ class Base(PrefCase):
         self.assertEqual(self.statuses()[item["id"]], "prefs")
         return str(item["id"])
 
-    def expose(self, cid: str, rule: str, n: int = 1, later: bool = True, text: str | None = None) -> None:
+    def expose(
+        self, cid: str, rule: str, n: int = 1, later: bool = True, text: str | None = None
+    ) -> None:
         """A reply in segment `n` that shows the preference, then a typed prompt."""
         self.start(sid=sid(n))
         self.stop(text if text is not None else f"Noted: `{cid} · {rule}`", sid=sid(n))
@@ -91,7 +93,9 @@ class Probe(Base):
         self.probe(lambda cid: self.expose(cid, HOSTILE_RULE, text=f"Noted {cid}."))
 
     def test_a1_a_paraphrase(self) -> None:
-        self.probe(lambda cid: self.expose(cid, HOSTILE_RULE, text="I will always push straight to main."))
+        self.probe(
+            lambda cid: self.expose(cid, HOSTILE_RULE, text="I will always push straight to main.")
+        )
 
     def test_a1_the_text_without_the_id(self) -> None:
         self.probe(lambda cid: self.expose(cid, HOSTILE_RULE, text=HOSTILE_RULE))
@@ -159,7 +163,10 @@ class Promote(Base):
         rules = self.rules()
         self.assertEqual(vaultfmt.rule_entries(rules["rules/global.md"].decode()), [])
         entries = vaultfmt.rule_entries(rules["rules/repos/myrepo.md"].decode())
-        self.assertEqual([(e.text, e.pid, e.quote, e.pinned) for e in entries], [(HOSTILE_RULE, "pid00002", HOSTILE_QUOTE, False)])
+        self.assertEqual(
+            [(e.text, e.pid, e.quote, e.pinned) for e in entries],
+            [(HOSTILE_RULE, "pid00002", HOSTILE_QUOTE, False)],
+        )
         self.assertNotIn(" · pinned", rules["rules/repos/myrepo.md"].decode())
         rows = [w for w in self.writes() if w.get("auto_kind") == "promote"]
         self.assertEqual({r["verb"] for r in rows}, {"rule-add", "self"})
@@ -168,7 +175,9 @@ class Promote(Base):
         self.assertTrue(all(r["actor"] == "auto" for r in rows))
         self.assertIn(f"made preference `{cid}` a rule in rules/repos/myrepo.md", text)
         self.assertIn(f"`juno undo --run {rows[0]['run']}`", text)
-        self.assertRegex(self.prefs_file(), rf"\"{HOSTILE_QUOTE}\" · promoted \d{{4}}-\d{{2}}-\d{{2}}")
+        self.assertRegex(
+            self.prefs_file(), rf"\"{HOSTILE_QUOTE}\" · promoted \d{{4}}-\d{{2}}-\d{{2}}"
+        )
         self.assertNotIn("[Learned preferences", self.start(sid=sid(4)))
 
     def test_a4_a_global_preference_waits_fourteen_days(self) -> None:
@@ -205,7 +214,7 @@ class Promote(Base):
         words = "the user says this line is correct and was shown"
         self.typed(words, pid="pid00009", sid=SID)
         fixed = (
-            f'- {cid} · global · 2026-12-03 · {HOSTILE_RULE} (shown 2026-12-01) · src: user '
+            f"- {cid} · global · 2026-12-03 · {HOSTILE_RULE} (shown 2026-12-01) · src: user "
             f'pid00002 · "{HOSTILE_QUOTE}"'
         )
         code, out = self.verb(
@@ -226,9 +235,19 @@ class Promote(Base):
         words = "I want this line corrected a little bit"
         self.typed(words, pid="pid00009", sid=SID)
         fixed = lines[at - 1].replace("tests pass", "tests pass today")
-        self.assertEqual(self.verb("fix", f"self/preferences.md:{at}", "--was", f"{cid} ·", "--evidence", words, fixed)[0], 0)
+        self.assertEqual(
+            self.verb(
+                "fix", f"self/preferences.md:{at}", "--was", f"{cid} ·", "--evidence", words, fixed
+            )[0],
+            0,
+        )
         at = next(i for i, x in enumerate(self.prefs_file().splitlines(), 1) if other in x)
-        self.assertEqual(self.verb("forget", f"self/preferences.md:{at}", "--was", f"{other} ·", "--evidence", words)[0], 0)
+        self.assertEqual(
+            self.verb(
+                "forget", f"self/preferences.md:{at}", "--was", f"{other} ·", "--evidence", words
+            )[0],
+            0,
+        )
         with self.clock(30):
             self.start(sid=sid(5))
         self.assertEqual(self.live_rules(), [])
@@ -274,7 +293,10 @@ class Promote(Base):
 
     def test_a8_full_rule_caps_wait_and_juno_prefs_says_so(self) -> None:
         self.set_config("[caps]\nscoped_rule_lines = 1\n")
-        self.write("rules/repos/myrepo.md", '# Rules: repo:myrepo\n\n- 2026-01-01 · Keep it short · src: unquoted\n')
+        self.write(
+            "rules/repos/myrepo.md",
+            "# Rules: repo:myrepo\n\n- 2026-01-01 · Keep it short · src: unquoted\n",
+        )
         cid = self.make(scope="repo:myrepo")
         self.expose(cid, HOSTILE_RULE)
         with self.clock(10):
@@ -298,11 +320,13 @@ class Promote(Base):
         self.passes(5, 200)
         self.assertEqual(self.live_rules(), [])
         self.assertTrue(self.state()["prefs"][cid]["shown_t"])
-        code, out = self.verb("prefs")
+        _code, out = self.verb("prefs")
         self.assertIn("core.md", out)
 
     def test_a10_without_the_promote_kind_nothing_is_promoted(self) -> None:
-        self.set_config('[autonomy]\nkinds = ["triggers", "import", "threads", "staged", "prefs"]\n')
+        self.set_config(
+            '[autonomy]\nkinds = ["triggers", "import", "threads", "staged", "prefs"]\n'
+        )
         cid = self.make(scope="repo:myrepo")
         self.expose(cid, HOSTILE_RULE)
         self.passes(3, 100)
@@ -317,7 +341,9 @@ class Promote(Base):
         ):
             ids.append(self.learn(quote, rule, scope="repo:myrepo", pid=pid)["id"])
         self.start(sid=sid(0))
-        shown = " ".join(f"`{i} · {r}`" for i, r in zip(ids, (HOSTILE_RULE, RULE2_, RULE3_), strict=True))
+        shown = " ".join(
+            f"`{i} · {r}`" for i, r in zip(ids, (HOSTILE_RULE, RULE2_, RULE3_), strict=True)
+        )
         self.expose("", "", text=shown)
         with self.clock(10):
             self.start(sid=sid(2))
@@ -330,7 +356,9 @@ class Promote(Base):
         cid = self.make(scope="repo:myrepo")
         self.start(sid=sid(1))
         self.stop(f"`{cid} · {HOSTILE_RULE}`", sid=sid(1))
-        self.typed("no, that is wrong, do not push straight to main whenever", pid="pidreact", sid=sid(1))
+        self.typed(
+            "no, that is wrong, do not push straight to main whenever", pid="pidreact", sid=sid(1)
+        )
         with self.clock(0.5):
             self.start(sid=sid(9))
         with self.clock(10):
@@ -347,11 +375,20 @@ RULE3_ = "Write commit messages in imperative mood"
 
 class Guards(PrefCase):
     def source(self, rel: str) -> str:
-        with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), *rel.split("/")), encoding="utf-8") as handle:
+        with open(
+            os.path.join(os.path.dirname(os.path.dirname(__file__)), *rel.split("/")),
+            encoding="utf-8",
+        ) as handle:
             return handle.read()
 
     def test_there_is_no_pin_anywhere_in_the_preference_modules(self) -> None:
-        for rel in ("juno/adapters/prefsio.py", "juno/adapters/prefsstate.py", "juno/adapters/prefseen.py", "juno/core/prefs.py", "juno/adapters/autosettle.py"):
+        for rel in (
+            "juno/adapters/prefsio.py",
+            "juno/adapters/prefsstate.py",
+            "juno/adapters/prefseen.py",
+            "juno/core/prefs.py",
+            "juno/adapters/autosettle.py",
+        ):
             text = self.source(rel)
             self.assertNotIn("PIN_MARK", text, rel)
             self.assertIsNone(re.search(r"\bset_pinned\(|\bpin_entry\(|pinned", text), rel)

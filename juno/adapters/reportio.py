@@ -14,6 +14,7 @@ from juno.adapters import (
     healthio,
     keysbackfill,
     ledgerio,
+    prefsio,
     refusallog,
     shadowio,
     status,
@@ -21,7 +22,7 @@ from juno.adapters import (
     usageio,
     writelog,
 )
-from juno.core import decay, fold, isoweek, report, shadow, topics
+from juno.core import decay, fold, isoweek, prefs, report, shadow, topics
 from juno.core import eval as evalcore
 
 REPORTS_DIR = "_generated/reports"
@@ -147,6 +148,8 @@ def vault_lines(cfg: config.Config) -> tuple[dict[str, str], list[str]]:
                 full = os.path.join(base, name)
                 if name.endswith(".md") and not os.path.islink(full):
                     rel = os.path.relpath(full, cfg.vault).replace(os.sep, "/")
+                    if rel == prefs.REL:  # a promoted preference repeats its rule on purpose
+                        continue
                     try:
                         files[rel] = store.read_text(full)
                     except OSError, UnicodeDecodeError:
@@ -201,6 +204,7 @@ def collect(
         "hook_errors": hook_errors(cfg, start, end),
         "writes": write_records(cfg, start, end),
         "pitfall_repeats": pitfall_repeats(cfg, start, end),
+        "prefs": prefsio.overview(cfg, now),
         "recall": recall,
         "paired": paired,
         "arms": arm_view(cfg, arm_rows, now, start, end),

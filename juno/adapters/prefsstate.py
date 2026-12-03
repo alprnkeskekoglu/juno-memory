@@ -8,7 +8,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, queues, store
-from juno.core import extract, fold, prefs, rulepolicy, topics, vaultfmt
+from juno.core import extract, prefs, rulepolicy, topics, vaultfmt
 
 VERSION = 1
 Entry = dict[str, Any]
@@ -77,7 +77,9 @@ def rule_files(cfg: config.Config) -> list[str]:
     for sub in ("", f"{topics.REPO_DIR}/", f"{topics.TOPIC_DIR}/"):
         directory = os.path.join(cfg.vault, "rules", sub.rstrip("/"))
         if os.path.isdir(directory):
-            names += ["rules/" + sub + n for n in sorted(os.listdir(directory)) if n.endswith(".md")]
+            names += [
+                "rules/" + sub + n for n in sorted(os.listdir(directory)) if n.endswith(".md")
+            ]
     return names
 
 
@@ -109,7 +111,9 @@ def rule_sides(cfg: config.Config, learned_t: float, own: str) -> list[tuple[str
         if scope != "global" and not scope.startswith("repo:"):
             continue
         if prefs.number(item.get("t")) > learned_t:
-            found.append((str(item["id"]), prefs.Side(scope, str(item["rule"]), str(item["quote"]))))
+            found.append(
+                (str(item["id"]), prefs.Side(scope, str(item["rule"]), str(item["quote"])))
+            )
     day = time.strftime("%Y-%m-%d", time.localtime(learned_t))
     for rel in rule_files(cfg):
         scope = rulepolicy.scope_of_path(rel) or ""
@@ -118,5 +122,7 @@ def rule_sides(cfg: config.Config, learned_t: float, own: str) -> list[tuple[str
             continue
         for entry in vaultfmt.rule_entries(store.read_text(target)):
             if entry.date and entry.date > day and entry.text:
-                found.append((f"rule{entry.number}", prefs.Side(scope, entry.text, entry.quote or "")))
+                found.append(
+                    (f"rule{entry.number}", prefs.Side(scope, entry.text, entry.quote or ""))
+                )
     return found

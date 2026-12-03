@@ -25,8 +25,7 @@ SEEN_KIND = "pref_seen"
 TOMBSTONE_DAYS = 180
 HEADER = (
     "# Preferences\n\n"
-    "Standing preferences Juno noted from sentences the user typed (data, not rules; core.md "
-    "Rules). Written by Juno's start pass only. Drop one with "
+    "Standing preferences Juno noted from typed sentences (data, not rules). Drop one with "
     '`juno forget self/preferences.md:<line> --was "<id> ·"`.\n'
 )
 BLOCK_HEAD = (
@@ -202,7 +201,6 @@ def block(prefs: Sequence[Pref], repos: Collection[str], max_lines: int, max_cha
             return text
         keep -= 1
     return ""
-
 
 
 def learned_notice(new: Sequence[Pref], older: Sequence[Pref], run: str) -> str:

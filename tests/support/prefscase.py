@@ -43,7 +43,9 @@ class PrefCase(HookCase):
         self, source: str = "startup", env: dict[str, str] | None = None, sid: str = SID
     ) -> str:
         return self.context(
-            self.hook("session_start", self.payload("SessionStart", source=source, session_id=sid), env)
+            self.hook(
+                "session_start", self.payload("SessionStart", source=source, session_id=sid), env
+            )
         )
 
     def seed(self, *items: dict[str, Any]) -> None:
@@ -113,7 +115,11 @@ class PrefCase(HookCase):
         return found
 
     def prefs_file(self) -> str:
-        return self.read("self/preferences.md") if os.path.exists(self.vp("self/preferences.md")) else ""
+        return (
+            self.read("self/preferences.md")
+            if os.path.exists(self.vp("self/preferences.md"))
+            else ""
+        )
 
     def rules(self) -> dict[str, bytes]:
         """Every file under rules/, byte for byte."""
@@ -126,7 +132,9 @@ class PrefCase(HookCase):
         return found
 
     def stop(self, message: str, sid: str = SID, **extra: Any) -> None:
-        self.hook("stop", self.payload("Stop", session_id=sid, last_assistant_message=message, **extra))
+        self.hook(
+            "stop", self.payload("Stop", session_id=sid, last_assistant_message=message, **extra)
+        )
 
     def prompt_hook(self, text: str, sid: str = SID) -> None:
         self.hook(

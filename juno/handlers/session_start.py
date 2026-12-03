@@ -128,7 +128,7 @@ def prefs_pass(
         fresh = [p for p in lines if p.id in new]
         older = prefsio.unshown(state, lines, new) if settle else []
         run = learner.run if learner else ""
-        notes = [prefs.learned_notice(fresh, older, run) if settle else ""] + promoted
+        notes = [prefs.learned_notice(fresh, older, run) if settle else "", *promoted]
         block = prefsio.start_block(cfg, state, lines, repos)
         return block, [inject.neutralize(n).rstrip("\n") for n in notes if n]
     except Exception as exc:
