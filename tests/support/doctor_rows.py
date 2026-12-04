@@ -34,6 +34,14 @@ def turkish_rule(case: WriteCase) -> None:
     case.put("rules/global.md", "- 2026-01-01 · typed prompt bu kural Türkçe · src: x\n")
 
 
+def turkish_task(case: WriteCase) -> None:
+    case.put(
+        "tasks/ABC-12.md",
+        "---\njira: ABC-12\ncreated: 2026-01-01\ntitle: Report cleanup\nstatus: dev\n---\n\n"
+        "## Decisions\n\n- typed prompt eski raporlara gerek yok bakmaya (user x, 2026-01-01)\n",
+    )
+
+
 FIX = ("fix", "knowledge/dil.md:6", "--was", "bu satır", "--evidence", QUOTE)
 LANGUAGE_ROWS = (
     Row(
@@ -43,6 +51,22 @@ LANGUAGE_ROWS = (
         "not in English",
         (*FIX, "- typed prompt this line is in English"),
         turkish_knowledge,
+    ),
+    Row(
+        "language fix task",
+        "juno fix <file>",
+        "language",
+        "not in English",
+        (
+            "fix",
+            "tasks/ABC-12.md:10",
+            "--was",
+            "eski raporlara",
+            "--evidence",
+            QUOTE,
+            "- typed prompt old reports are out of scope (user x, 2026-01-01)",
+        ),
+        turkish_task,
     ),
     Row(
         "language rule",
