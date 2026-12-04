@@ -30,20 +30,31 @@ HEADER = (
 )
 
 
+def text_problem(text: str) -> str | None:
+    """Shape checks for a new line's text (an existing line a quote supports already passed)."""
+    if not TEXT_CHARS[0] <= len(text) <= TEXT_CHARS[1] or "·" in text or "[[" in text:
+        return "invalid"
+    if SECOND_PERSON_RE.search(text) or IDENTITY_RE.search(text):
+        return "identity"
+    return "pronoun" if GENDERED_RE.search(text) else None
+
+
 def check(
-    item: object, sources: list[tuple[str, str]], preset: str, quote_min: int
+    item: object,
+    sources: list[tuple[str, str]],
+    preset: str,
+    quote_min: int,
+    existing: bool = False,
 ) -> tuple[str, dict[str, str]]:
+    """`existing`: the text is a stored line the quote supports; it is kept as stored."""
     if not isinstance(item, dict):
         return "invalid", {}
     name, text, quote = (text_field(item.get(k)) for k in ("file", "text", "quote"))
-    if name not in FILES or not TEXT_CHARS[0] <= len(text) <= TEXT_CHARS[1]:
+    if name not in FILES or not quote_min <= len(quote) <= QUOTE_CHARS or "·" in quote:
         return "invalid", {}
-    if not quote_min <= len(quote) <= QUOTE_CHARS or "·" in text + quote or "[[" in text:
-        return "invalid", {}
-    if SECOND_PERSON_RE.search(text) or IDENTITY_RE.search(text):
-        return "identity", {}
-    if GENDERED_RE.search(text):
-        return "pronoun", {}
+    problem = None if existing else text_problem(text)
+    if problem:
+        return problem, {}
     if privacy.scan(text) or privacy.scan(quote):
         return "private", {}
     problem = selfguard.content_problem(text, quote)
@@ -52,7 +63,8 @@ def check(
     pid = extract.verified_pid(extract.RuleContext(sources, [], preset=preset), quote)
     if pid is None:
         return "unverified", {}
-    return "ok", {"file": name, "text": tidy(text), "quote": quote, "pid": pid[:8]}
+    kept = text if existing else tidy(text)
+    return "ok", {"file": name, "text": kept, "quote": quote, "pid": pid[:8]}
 
 
 def tidy(text: str) -> str:

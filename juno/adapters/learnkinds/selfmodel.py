@@ -103,11 +103,13 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     for item in items[: selfmodel.CONSIDERED]:
         if len(written) >= selfmodel.PER_RUN:
             break
-        item = with_support(ctx, item)
-        if item is None:
+        supported = with_support(ctx, item)
+        if supported is None:
             reasons["unsupported"] = reasons.get("unsupported", 0) + 1
             continue
-        problem, found = selfmodel.check(item, ctx.seg.quote_sources(), preset, quote_min)
+        existing = supported is not item  # the text is a stored line, kept as it is
+        sources = ctx.seg.quote_sources()
+        problem, found = selfmodel.check(supported, sources, preset, quote_min, existing)
         if problem == "ok" and isinstance(item, dict):
             found["supersedes"] = text_field(item.get("supersedes"))
         failure = None if problem == "ok" else problem

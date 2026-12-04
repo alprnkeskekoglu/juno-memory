@@ -230,6 +230,8 @@ Settings live in `juno.toml`. Every key has a default and nothing is required. T
 | `[voice] formal_targets` | `gh issue create`, `gh issue comment`, `gh pr create`, tracker issue, description and comment tools | outward calls that default to the formal register when your request names none; everything else defaults to your own voice. A register you name always wins |
 | `[voice] draft_cues`, `formal_cues`, `voice_cues` | preset lists | phrases in your prompt that ask for text to send (a register word alone, or "always draft casually", is not a request), for the formal register, and for your own register again |
 | `[privacy] names` | `[]` | names that never appear in a verbatim example of `self/voice.md` (any case) |
+| `[privacy] allow_prefixes` | `[]` | key prefixes the privacy scan treats like ticket keys, for example `["TC"]` for `TC-123456` test case keys; `juno doctor` names the prefixes its id findings carry |
+| `[self] inject` | `false` | shows the self block after a `self` arm was stopped without a decision; `juno doctor` warns when self lines exist but no session sees them |
 
 Juno never calls Jira itself and holds no token. Ticket titles come from whatever Jira tool your Claude session already has.
 

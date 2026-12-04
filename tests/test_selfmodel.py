@@ -271,7 +271,7 @@ class SessionStart(HookCase):
         text = self.context(self.hook("session_start"))
         block = text[text.index(selfmodel.HEADER) :].split("\n\n")[0]
         self.assertLessEqual(block.count("\n- "), 12)
-        self.assertLessEqual(len(block), 1800)
+        self.assertLessEqual(len(block), 1200)
 
 
 def ask(sid: str, side: str, rec: int, picked: list[int], **over: object) -> dict[str, Any]:

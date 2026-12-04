@@ -175,6 +175,16 @@ class Learner(CardCase):
         self.assertEqual(selfmodel.parse(self.rows()[0]).seen, 2)
         self.assertFalse(os.path.exists(self.vp("self/decisions.md")))
 
+    def test_supports_reinforces_an_old_line_with_a_pronoun_as_it_is(self) -> None:
+        old = '- Runs the release himself on Fridays · 2026-11-01 · src: user abcd1234 · "x y"'
+        self.write("self/values.md", "# Values\n\n" + old + "\n")
+        item = {"file": "values", "supports": "Runs the release himself on Fridays", "quote": Q2}
+        out = self.learn({"self": [item]}, Q2)
+        self.assertEqual((out["written"], out["dropped"]), (["values"], {}))
+        self.assertEqual(len(self.rows()), 1)
+        self.assertTrue(self.rows()[0].startswith(old[:-1]))
+        self.assertEqual(selfmodel.parse(self.rows()[0]).seen, 2)
+
     def test_supports_an_unknown_line_is_dropped(self) -> None:
         out = self.learn({"self": [{"file": "values", "supports": TEXT, "quote": Q1}]}, Q1)
         self.assertEqual(out["dropped"], {"unsupported": 1})
