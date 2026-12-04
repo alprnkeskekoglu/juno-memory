@@ -38,9 +38,12 @@ class Render(unittest.TestCase):
                 self.assertIn(part, line)
 
     def test_lines_the_summary_covers_are_hidden(self) -> None:
-        for plain in ("plugin: not installed; run: x", "jira: off; later", "status band: run: x"):
+        for plain in ("jira: off; later", "status band: run: x"):
             with self.subTest(plain=plain):
                 self.assertIsNone(initui.render(plain))
+
+    def test_a_missing_plugin_is_a_warning_with_its_command(self) -> None:
+        self.assertIn("run: x", initui.render("plugin: not installed; run: x") or "")
 
     def test_unknown_lines_pass_through(self) -> None:
         self.assertIn("something new", initui.render("memory import: something new") or "")

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import paths
-from juno.core import voicecues
+from juno.core import fold, voicecues
 
 LAUNCH_PATH = "~/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -331,6 +331,9 @@ def union_preset(presets: dict[str, dict[str, list[str]]]) -> dict[str, list[str
 
 
 PRESETS["multi"] = union_preset(PRESETS)
+fold.register_turkish_only(
+    w for key, words in PRESETS["tr"].items() for w in words if w not in PRESETS["none"][key]
+)
 
 
 class Config:

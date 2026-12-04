@@ -104,6 +104,7 @@ def is_standing(text: str, preset: str, standing: Sequence[str]) -> bool:
     """A standing preference ("always", "from now on", a third-person optative such as
     `hazirlasin`): it names no text to write now, so it is never a request."""
     tokens = _words(text, preset)
+    standing = fold.for_text(standing, text, preset)
     return any(_find(tokens, e, False) for e in _entries(standing, preset))
 
 
@@ -121,6 +122,7 @@ def draft_request(
         return False
     if fold.has_cue(text, phrases, preset):
         return True
+    verbs, targets = fold.for_text(verbs, text, preset), fold.for_text(targets, text, preset)
     tokens = _words(text, preset)
     aims = [i for e in _entries(targets, preset) for i in _find(tokens, e, True)]
     for verb in _entries(verbs, preset):

@@ -1,3 +1,5 @@
+from juno.core import fold
+
 PRESETS: dict[str, dict[str, list[str]]] = {
     "none": {
         "draft_cues": [
@@ -203,3 +205,6 @@ def _union() -> dict[str, list[str]]:
 
 
 PRESETS["multi"] = _union()
+fold.register_turkish_only(
+    w for key, words in PRESETS["tr"].items() for w in words if w not in PRESETS["none"][key]
+)

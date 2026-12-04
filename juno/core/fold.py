@@ -29,19 +29,49 @@ def turkish(preset: str) -> bool:
     return preset in TURKISH_PRESETS
 
 
+# Words that are Turkish and not everyday English or code: "once", "var", "ben", "ama", "mi"
+# and the like are left out on purpose.
 TR_FUNCTION_WORDS = frozenset(
-    "ve bir bu icin ile mi mu ne nasil neden niye gibi cok ama var yok olan olarak degil sonra"
-    " once daha kadar hangi nerede simdi bunu sunu bana beni sen ben".split()
+    "ve bir bu icin ile nasil neden niye gibi cok yok olan olarak degil sonra daha kadar hangi"
+    " nerede simdi bunu sunu bana beni".split()
 )
-TR_SUFFIX_RE = re.compile(r"\w['’](?:[a-zçğıöşü]{1,5})\b", re.IGNORECASE)
+# Case endings after an apostrophe (deploy'u, PR'da); never the English 't 's 'd 'm 're 've 'll.
+TR_APOSTROPHE_SUFFIXES = (
+    "dan den tan ten nın nin nun nün yla yle lar ler da de ta te ya ye yı yi yu yü"
+    " ın in un ün na ne a e ı i u ü"
+).split()
+TR_SUFFIX_RE = re.compile(
+    r"\w['’](?:" + "|".join(sorted(TR_APOSTROPHE_SUFFIXES, key=len, reverse=True)) + r")(?!\w)",
+    re.IGNORECASE,
+)
+WORD_WITH_APOSTROPHE_RE = re.compile(r"[a-z]+(?:['’][a-z]+)?")
 
 
 def looks_turkish(text: str | None) -> bool:
-    """Turkish letters, an apostrophe suffix (deploy'u) or a Turkish function word."""
+    """Turkish letters, a Turkish case ending after an apostrophe (deploy'u) or a Turkish
+    function word. English contractions and possessives (don't, user's, I've) do not count."""
     value = nfc(text)
     if not TR_LETTERS.isdisjoint(value) or TR_SUFFIX_RE.search(value):
         return True
-    return not TR_FUNCTION_WORDS.isdisjoint(re.findall(r"[a-z]+", value.casefold()))
+    words = WORD_WITH_APOSTROPHE_RE.findall(value.casefold())
+    return not TR_FUNCTION_WORDS.isdisjoint(words)
+
+
+TURKISH_ONLY: set[str] = set()
+
+
+def register_turkish_only(words: Iterable[str]) -> None:
+    """Cue words of the Turkish presets that English presets lack (filled by the preset tables)."""
+    TURKISH_ONLY.update(fold(w, "tr") for w in words)
+
+
+def for_text(items: Iterable[str], text: str | None, preset: str) -> list[str]:
+    """Cue items for this text: under `multi`, Turkish-only items apply only to Turkish-looking
+    text, so English "look at the ticket" never meets the Turkish verb `at`."""
+    items = list(items)
+    if preset != "multi" or looks_turkish(text):
+        return items
+    return [i for i in items if fold(i, "tr") not in TURKISH_ONLY]
 
 
 def stem_preset(text: str | None, preset: str) -> str:
@@ -109,6 +139,7 @@ def quote_problem(
 
 
 def has_cue(text: str, cues: Iterable[str], preset: str) -> bool:
+    cues = for_text(cues, text, preset)
     folded = fold(text, preset).replace("’", "'")
     return any(
         re.search(r"(?<![a-z0-9])" + re.escape(fold(cue, preset).replace("’", "'")), folded)

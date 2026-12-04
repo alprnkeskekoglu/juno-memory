@@ -325,7 +325,9 @@ def offer_status_band(cfg: config.Config, settings: str) -> bool:
 def default_claude(args: argparse.Namespace, cfg: config.Config) -> bool:
     """Init writes to the user's own Claude setup: no --claude-settings, no claude_dir override."""
     chosen = getattr(args, "claude_settings", None)
-    return not chosen and ("paths", "claude_dir") not in cfg.explicit
+    # `claude` follows CLAUDE_CONFIG_DIR, Juno's settings path does not: never split the two.
+    elsewhere = bool(cfg.env.get("CLAUDE_CONFIG_DIR"))
+    return not chosen and not elsewhere and ("paths", "claude_dir") not in cfg.explicit
 
 
 def plugin_commands(settings: str, band: bool) -> list[list[str]]:
@@ -363,13 +365,18 @@ def offer_plugin_install(
         answer = "n"
     if answer not in ("", "y", "yes"):
         return shown
-    for argv, text in zip(commands, shown, strict=True):
+    added = True
+    for index, (argv, text) in enumerate(zip(commands, shown, strict=True)):
         with initui.spinner(f"{' '.join(argv[1:3])} {argv[-1].split('/')[-1]}"):
             done, last = initui.run_claude(argv)
-        if not done and not (argv[2] == "marketplace" and "already" in last.lower()):
+        if argv[2] == "marketplace":
+            added = done  # an add that fails may only mean "already added": the install decides
+            continue
+        if not done:
             say(f"Juno: {text} failed: {last}")
-            return shown[shown.index(text) :]
-        print(initui.ok("Plugin", argv[-1].split("/")[-1]))
+            rest = shown[index:]
+            return rest if added or rest[0] == shown[0] else [shown[0], *rest]
+        print(initui.ok("Plugin", argv[-1]))
     return []
 
 
@@ -381,7 +388,7 @@ def summary(
 ) -> None:
     try:
         data = settings_merge.parse(fs.read_bytes(settings) or b"")
-    except settings_merge.SettingsError:
+    except (ValueError, settings_merge.SettingsError):
         data = {}
     style = data.get("outputStyle")
     keys = installed_plugins(settings)
@@ -564,7 +571,10 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     refused = init_shim(cfg, common.bin_dir(args, cfg), manifest, dry)
     if refused:
         say("Juno: " + refused)
-    say(plugin_status(settings))
+    status = plugin_status(settings)
+    covered = initui.fancy() and not dry and not refused  # the summary names the commands
+    if not (covered and status.startswith("plugin: not installed")):
+        say(status)
     if dry and not refused:
         offer_memory_import(cfg, True)
     if not dry and not refused:

@@ -42,6 +42,7 @@ def carries_content(text: str, key: str, preset: str = "none") -> bool:
     if not mentions(text, key):
         return False
     rest = re.sub(rf"(?<![\w-]){re.escape(key)}(?![\w-])", " ", text, flags=re.I)
+    preset = fold.stem_preset(rest, preset)
     folded = fold.ascii_fold(rest, preset)
     return (
         len(rest.split()) >= MIN_WORDS

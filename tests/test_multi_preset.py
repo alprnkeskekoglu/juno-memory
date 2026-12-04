@@ -1,11 +1,24 @@
 import unittest
 
-from juno.core import fold, topics, triggerprop
+from juno import config
+from juno.core import fold, topics, triggerprop, voicecollect, voicecues
+
+ENGLISH = (
+    "don't break the login page",
+    "the user's plugin",
+    "I've updated the plugin once",
+    "declare a var for the login",
+    "look at the ticket",
+    "this is not the note I wanted",
+    "during the procedure",
+    "we decided to keep it",
+    "from now on use pnpm",
+)
 
 
 class LooksTurkish(unittest.TestCase):
     def test_english_text_is_not_turkish(self) -> None:
-        for text in ("fix the login page", "the plugin is broken", "update the tracker"):
+        for text in ("fix the login page", "the plugin is broken", "update the tracker", *ENGLISH):
             with self.subTest(text=text):
                 self.assertFalse(fold.looks_turkish(text))
 
@@ -41,6 +54,34 @@ class UserForms(unittest.TestCase):
     def test_turkish_prompt_proposes_user_forms_under_multi(self) -> None:
         said = "kuyruk mesajlari ne kadar bekler"
         self.assertIn("kuyruk", triggerprop.user_forms(said, "Retry queue", [], "multi", []))
+
+
+def draft(text: str, preset: str) -> bool:
+    p = voicecues.PRESETS[preset]
+    return voicecollect.draft_request(
+        text, preset, p["draft_cues"], p["draft_verbs"], p["draft_targets"], p["standing_cues"]
+    )
+
+
+class EnglishIsUnchanged(unittest.TestCase):
+    """Under multi an English prompt reads exactly as under none."""
+
+    def test_cues_drafts_and_stems_match_none(self) -> None:
+        for text in ENGLISH:
+            for key in ("correction_cues", "decision_cues", "user_cues", "self_cues"):
+                with self.subTest(text=text, key=key):
+                    self.assertEqual(
+                        fold.has_cue(text, config.PRESETS["multi"][key], "multi"),
+                        fold.has_cue(text, config.PRESETS["none"][key], "none"),
+                    )
+            with self.subTest(text=text, check="draft"):
+                self.assertEqual(draft(text, "multi"), draft(text, "none"))
+            with self.subTest(text=text, check="stems"):
+                self.assertEqual(topics.search_text(text, "multi"), fold.fold(text, "multi"))
+
+    def test_turkish_prompts_get_the_turkish_cues(self) -> None:
+        self.assertTrue(draft("ona bir mesaj at", "multi"))
+        self.assertTrue(fold.has_cue("yine olmadı", config.PRESETS["multi"]["user_cues"], "multi"))
 
 
 if __name__ == "__main__":
