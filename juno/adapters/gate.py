@@ -138,6 +138,21 @@ def check_run_cap(cfg: config.Config, seg: Segment) -> None:
         )
 
 
+def exact_links(cfg: config.Config, rel: str, text: str) -> str:
+    """Bare links to a shared file name written as the path Juno resolves (`exactlinks`)."""
+    if "[[" not in text or not rel.endswith(".md"):
+        return text
+    # Imported here: links pulls in urllib, which the hooks never load.
+    from juno.adapters import linksio
+    from juno.core import exactlinks, links
+
+    if not exactlinks.applies(rel):
+        return text
+
+    names = [relpath for relpath, _, _ in linksio.walk(cfg.vault)]
+    return exactlinks.exact(text, links.build_index([*names, rel]))[0]
+
+
 def commit(
     cfg: config.Config,
     seg: Segment,
@@ -161,6 +176,8 @@ def commit(
     path = vault_file(cfg, rel)
     existed = os.path.isfile(path)
     old = store.read_text(path)
+    if not delete and verb != "undo":
+        new_text = exact_links(cfg, rel, new_text)
     if new_text == old and not delete:
         return Result(None, rel, False)
     if run_cap and not engine and not (extra and "of" in extra):

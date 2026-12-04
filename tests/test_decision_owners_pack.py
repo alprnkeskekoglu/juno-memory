@@ -176,7 +176,8 @@ class Proof(WriteCase):
             text = handle.read()
         with open(toml, "w", encoding="utf-8") as handle:
             handle.write(migrate.write_schema(text, 5))
-        self.run_migrate()
+        # Up to 11: schema 12 rewrites shared-name links (exactlinks), which packs then show.
+        self.run_migrate("--to", "11")
         self.assertEqual(migrate.read_schema(self.get("juno-brain.toml")), 11)
         self.check(before)
         self.assertEqual(snapshot(self.sb.vault).keys(), moved.keys())

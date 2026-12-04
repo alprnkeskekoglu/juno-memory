@@ -58,7 +58,8 @@ class SelfBlockOnArmOnly(Case):
         run = self.go("Reply with the single word: ok")
         (text,) = self.contexts(run, "SessionStart", HEADER)
         self.assertIn(token, text)
-        self.assertIn(QUOTE, text)
+        # The block shows the observation only; date, source and quote stay in the file (1.0.24).
+        self.assertNotIn(QUOTE, text)
         self.assertNotIn("abcd1234", text)
 
     def test_session_start_has_no_block_off_arm(self) -> None:

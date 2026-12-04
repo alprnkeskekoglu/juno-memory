@@ -8,7 +8,10 @@ Check = tuple[str, str, str]
 LINK_SHOWN = 20
 ORPHAN_SHOWN = 20
 
-SHARED_LINKS = "%d bare links name a stem with more than one file (a path link is exact)"
+SHARED_LINKS = (
+    "%d bare links name a stem with more than one file (a path link is exact); "
+    "`juno migrate --links` writes them as paths"
+)
 
 
 ORPHAN_KINDS = frozenset({"decision", "knowledge", "procedure", "project", "note", "idea"})

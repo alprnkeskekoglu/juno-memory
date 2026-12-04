@@ -103,3 +103,32 @@ def pairs(text: str, preset: str = "none") -> list[tuple[int, int]]:
         for (a, x), (b, y) in ((p, q) for i, p in enumerate(rows) for q in rows[i + 1 :])
         if near_text(x[0], y[0], preset) or same_error(x[2], y[2], preset)
     ]
+
+
+def relevant(rows: list[str], query: str, limit: int, preset: str = "none") -> str:
+    """Existing pitfall lines for the extraction prompt, within `limit` characters: text and
+    triggers only (evidence, segment and date dropped), the lines sharing most words with
+    `query` (the segment digest) first, then the newest. The whole file is far longer than the
+    room, so without the ranking the model saw only its first lines and wrote the rest again."""
+    wanted = words(query, preset)
+    shown: list[tuple[int, int, str]] = []
+    for index, row in enumerate(rows):
+        if not row.startswith("- "):
+            continue
+        parts = split(row)
+        if parts is None:  # an older or hand-written line: shown as it is
+            line = row.rstrip()
+        else:
+            text, triggers, _ = parts
+            line = f"- {text}" + (f" · triggers: {', '.join(triggers)}" if triggers else "")
+        score = len(words(line, preset) & wanted)
+        shown.append((score, index, line))
+    shown.sort(key=lambda item: (-item[0], -item[1]))
+    kept: list[str] = []
+    used = 0
+    for _, _, line in shown:
+        if used + len(line) + 1 > limit:
+            continue
+        kept.append(line)
+        used += len(line) + 1
+    return "\n".join(kept)

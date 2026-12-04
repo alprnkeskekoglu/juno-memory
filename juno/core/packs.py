@@ -207,9 +207,10 @@ def render_pack(
     digests = taskdigest.blocks(doc, doc_title) if kind == "ticket" else []
     blocks += digests
     blocks += [(f"{n} · {doc_title}", vaultfmt.section(doc, n)) for n in head]
-    mentioned = [
-        c for c in cards if c["body"] not in shown and vaultfmt.card_mentions(c, kind, key)
-    ][: caps.pack_cards]
+    mentioned = sorted(
+        (c for c in cards if c["body"] not in shown and vaultfmt.card_mentions(c, kind, key)),
+        key=lambda c: not vaultfmt.card_owned(c, kind, key),
+    )[: caps.pack_cards]
     shown.update(c["body"] for c in mentioned)
     nexts: list[tuple[str, str]] = []
     if plan:

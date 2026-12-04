@@ -2,8 +2,8 @@ from typing import Any
 
 from juno.adapters import cardwrite, store
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today, vault_text
-from juno.core import extract_place
-from juno.core.digest import clip
+from juno.adapters.topicsio import preset_of
+from juno.core import extract_place, pitfalldup
 from juno.core.textchecks import as_list
 
 KEY = "pitfalls"
@@ -28,10 +28,9 @@ def instructions(ctx: Ctx) -> list[str]:
 
 
 def state(ctx: Ctx) -> str:
-    rows = "\n".join(
-        row for row in vault_text(ctx.cfg, "pitfalls.md").splitlines() if row.startswith("- ")
-    )
-    return "Existing pitfall lines:\n" + (clip(rows, STATE_CHARS) or "-")
+    rows = vault_text(ctx.cfg, "pitfalls.md").splitlines()
+    shown = pitfalldup.relevant(rows, ctx.digest or "", STATE_CHARS, preset_of(ctx.cfg))
+    return "Existing pitfall lines (those closest to this segment first):\n" + (shown or "-")
 
 
 def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int]]:

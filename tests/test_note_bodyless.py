@@ -3,6 +3,7 @@ import os
 import time
 import unittest
 
+from juno.cmd import note
 from tests.support import legacy_vault as legacy
 from tests.support.write import WriteCase
 
@@ -112,3 +113,14 @@ class NoteSlug(unittest.TestCase):
         )
         self.assertEqual(word_slug("short-one"), "short-one")
         self.assertEqual(word_slug("a" * 50), "a" * 40)
+
+
+class DecisionHint(unittest.TestCase):
+    def test_a_ticket_note_with_a_decision_points_to_the_decision_record(self) -> None:
+        hint = note.decision_hint("The user decided to keep the retry at three", ["ABC-7"])
+        self.assertIn("juno decision --topic ABC-7", hint)
+        self.assertIn("decisions/ABC-7.md", hint)
+
+    def test_no_ticket_or_no_decision_gives_no_hint(self) -> None:
+        self.assertEqual(note.decision_hint("The user decided to keep it", []), "")
+        self.assertEqual(note.decision_hint("The retry runs three times", ["ABC-7"]), "")

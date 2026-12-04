@@ -29,7 +29,9 @@ class TurkishSuffixTrigger(Case):
         rule = self.token("TURKISH")
         self.write(
             "rules/topics/tracker.md",
-            "# Rules: topic:tracker\ntriggers: zebratracker\n" + RULE.format(rule),
+            # A single plain trigger also needs a shared word with the rule (#36): "durumuna".
+            "# Rules: topic:tracker\ntriggers: zebratracker\n"
+            + RULE.format(f"{rule}: report the durumuna field first"),
         )
         with open(self.sb.config, "a", encoding="utf-8") as handle:
             handle.write('\n[language]\npreset = "tr"\n')

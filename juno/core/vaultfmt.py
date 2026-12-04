@@ -391,6 +391,13 @@ def parse_cards(text: str, relpath: str) -> list[dict[str, object]]:
     return cards
 
 
+def card_owned(card: dict[str, object], kind: str, key: str) -> bool:
+    """A ticket card whose heading key is the ticket. A card that only lists the key on its
+    `Tickets:` line (any key a main-session tool call showed) comes after these in a pack.
+    Repo cards keep their order: work in a ticket file on a repo is that repo's work too."""
+    return kind != "ticket" or str(card.get("key", "")).upper() == key
+
+
 def card_mentions(card: dict[str, object], kind: str, key: str) -> bool:
     tickets = card.get("tickets")
     repos = card.get("repos")

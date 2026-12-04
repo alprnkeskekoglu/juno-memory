@@ -1,5 +1,6 @@
 import argparse
 import os
+import re
 from collections.abc import Mapping
 
 from juno import config
@@ -81,7 +82,27 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             print(f"Juno: already recorded in {same}; nothing written")
             return 0
         res = gate.commit(cfg, seg, "note", rel, content, f"segment {seg.sid[:8]}")
-    return gateio.report(res, "note written to")
+    code = gateio.report(res, "note written to")
+    hint = decision_hint(text, gateio.names(args.tickets, "ticket"))
+    if hint:
+        print(hint)
+    return code
+
+
+DECISION_RE = re.compile(r"\b(decided|decisions?|we chose|agreed)\b", re.IGNORECASE)
+
+
+def decision_hint(text: str, tickets: list[str]) -> str:
+    """A ticket's decisions belong in its decision record, which the ticket pack shows; a note
+    is a one-off finding. On a real vault plan decisions were kept as notes and never shown."""
+    if not tickets or not DECISION_RE.search(text):
+        return ""
+    key = tickets[0]
+    return (
+        f"Juno: a decision for {key} belongs in "
+        f'`juno decision --topic {key} --evidence E "<line>"` '
+        f"(decisions/{key}.md, shown in the {key} pack); this note is kept as written"
+    )
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
