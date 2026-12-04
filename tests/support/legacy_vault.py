@@ -2,6 +2,8 @@
 
 import os
 
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 KEEP = "# Handoffs\n\n"
 STUB_MARK = "auto: true"
 COPIES = ("aaaa0001", "aaaa0002", "aaaa0003")
@@ -53,3 +55,10 @@ def build(vault: str) -> None:
     write(vault, f"notes/{BODYLESS[0]}", HEAD)
     write(vault, f"notes/{BODYLESS[1]}", HEAD + "\n  \n")
     write(vault, "notes/2026-11-03-full.md", HEAD + "A real finding that stays\n")
+
+
+def core_schema10() -> str:
+    """The schema-10 core.md: the long one the steps up to 10 rewrote (schema 11 shortened it)."""
+    path = os.path.join(REPO, "tests", "fixtures", "core_schema10.md")
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()

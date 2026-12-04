@@ -124,6 +124,26 @@ class Repos(HookCase):
         self.assertTrue(seen[4].startswith("Juno pointer"))
         self.assertIn("projects/b5.md", seen[4])
 
+    def test_a_pack_with_no_room_at_start_follows_with_the_first_prompt(self) -> None:
+        self.write("core.md", "# Core\n\n" + "Follow the memory protocol. " * 140 + "\n")
+        rule = '- 2026-01-01 · {} · src: user abcd1234 · "q"\n'
+        self.write("rules/global.md", "".join(rule.format(f"rule {n} " * 40) for n in range(20)))
+        start = self.context(
+            self.hook(
+                "session_start", self.payload("SessionStart", cwd=self.repo, source="startup")
+            )
+        )
+        self.assertNotIn("=== Juno pack: repo alpha ===", start)
+        self.assertIn("Its full pack follows with the next prompt.", start)
+        prompt = self.payload("UserPromptSubmit", cwd=self.repo, prompt="what is next here")
+        first = self.context(self.hook("user_prompt_submit", prompt))
+        self.assertIn("=== Juno pack: repo alpha ===", first)
+        self.assertIn("alpha gotcha one", first)
+        self.assertNotIn("=== Juno pack", self.context(self.hook("user_prompt_submit", prompt)))
+        modes = [(e["key"], e["mode"]) for e in self.ledger() if e["ev"] == "pack"]
+        self.assertIn(("repo:alpha", "pointer"), modes)
+        self.assertIn(("repo:alpha", "full"), modes)
+
     def test_post_tool_use_in_subagent_records_but_does_not_inject(self) -> None:
         payload = self.payload(
             "PostToolUse",

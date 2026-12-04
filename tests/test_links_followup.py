@@ -13,18 +13,24 @@ REASON = "profile with the run steps"
 
 
 def template_core() -> str:
-    with open(os.path.join(REPO, "vault-template", "core.md"), encoding="utf-8") as handle:
+    """The schema-10 core.md, the last one that held the card command and Format block."""
+    with open(os.path.join(REPO, "tests", "fixtures", "core_schema10.md"), encoding="utf-8") as f:
+        return f.read()
+
+
+def template(rel: str) -> str:
+    with open(os.path.join(REPO, "vault-template", rel), encoding="utf-8") as handle:
         return handle.read()
 
 
 class TemplateText(SandboxCase):
     def test_core_shows_only_reasoned_links_and_stays_under_the_warn_line(self) -> None:
-        core = template_core()
-        self.assertNotIn(OLD_FORMAT, core)
-        self.assertNotIn(OLD_FRAGMENT, core)
-        self.assertIn(NEW_FORMAT, core)
-        self.assertIn(NEW_FRAGMENT, core)
-        self.assertLess(len(core.strip()), 3600)
+        handoffs = template("protocol/handoffs.md")
+        self.assertNotIn(OLD_FORMAT, handoffs)
+        self.assertNotIn(OLD_FRAGMENT, handoffs)
+        self.assertIn(NEW_FORMAT, handoffs)
+        self.assertIn(NEW_FRAGMENT, handoffs)
+        self.assertLess(len(template("core.md").strip()), 3600)
 
     def test_prompt_from_an_unmigrated_core_still_asks_for_parenthesised_reasons(self) -> None:
         old = template_core().replace(NEW_FORMAT, OLD_FORMAT)
@@ -124,31 +130,31 @@ class Step4To5(SandboxCase):
 
     def test_both_strings_are_rewritten_once(self) -> None:
         self.schema4(self.old_core())
-        code, out = self.sb.cli("migrate")
+        code, out = self.sb.cli("migrate", "--to", "10")
         self.assertEqual(code, 0, out)
         self.assertIn("schema 4 -> 5", out)
         self.assertEqual(self.schema(), 10)
         self.assertEqual(self.read(), template_core())
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read(), template_core())
 
     def test_only_the_format_line_present(self) -> None:
         core = re.sub(r" \[--links \"[^\n]*?\]\]\"\]", "", self.old_core(), count=1)
         self.assertNotIn("--links", core)
         self.schema4(core)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read(), core.replace(OLD_FORMAT, NEW_FORMAT))
 
     def test_only_the_command_fragment_present(self) -> None:
         core = self.old_core().replace(OLD_FORMAT, "Links: [[x]] (mine)")
         self.schema4(core)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read(), core.replace(OLD_FRAGMENT, NEW_FRAGMENT))
 
     def test_an_edited_line_is_left_alone(self) -> None:
         core = self.old_core().replace(OLD_FORMAT, "Links: [[<repo>]], mine")
         self.schema4(core)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         self.assertIn("Links: [[<repo>]], mine", self.read())
         self.assertIn(NEW_FRAGMENT, self.read())

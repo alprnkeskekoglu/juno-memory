@@ -8,10 +8,22 @@ from juno.core.ledger import Segment
 from juno.core.packs import Caps, Card, NextPlan, Wanted
 from juno.core.view import VaultView
 
+DEFERRED = " Its full pack follows with the next prompt."
+
 
 def ranked_on(cfg: config.Config, sid: str) -> bool:
     side = armsio.side_of(cfg, sid, "ranked")
     return side == "on" if side else cfg.get_bool("packs", "ranked_trim")
+
+
+def deferred_packs(seg: Segment) -> Wanted:
+    """Packs a hook gave only as a pointer for lack of room, oldest first."""
+    out: Wanted = []
+    for pack_key, mode in seg.packs.items():
+        kind, _, key = pack_key.partition(":")
+        if mode == "pointer" and key:
+            out.append((kind, key))
+    return out
 
 
 def deliver_packs(
@@ -30,7 +42,10 @@ def deliver_packs(
     shown: set[str] = set()
     for kind, key in wanted:
         pack_key = f"{kind}:{key}"
-        if pack_key in seg.packs:
+        prior = seg.packs.get(pack_key)
+        # A pointer given for lack of room is a deferral: the full pack follows with the next
+        # hook that has room. A pointer given at the full-pack cap stays the answer.
+        if prior == "full" or (prior == "pointer" and seg.full_packs >= caps.max_full_packs):
             continue
         cards = packs.all_cards(view) if cards is None else cards
         plan = (
@@ -42,14 +57,21 @@ def deliver_packs(
         if not text:
             continue
         mode = "full"
+        deferred = False
         if seg.full_packs >= caps.max_full_packs or used + len(text) + 2 > budget:
+            if prior == "pointer":
+                continue
+            deferred = seg.full_packs < caps.max_full_packs
             text, mode = packs.pack_pointer(view, kind, key), "pointer"
+            if deferred:
+                text += DEFERRED
             if used + len(text) + 2 > budget:
                 continue
         parts.append(text)
         used += len(text) + 2
         event: dict[str, Any] = {"ev": "pack", "key": pack_key, "mode": mode}
-        nb = view.linked_paths(kind, key, packs.own_files(kind, key))
+        # A deferred pointer shows no linked file; its full pack records them once (eval).
+        nb = [] if deferred else view.linked_paths(kind, key, packs.own_files(kind, key))
         if nb:
             event["nb"] = nb
         if mode == "full" and plan and plan.seg:

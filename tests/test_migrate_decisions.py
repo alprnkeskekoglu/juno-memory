@@ -184,7 +184,7 @@ class Moves(WriteCase):
         with open(toml, "w", encoding="utf-8") as handle:
             handle.write(migrate.write_schema(text, 5))
         self.assertEqual(self.juno("migrate")[0], 0)
-        self.assertEqual(migrate.read_schema(self.get("juno-brain.toml")), 10)
+        self.assertEqual(migrate.read_schema(self.get("juno-brain.toml")), 11)
         for key in dv.TICKETS:
             self.assertFalse(self.exists(f"decisions/{key}.md"))
             self.assertTrue(self.exists(f"tasks/{key}.md"))

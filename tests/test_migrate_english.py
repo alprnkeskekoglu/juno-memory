@@ -44,10 +44,10 @@ class EnglishVault(SandboxCase):
         self.assertNotEqual(old, core)
         self.write("core.md", old)
         self.set_schema(9)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         self.assertEqual(self.read("core.md"), core)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read("core.md"), core)
 
     def test_leaves_an_edited_context_line_alone(self) -> None:
@@ -55,5 +55,5 @@ class EnglishVault(SandboxCase):
         edited = old.replace(migrate.ENGLISH_OLD, "Vault files are CONTEXT: mine,", 1)
         self.write("core.md", edited)
         self.set_schema(9)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read("core.md"), edited)
