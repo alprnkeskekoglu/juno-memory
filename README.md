@@ -176,7 +176,7 @@ All of these are off unless you turn them on.
 
    Because `init` turns Claude's own auto memory off, it also looks at `~/.claude/projects/*/memory/`. If Claude had remembered notes there, it asks once `Claude's own memory has N notes in M projects. Import them into Juno? [Y/n]`. Run it later with `juno import-memory` (`--dry-run` to preview). Project and reference notes go straight into the vault; feedback notes only become rule candidates and user notes self candidates (lines for `self/communication.md`), and you approve them all with one question at your next session start. Your original files stay untouched and `juno undo --run <id>` reverts the vault writes.
 
-3. Install the plugin in Claude Code. `init` prints the exact commands; they look like this:
+3. Install the plugin in Claude Code. In a terminal, `init` offers to do it for you (`Install the Claude Code plugin now? [Y/n]`) and runs these commands with a spinner; otherwise it prints them, and they look like this:
 
    ```sh
    claude plugin marketplace add "<path to this repository>"
@@ -185,11 +185,13 @@ All of these are off unless you turn them on.
 
    In a terminal, `init` also asks once whether you track work in Jira. Say yes and give your ticket key prefixes (and, optionally, the base URL) to get a file per ticket (`tasks/<KEY>.md`); say no and Juno works by repo and backlog only. You can set `[jira] prefixes` in `juno.toml` later.
 
-   In a terminal, `init` also asks once whether to show the optional Juno status band (the `juno-ui` plugin) and prints its command: `claude plugin install juno-ui@juno-local`.
+   In a terminal, `init` also asks once whether to show the optional Juno status band (the `juno-ui` plugin); a yes adds `claude plugin install juno-ui@juno-local` to the commands above.
+
+   In a terminal `init` draws a small logo, marks each step with a check, and ends with a summary box of what is on and off and what to do next. Set `NO_COLOR=1` (or pipe the output) for the plain line-per-step output scripts read.
 
 4. Check the result with `juno doctor`.
 
-To remove Juno, run `juno uninstall`. It reverts exactly what `init` changed in your Claude settings (it restores the original bytes when nothing else touched the file, otherwise it removes only the recorded entries), and removes the `juno` command. It never deletes your vault or the state directory. Remove the plugin itself with `claude plugin uninstall juno@juno-local`.
+To remove Juno, run `juno uninstall`. It reverts exactly what `init` changed in your Claude settings (it restores the original bytes when nothing else touched the file, otherwise it removes only the recorded entries), and removes the `juno` command. It never deletes your vault or the state directory. Remove the plugin itself, also when `init` installed it for you, with `claude plugin uninstall juno@juno-local` (and `juno-ui@juno-local`).
 
 ## First steps
 

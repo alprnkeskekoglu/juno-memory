@@ -13,9 +13,9 @@ QUESTION = "Do you track your work in Jira?"
 
 class Prefixes(unittest.TestCase):
     def test_parse_upper_cases_dedupes_and_reports_bad(self) -> None:
-        good, bad = init.parse_prefixes(" abc, OPS-  abc 1x, ")
+        good, bad = init.parse_prefixes(" abc, OPS-  abc 1x, n")
         self.assertEqual(good, ["ABC", "OPS"])
-        self.assertEqual(bad, ["1x"])
+        self.assertEqual(bad, ["1x", "n"])
 
     def test_set_table_str_adds_and_replaces(self) -> None:
         text = tomlio.set_table_str("", "jira", "base_url", "https://a.example")
