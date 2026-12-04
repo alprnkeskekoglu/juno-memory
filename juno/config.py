@@ -382,9 +382,10 @@ class Config:
     def privacy_prefixes(self) -> list[str]:
         """[jira] prefixes plus [privacy] allow_prefixes, for the privacy scan only.
 
-        Empty jira prefixes stay empty: every WORD-digits key is already exempt then."""
-        jira = self.get_list("jira", "prefixes")
-        return [*jira, *self.get_list("privacy", "allow_prefixes")] if jira else jira
+        Without jira prefixes the scan already exempts every WORD-digits key except the personal
+        prefixes (TC, ID, SSN, ...), so allow_prefixes still counts then: `TC-123456` test case
+        keys are allowed only by naming TC."""
+        return [*self.get_list("jira", "prefixes"), *self.get_list("privacy", "allow_prefixes")]
 
     def language_list(self, key: str) -> list[str]:
         if ("language", key) in self.explicit:

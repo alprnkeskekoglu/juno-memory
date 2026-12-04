@@ -203,12 +203,43 @@ def without_seg(text: str) -> str:
     return "\n".join(lines)
 
 
+KEY_BEFORE_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-$")
+
+
+def key_prefixes(text: str, prefixes: Sequence[str] | None) -> Counter[str]:
+    """Prefixes of `WORD-digits` keys among the id spans (`TC` of a test case key): a prefix the
+    scan does not exempt, which `[privacy] allow_prefixes` can. Digits are never reported."""
+    found: Counter[str] = Counter()
+    for start, _, kind in privacy.personal_spans(text, prefixes):
+        key = KEY_BEFORE_RE.search(text[:start]) if kind == "id" else None
+        if key:
+            found[key.group(1)] += 1
+    return found
+
+
+def key_hint(keys: Counter[str]) -> list[Check]:
+    if not keys:
+        return []
+    named = ", ".join(f"{p}-<digits> ({n})" for p, n in keys.most_common(3))
+    first = keys.most_common(1)[0][0]
+    return [
+        (
+            "INFO",
+            "privacy",
+            f"id findings that are keys: {named}; if they are ticket or test case keys, not "
+            f'personal ids, add "{first}" to [privacy] allow_prefixes in juno.toml',
+        )
+    ]
+
+
 def privacy_checks(files: Mapping[str, str], prefixes: Sequence[str] | None = None) -> list[Check]:
     hits: list[tuple[str, list[str]]] = []
+    keys: Counter[str] = Counter()
     for rel, text in sorted(files.items()):
         found = privacy.kinds(without_seg(text), prefixes)
         if found:
             hits.append((rel, found))
+            keys += key_prefixes(without_seg(text), prefixes)
     out: list[Check] = [
         (
             "WARN",
@@ -225,6 +256,7 @@ def privacy_checks(files: Mapping[str, str], prefixes: Sequence[str] | None = No
                 f"{len(hits) - PRIVACY_SHOWN} more files with possible private data",
             )
         )
+    out += key_hint(keys)
     return out or [("PASS", "privacy", "no secret, email, phone or id pattern in the vault")]
 
 

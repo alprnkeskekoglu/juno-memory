@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from typing import Any
 
@@ -6,6 +7,7 @@ from juno.adapters import learnio
 from juno.core import selfmodel, writegate
 from tests.support.cardcase import CardCase
 from tests.support.write import WriteCase
+from tests.test_arms import put_arm
 
 Q1 = "I would rather ship the small fix today and refactor the module next week"
 Q2 = "again: ship the small fix first, the refactor can wait until next week"
@@ -82,13 +84,19 @@ class Block(unittest.TestCase):
         text = selfmodel.block(["\n".join(rows)], 3, 1200)
         self.assertEqual(text.count("\n- "), 3)
         self.assertTrue(text.rstrip().endswith("(+3 more in self/)"))
-        budget = len(selfmodel.HEADER) + 330
+        budget = len(selfmodel.HEADER) + 120
         small = selfmodel.block(["\n".join(rows)], 12, budget)
         self.assertLessEqual(len(small), budget)
-        for kept in small.splitlines():
-            if kept.startswith("- "):
-                self.assertIn('"', kept[-1:], kept)
         self.assertIn("more in self/)", small)
+
+    def test_block_shows_text_and_support_not_quote_or_date(self) -> None:
+        twice = line("Twice seen", "2026-10-01", "seen 2×", "last 2026-11-08")
+        rows = [twice, line("Once", "2026-11-09")]
+        text = selfmodel.block(["\n".join(rows)], 12, 1200)
+        self.assertIn("- Twice seen (seen 2×)\n", text)
+        self.assertIn("- Once", text)
+        for gone in (Q1, "2026-", "src:", "abcd1234"):
+            self.assertNotIn(gone, text)
 
     def test_no_hint_when_nothing_was_left_out(self) -> None:
         text = selfmodel.block([line("Only one", "2026-11-01")], 12, 1200)
@@ -154,9 +162,39 @@ class Learner(CardCase):
         self.learn({"self": [self.entry("Wants the refactor now over the small fix", Q3)]}, Q3)
         self.assertNotIn("superseded", self.read("self/values.md"))
 
-    def test_instruction_mentions_supersedes(self) -> None:
+    def test_instruction_mentions_supersedes_and_supports(self) -> None:
         text = "\n".join(learnio.instructions(self.cfg(), self.seg()))
         self.assertIn('"supersedes"', text)
+        self.assertIn('"supports"', text)
+
+    def test_supports_bumps_the_named_line_in_its_own_file(self) -> None:
+        self.learn({"self": [self.entry(TEXT, Q1)]}, Q1)
+        item = {"file": "decisions", "supports": TEXT.lower(), "quote": Q2}
+        out = self.learn({"self": [item]}, Q2)
+        self.assertEqual((out["written"], out["dropped"]), (["values"], {}))
+        self.assertEqual(selfmodel.parse(self.rows()[0]).seen, 2)
+        self.assertFalse(os.path.exists(self.vp("self/decisions.md")))
+
+    def test_supports_reinforces_an_old_line_with_a_pronoun_as_it_is(self) -> None:
+        old = '- Runs the release himself on Fridays · 2026-11-01 · src: user abcd1234 · "x y"'
+        self.write("self/values.md", "# Values\n\n" + old + "\n")
+        item = {"file": "values", "supports": "Runs the release himself on Fridays", "quote": Q2}
+        out = self.learn({"self": [item]}, Q2)
+        self.assertEqual((out["written"], out["dropped"]), (["values"], {}))
+        self.assertEqual(len(self.rows()), 1)
+        self.assertTrue(self.rows()[0].startswith(old[:-1]))
+        self.assertEqual(selfmodel.parse(self.rows()[0]).seen, 2)
+
+    def test_supports_an_unknown_line_is_dropped(self) -> None:
+        out = self.learn({"self": [{"file": "values", "supports": TEXT, "quote": Q1}]}, Q1)
+        self.assertEqual(out["dropped"], {"unsupported": 1})
+        self.assertFalse(os.path.exists(self.vp("self/values.md")))
+
+    def test_gendered_pronoun_is_dropped_and_text_is_tidied(self) -> None:
+        out = self.learn({"self": [self.entry("Runs the release himself on Fridays", Q1)]}, Q1)
+        self.assertEqual(out["dropped"], {"pronoun": 1})
+        self.learn({"self": [self.entry("prefers the small fix when time is short.", Q1)]}, Q1)
+        self.assertTrue(self.rows()[0].startswith("- Prefers the small fix when time is short · "))
 
 
 class Cli(WriteCase):
@@ -226,6 +264,16 @@ class Cli(WriteCase):
             [(c["status"], c["detail"]) for c in found],
             [("INFO", "1 lines (0 superseded), top line seen 2×")],
         )
+
+    def test_doctor_warns_when_a_stopped_arm_keeps_the_block_off(self) -> None:
+        self.prompt(Q1, "pid00002")
+        self.say("--evidence", Q1, TEXT)
+        put_arm(self.sb.state, "self", status="stopped")
+        _, out = self.juno("doctor", "--json", *self.sb.install_args())
+        found = [c for c in json.loads(out)["checks"] if c["name"] == "self"]
+        self.assertEqual([c["status"] for c in found], ["WARN"])
+        self.assertIn("arm self was stopped", found[0]["detail"])
+        self.assertIn("[self] inject = true", found[0]["detail"])
 
 
 if __name__ == "__main__":

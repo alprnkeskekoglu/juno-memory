@@ -211,6 +211,17 @@ class DoctorAllowPrefixes(WriteCase):
         self.put("notes/m.md", "case SSN-123456\n")
         self.assertEqual(self.privacy_status(), "WARN")
 
+    def test_allow_prefixes_work_without_jira_and_doctor_names_the_prefix(self) -> None:
+        self.put("notes/n.md", "case TC-123456 steps 1, 4\n")
+        _, out = self.juno("doctor", "--json", *self.sb.install_args())
+        found = [c["detail"] for c in json.loads(out)["checks"] if c["name"] == "privacy"]
+        hint = [d for d in found if "allow_prefixes" in d]
+        self.assertEqual(len(hint), 1, found)
+        self.assertIn("TC-<digits> (1)", hint[0])
+        self.assertNotIn("123456", hint[0])
+        self.set_config('[privacy]\nallow_prefixes = ["TC"]\n')
+        self.assertEqual(self.privacy_status(), "PASS")
+
 
 if __name__ == "__main__":
     unittest.main()
