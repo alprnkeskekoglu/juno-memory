@@ -170,12 +170,21 @@ def summary_text(files: Sequence[str]) -> str:
     return f"{total} lines ({gone} superseded), top line seen {top}×"
 
 
+def shown_line(line: str) -> str:
+    """A self line as the block shows it: the observation and its support, without the date,
+    source or quote. The quote is evidence for the file; in the block it only spent the budget
+    (a real vault fit 4 of 102 lines in 1,200 characters)."""
+    entry = parse(line)
+    seen = f" (seen {entry.seen}×)" if entry.seen > 1 else ""
+    return inject.neutralize(f"- {entry.text}{seen}")
+
+
 def block(files: Sequence[str], max_lines: int, max_chars: int) -> str:
     kept: list[str] = []
     rows = ranked(files)
     used = len(inject.CONTEXT_LABEL) + len(HEADER) + 2
     for line in rows:
-        shown = inject.neutralize(re.sub(r" · src: (?:user |import:memory/)\S+", "", line))
+        shown = shown_line(line)
         if len(kept) < max_lines and used + len(shown) + 1 <= max_chars:
             kept.append(shown)
             used += len(shown) + 1

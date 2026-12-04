@@ -82,13 +82,19 @@ class Block(unittest.TestCase):
         text = selfmodel.block(["\n".join(rows)], 3, 1200)
         self.assertEqual(text.count("\n- "), 3)
         self.assertTrue(text.rstrip().endswith("(+3 more in self/)"))
-        budget = len(selfmodel.HEADER) + 330
+        budget = len(selfmodel.HEADER) + 120
         small = selfmodel.block(["\n".join(rows)], 12, budget)
         self.assertLessEqual(len(small), budget)
-        for kept in small.splitlines():
-            if kept.startswith("- "):
-                self.assertIn('"', kept[-1:], kept)
         self.assertIn("more in self/)", small)
+
+    def test_block_shows_text_and_support_not_quote_or_date(self) -> None:
+        twice = line("Twice seen", "2026-10-01", "seen 2×", "last 2026-11-08")
+        rows = [twice, line("Once", "2026-11-09")]
+        text = selfmodel.block(["\n".join(rows)], 12, 1200)
+        self.assertIn("- Twice seen (seen 2×)\n", text)
+        self.assertIn("- Once", text)
+        for gone in (Q1, "2026-", "src:", "abcd1234"):
+            self.assertNotIn(gone, text)
 
     def test_no_hint_when_nothing_was_left_out(self) -> None:
         text = selfmodel.block([line("Only one", "2026-11-01")], 12, 1200)
