@@ -22,9 +22,9 @@ from tests import test_gotchas_fit as gotchas
 from tests import test_protocolsync as protocolsync
 from tests.support import REPO, decision_vault, fakeclaude
 from tests.support import legacy_vault as legacy
+from tests.support.doctor_rows import LANGUAGE_ROWS, QUOTE, Row, Setup
 from tests.support.write import WriteCase
 
-QUOTE = "this is the first typed prompt"
 COMMAND_RE = re.compile(r"\bjuno ([a-z]+)")
 LISTS_RE = re.compile(r"\b(lists?|shows?|pending)\b")
 SCANNED = (
@@ -36,6 +36,7 @@ SCANNED = (
     "juno/core/doctor_summary.py",
     "juno/core/doctor_fit.py",
     "juno/core/doctor_hubs.py",
+    "juno/core/doctor_language.py",
     "juno/core/doctor_decisions.py",
     "juno/core/doctor_links.py",
     "juno/core/doctor_pinned.py",
@@ -47,20 +48,6 @@ SCANNED = (
 )
 # Not scanned on purpose: `claude plugin ...` in the plugin and plugin cache messages is not
 # Juno's command, so a row cannot run it.
-
-Setup = Callable[[WriteCase], None]
-
-
-@dataclass(frozen=True)
-class Row:
-    key: str
-    needle: str  # the command as it is written in the doctor source literal
-    check: str  # doctor check name
-    marker: str  # a piece of the detail that picks this message out
-    argv: tuple[str, ...]
-    setup: Setup
-    lists: bool = False  # the command only lists: the message stays and says so
-
 
 def edit(case: WriteCase, rel: str, change: Callable[[str], str]) -> None:
     case.put(rel, change(case.get(rel)))
@@ -495,7 +482,7 @@ ROWS = (
         id_finding,
         lists=True,
     ),
-)
+) + LANGUAGE_ROWS
 
 
 def literals(path: str) -> list[str]:

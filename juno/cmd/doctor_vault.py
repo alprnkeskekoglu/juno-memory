@@ -31,6 +31,7 @@ from juno.core import (
     doctor_decisions,
     doctor_fit,
     doctor_hubs,
+    doctor_language,
     doctor_links,
     doctor_pinned,
     doctor_profiles,
@@ -278,6 +279,7 @@ def content_checks(
         text = view.read(f"knowledge/{name}")
         knowledge[name] = (text, bool(fm_items(parse_frontmatter(text)[0], "sources")))
     out += dv.knowledge_checks(knowledge)
+    out += doctor_language.language_checks(files)
     out += doctor_topics.untriggered(
         {name: text for name, (text, _) in knowledge.items()}, cfg.get_str("language", "preset")
     )
