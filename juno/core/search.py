@@ -6,7 +6,7 @@ import unicodedata
 from collections import Counter
 from typing import Any
 
-from juno.core import trstem, vaultfmt
+from juno.core import fold, trstem, vaultfmt
 
 STRIDE = 10000
 PASSAGE_TARGET = 900
@@ -48,7 +48,7 @@ def bm25_weights(keys_weight: float) -> tuple[float, ...]:
 
 
 def fold_text(text: str, preset: str = "none") -> str:
-    return text.translate(TR_I) if preset == "tr" else text
+    return text.translate(TR_I) if fold.turkish(preset) else text
 
 
 @functools.lru_cache(maxsize=4096)
@@ -59,7 +59,7 @@ def fold_char(ch: str, tr: bool) -> str:
 
 
 def fold_same_length(text: str, preset: str = "none") -> str:
-    tr = preset == "tr"
+    tr = fold.turkish(preset)
     return "".join(fold_char(c, tr) for c in text)
 
 

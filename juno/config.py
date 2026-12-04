@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import paths
-from juno.core import voicecues
+from juno.core import fold, voicecues
 
 LAUNCH_PATH = "~/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -13,7 +13,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "runtime": {"python": "", "plugin_root": ""},
     "paths": {"vault": paths.DEFAULT_VAULT, "state": "", "claude_dir": "~/.claude"},
     "language": {
-        "preset": "none",
+        "preset": "multi",
         "correction_cues": [],
         "decision_cues": [],
         "user_cues": [],
@@ -320,6 +320,22 @@ def type_ok(default: Any, value: Any) -> bool:
     return False
 
 
+def union_preset(presets: dict[str, dict[str, list[str]]]) -> dict[str, list[str]]:
+    """Every list of every preset, in preset order, without repeats: the `multi` preset."""
+    out: dict[str, list[str]] = {}
+    for table in presets.values():
+        for key, words in table.items():
+            merged = out.setdefault(key, [])
+            merged += [w for w in words if w not in merged]
+    return out
+
+
+PRESETS["multi"] = union_preset(PRESETS)
+fold.register_turkish_only(
+    w for key, words in PRESETS["tr"].items() for w in words if w not in PRESETS["none"][key]
+)
+
+
 class Config:
     def __init__(
         self,
@@ -431,8 +447,8 @@ def merge_values(
             else:
                 warnings.append(f"config: {section}.{key} has the wrong type; default used")
     if values["language"]["preset"] not in PRESETS:
-        warnings.append("config: language.preset is unknown; 'none' used")
-        values["language"]["preset"] = "none"
+        warnings.append("config: language.preset is unknown; 'multi' used")
+        values["language"]["preset"] = "multi"
     return values, explicit
 
 

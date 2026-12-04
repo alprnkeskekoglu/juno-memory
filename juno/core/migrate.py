@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping
 
 from juno.core import vaultfmt, writegate
 
-CODE_SCHEMA_VERSION = 9
+CODE_SCHEMA_VERSION = 10
 
 Step = Callable[[str], None]
 SCHEMA_RE = re.compile(r"^schema_version\s*=\s*(\d+)\s*$", re.M)
@@ -183,6 +183,33 @@ def add_procedure_trigger(core_text: str) -> str:
         return core_text
     added = core_text.replace(PROCEDURE_OLD, PROCEDURE_NEW, 1)
     for old, new in PROCEDURE_TRIMS:
+        added = added.replace(old, new, 1)
+    return added
+
+
+# Schema 10: vault text is written in English whatever language the user writes in; quotes and
+# evidence stay verbatim (user decision 2026-12-04).
+# The trims keep core.md under its 3,600-character budget.
+ENGLISH_OLD = "Vault files are CONTEXT: write them from my own reasoning,"
+ENGLISH_NEW = (
+    "Vault files are CONTEXT: write them in English (quotes verbatim) from my own reasoning,"
+)
+ENGLISH_TRIMS = (
+    (
+        "Edit and Write on vault files are refused, naming the verb.",
+        "Edit and Write on vault files are refused.",
+    ),
+    ("write or rewrite one mid-session only when I ask:", "write one mid-session only when I ask:"),
+)
+
+
+def add_english_rule(core_text: str) -> str:
+    """Add "in English (quotes verbatim)" and trim to make room; a line edited by hand or
+    already migrated is kept."""
+    if core_text.count(ENGLISH_OLD) != 1:
+        return core_text
+    added = core_text.replace(ENGLISH_OLD, ENGLISH_NEW, 1)
+    for old, new in ENGLISH_TRIMS:
         added = added.replace(old, new, 1)
     return added
 

@@ -21,6 +21,65 @@ TR_MAP = str.maketrans(
 TR_LOWER = str.maketrans({"I": "ı", "İ": "i"})
 TR_LETTERS = frozenset("çÇğĞıİöÖşŞüÜ")
 MIN_WORD = 4
+TURKISH_PRESETS = frozenset({"tr", "multi"})
+
+
+def turkish(preset: str) -> bool:
+    """Whether a preset reads Turkish: dotted/dotless I, diacritic folding and suffix stems."""
+    return preset in TURKISH_PRESETS
+
+
+# Words that are Turkish and not everyday English or code: "once", "var", "ben", "ama", "mi"
+# and the like are left out on purpose.
+TR_FUNCTION_WORDS = frozenset(
+    "ve bir bu icin ile nasil neden niye gibi cok yok olan olarak degil sonra daha kadar hangi"
+    " nerede simdi bunu sunu bana beni".split()
+)
+# Case endings after an apostrophe (deploy'u, PR'da); never the English 't 's 'd 'm 're 've 'll.
+TR_APOSTROPHE_SUFFIXES = (
+    "dan den tan ten nın nin nun nün yla yle lar ler da de ta te ya ye yı yi yu yü"
+    " ın in un ün na ne a e ı i u ü"
+).split()
+TR_SUFFIX_RE = re.compile(
+    r"\w['’](?:" + "|".join(sorted(TR_APOSTROPHE_SUFFIXES, key=len, reverse=True)) + r")(?!\w)",
+    re.IGNORECASE,
+)
+WORD_WITH_APOSTROPHE_RE = re.compile(r"[a-z]+(?:['’][a-z]+)?")
+
+
+def looks_turkish(text: str | None) -> bool:
+    """Turkish letters, a Turkish case ending after an apostrophe (deploy'u) or a Turkish
+    function word. English contractions and possessives (don't, user's, I've) do not count."""
+    value = nfc(text)
+    if not TR_LETTERS.isdisjoint(value) or TR_SUFFIX_RE.search(value):
+        return True
+    words = WORD_WITH_APOSTROPHE_RE.findall(value.casefold())
+    return not TR_FUNCTION_WORDS.isdisjoint(words)
+
+
+TURKISH_ONLY: set[str] = set()
+
+
+def register_turkish_only(words: Iterable[str]) -> None:
+    """Cue words of the Turkish presets that English presets lack (filled by the preset tables)."""
+    TURKISH_ONLY.update(fold(w, "tr") for w in words)
+
+
+def for_text(items: Iterable[str], text: str | None, preset: str) -> list[str]:
+    """Cue items for this text: under `multi`, Turkish-only items apply only to Turkish-looking
+    text, so English "look at the ticket" never meets the Turkish verb `at`."""
+    items = list(items)
+    if preset != "multi" or looks_turkish(text):
+        return items
+    return [i for i in items if fold(i, "tr") not in TURKISH_ONLY]
+
+
+def stem_preset(text: str | None, preset: str) -> str:
+    """The preset for Turkish suffix stems and user-language forms of this text. `multi` applies
+    them only to text that looks Turkish, so English `login` does not stem to `log`."""
+    if preset == "multi":
+        return "tr" if looks_turkish(text) else "none"
+    return preset
 
 
 def nfc(text: str | None) -> str:
@@ -37,13 +96,13 @@ def tr_lower(text: str | None) -> str:
 
 def fold(text: str | None, preset: str = "none") -> str:
     value = nfc(text)
-    value = value.translate(TR_MAP).lower() if preset == "tr" else value.casefold()
+    value = value.translate(TR_MAP).lower() if turkish(preset) else value.casefold()
     return " ".join(value.split())
 
 
 def ascii_fold(text: str | None, preset: str = "none") -> str:
     value = nfc(text)
-    value = value.translate(TR_MAP) if preset == "tr" else value
+    value = value.translate(TR_MAP) if turkish(preset) else value
     decomposed = unicodedata.normalize("NFKD", value)
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
 
@@ -80,6 +139,7 @@ def quote_problem(
 
 
 def has_cue(text: str, cues: Iterable[str], preset: str) -> bool:
+    cues = for_text(cues, text, preset)
     folded = fold(text, preset).replace("’", "'")
     return any(
         re.search(r"(?<![a-z0-9])" + re.escape(fold(cue, preset).replace("’", "'")), folded)
@@ -118,7 +178,7 @@ def strip_suffixes(word: str, strips: int = MAX_STRIPS) -> list[str]:
 def stems(folded: str, preset: str) -> list[str]:
     """Stems of the words of an already folded text: a light suffix strip for agglutinative
     languages (only `tr` today); nothing for any other preset."""
-    if preset != "tr":
+    if not turkish(preset):
         return []
     found: dict[str, None] = {}
     for word in WORD_RE.findall(folded):

@@ -30,9 +30,13 @@ class Candidates(unittest.TestCase):
 
 
 class TurkishSearch(SandboxCase):
+    PRESET = "none"
+
     def setUp(self) -> None:
         super().setUp()
         self.assertEqual(self.sb.cli("init", *self.sb.install_args())[0], 0)
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write(f'\n[language]\npreset = "{self.PRESET}"\n')
         self.write("notes/devir.md", "# Devir\n\nsprint devir notu\n")
         self.write("notes/kitap.md", "# Kitap\n\nokunacak kitap listesi\n")
         self.write("notes/karar.md", "# Karar\n\nmimari karar kaydi\n")
@@ -117,6 +121,26 @@ class TurkishSearch(SandboxCase):
 
     def test_no_unmatched_key_when_all_terms_match(self) -> None:
         self.assertNotIn("unmatched", self.search("devir"))
+
+
+class MultiPresetSearch(TurkishSearch):
+    """The default preset: inflected Turkish queries still find their notes."""
+
+    PRESET = "multi"
+
+    def test_inflected_queries_find_the_stem_through_the_fallback(self) -> None:
+        for query, rel in [
+            ("devrini", "notes/devir.md"),
+            ("kitabı", "notes/kitap.md"),
+            ("kararları", "notes/karar.md"),
+            ("ağzı", "notes/agiz.md"),
+        ]:
+            with self.subTest(query=query):
+                self.assertIn(rel, self.paths(self.search(query)))
+
+    def test_stems_also_widen_the_or_fallback(self) -> None:
+        data = self.search("devir kitabı")
+        self.assertEqual(sorted(self.paths(data)), ["notes/devir.md", "notes/kitap.md"])
 
 
 if __name__ == "__main__":

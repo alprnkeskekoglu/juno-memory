@@ -11,8 +11,8 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import fs, interpreter, nativescan, schedule, vault
-from juno.cmd import common, import_memory
-from juno.cmd.common import say
+from juno.cmd import common, import_memory, initui
+from juno.cmd.initui import say
 from juno.core import interp, migrate, settings_merge, shim, tomlio
 from juno.core.errors import Refused
 
@@ -188,11 +188,8 @@ STYLE_MARKER = "output-style-asked"
 BAND_MARKER = "status-band-asked"
 IMPORT_MARKER = "memory-import-asked"
 JIRA_MARKER = "jira-asked"
-LANGUAGE_MARKER = "language-asked"
-LANGUAGE_CHOICES = {"1": "none", "2": "tr"}
-LANGUAGE_NAMES = {"none": "English", "tr": "Turkish"}
 TICKET_DIRS = frozenset({"tasks"})  # created on the first ticket write, only with [jira]
-PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9_]+$")  # two characters at least: "n" is no prefix
 STYLE_CHOICES = {
     "1": "juno:juno-calm",
     "2": "juno:juno-normal",
@@ -221,7 +218,7 @@ def offer_stale_fix(cfg: config.Config, env: Mapping[str, str]) -> None:
         f"(model calls, at most ${budget:g} a week) [y/N] "
     )
     try:
-        answer = input(question).strip().lower()
+        answer = input(initui.ask(question)).strip().lower()
     except EOFError:
         answer = ""
     fs.atomic_write(marker, b"asked\n", 0o600)
@@ -237,51 +234,6 @@ def offer_stale_fix(cfg: config.Config, env: Mapping[str, str]) -> None:
             say(line)
     except Refused as error:
         say(f"stale fixer: not scheduled ({error}); then run juno schedule install stale-weekly")
-
-
-def locale_preset(env: Mapping[str, str]) -> str:
-    """The preset the system locale suggests: "tr" for a tr_* locale, else "none"."""
-    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
-        value = env.get(name, "")
-        if value:
-            return "tr" if value.lower().startswith("tr") else "none"
-    return "none"
-
-
-def offer_language(cfg: config.Config, env: Mapping[str, str]) -> None:
-    current = cfg.get_str("language", "preset")
-    later = "set [language] preset in juno.toml"
-    if ("language", "preset") in cfg.explicit:
-        say(f"language: {LANGUAGE_NAMES.get(current, current)} ({current})")
-        return
-    suggested = locale_preset(env)
-    marker = os.path.join(cfg.state, LANGUAGE_MARKER)
-    if not interactive() or os.path.exists(marker):
-        hint = f' (your locale suggests preset = "{suggested}")' if suggested != "none" else ""
-        say(f"language: English; for another language you write in, {later}{hint}")
-        return
-    default = next(k for k, v in LANGUAGE_CHOICES.items() if v == suggested)
-    question = (
-        "Which language do you write to Claude in? Juno then understands your corrections "
-        "and decisions and matches words with or without accents. "
-        f"1) English  2) Turkish [{default}]: "
-    )
-    try:
-        answer = input(question).strip() or default
-    except EOFError:
-        answer = ""
-    fs.atomic_write(marker, b"asked\n", 0o600)
-    preset = LANGUAGE_CHOICES.get(answer)
-    if preset is None:
-        say(f"language: left as English; change it later: {later}")
-        return
-    if preset == "none":
-        say("language: English")
-        return
-    text = (fs.read_bytes(cfg.path) or b"").decode("utf-8")
-    text = tomlio.set_table_str(text, "language", "preset", preset)
-    fs.atomic_write(cfg.path, text.encode("utf-8"), 0o600)
-    say(f'config: [language] preset = "{preset}"')
 
 
 def parse_prefixes(raw: str) -> tuple[list[str], list[str]]:
@@ -313,7 +265,7 @@ def offer_jira(cfg: config.Config) -> None:
         "without it cards and the backlog go by repo. [y/N] "
     )
     try:
-        answer = input(question).strip().lower()
+        answer = input(initui.ask(question)).strip().lower()
     except EOFError:
         answer = ""
     if answer not in ("y", "yes"):
@@ -321,8 +273,8 @@ def offer_jira(cfg: config.Config) -> None:
         say(f"jira: off; turn it on later: {later}")
         return
     try:
-        raw = input("Ticket key prefixes, comma separated (e.g. ABC, OPS): ")
-        base = input("Jira base URL for ticket links (e.g. https://acme.atlassian.net, or empty): ")
+        raw = input(initui.ask("Ticket key prefixes, comma separated (e.g. ABC, OPS): "))
+        base = input(initui.ask("Jira base URL (e.g. https://acme.atlassian.net, or empty): "))
     except EOFError:
         raw, base = "", ""
     prefixes, bad = parse_prefixes(raw)
@@ -344,28 +296,119 @@ def offer_jira(cfg: config.Config) -> None:
     say("config: [jira] prefixes = " + ", ".join(prefixes))
 
 
-def offer_status_band(cfg: config.Config, settings: str) -> None:
+def offer_status_band(cfg: config.Config, settings: str) -> bool:
+    """Ask about the status band; True when the user wants it and it is not installed yet."""
     keys = installed_plugins(settings)
     if any(key.startswith("juno-ui@") for key in keys):
         say("status band: juno-ui is installed")
-        return
+        return False
     marketplace = not any(key.startswith("juno@") for key in keys)
     command = install_command(common.UI_PLUGIN_ID, marketplace)
     marker = os.path.join(cfg.state, BAND_MARKER)
     if not interactive() or os.path.exists(marker):
         say(f"status band: optional; install with: {command}")
-        return
+        return False
     question = "Show the Juno status band above the prompt (model, limits, card, agents)? [Y/n] "
     try:
-        answer = input(question).strip().lower()
+        answer = input(initui.ask(question)).strip().lower()
     except EOFError:
         answer = "n"
     fs.atomic_write(marker, b"asked\n", 0o600)
     if answer in ("", "y", "yes"):
         say(f"status band: run: {command}")
-    else:
-        later = install_command(common.UI_PLUGIN_ID, False)
-        say(f"status band: left off; install later with {later}")
+        return True
+    later = install_command(common.UI_PLUGIN_ID, False)
+    say(f"status band: left off; install later with {later}")
+    return False
+
+
+def default_claude(args: argparse.Namespace, cfg: config.Config) -> bool:
+    """Init writes to the user's own Claude setup: no --claude-settings, no claude_dir override."""
+    chosen = getattr(args, "claude_settings", None)
+    # `claude` follows CLAUDE_CONFIG_DIR, Juno's settings path does not: never split the two.
+    elsewhere = bool(cfg.env.get("CLAUDE_CONFIG_DIR"))
+    return not chosen and not elsewhere and ("paths", "claude_dir") not in cfg.explicit
+
+
+def plugin_commands(settings: str, band: bool) -> list[list[str]]:
+    """The `claude plugin` argv lists still needed: marketplace, juno, and the band if wanted."""
+    keys = installed_plugins(settings)
+    wanted = [common.PLUGIN_ID] if not any(k.startswith("juno@") for k in keys) else []
+    if band and not any(k.startswith("juno-ui@") for k in keys):
+        wanted.append(common.UI_PLUGIN_ID)
+    if not wanted:
+        return []
+    known = any(k.endswith("@" + common.MARKETPLACE) for k in keys)
+    add = [] if known else [["claude", "plugin", "marketplace", "add", paths.plugin_root()]]
+    return add + [["claude", "plugin", "install", w] for w in wanted]
+
+
+def offer_plugin_install(
+    args: argparse.Namespace, cfg: config.Config, settings: str, band: bool
+) -> list[str]:
+    """In a real terminal on the user's own setup, install the plugins with `claude`. Returns the
+    commands still to run by hand (empty when everything is installed)."""
+    commands = plugin_commands(settings, band)
+    if not commands:
+        return []
+    shown = [
+        " ".join(c[:-1]) + f' "{c[-1]}"' if c[2] == "marketplace" else " ".join(c)
+        for c in commands
+    ]
+    own = default_claude(args, cfg) and initui.claude_on_path()
+    if not (initui.fancy() and interactive() and own):
+        return shown
+    try:
+        answer = input(initui.ask("Install the Claude Code plugin now? [Y/n] "))
+        answer = answer.strip().lower()
+    except EOFError:
+        answer = "n"
+    if answer not in ("", "y", "yes"):
+        return shown
+    added = True
+    for index, (argv, text) in enumerate(zip(commands, shown, strict=True)):
+        with initui.spinner(f"{' '.join(argv[1:3])} {argv[-1].split('/')[-1]}"):
+            done, last = initui.run_claude(argv)
+        if argv[2] == "marketplace":
+            added = done  # an add that fails may only mean "already added": the install decides
+            continue
+        if not done:
+            say(f"Juno: {text} failed: {last}")
+            rest = shown[index:]
+            return rest if added or rest[0] == shown[0] else [shown[0], *rest]
+        print(initui.ok("Plugin", argv[-1]))
+    return []
+
+
+LANGUAGE_NAMES = {"multi": "English + Turkish", "tr": "Turkish", "none": "English"}
+
+
+def summary(
+    cfg: config.Config, settings: str, pending: list[str], wanted: bool
+) -> None:
+    try:
+        data = settings_merge.parse(fs.read_bytes(settings) or b"")
+    except (ValueError, settings_merge.SettingsError):
+        data = {}
+    style = data.get("outputStyle")
+    keys = installed_plugins(settings)
+    plugin = any(k.startswith("juno@") for k in keys)
+    band = any(k.startswith("juno-ui@") for k in keys)
+    styled = style in OUTPUT_STYLES
+    prefixes = cfg.get_list("jira", "prefixes")
+    stale = cfg.get_bool("stale", "auto_fix")
+    preset = cfg.get_str("language", "preset")
+    rows = [
+        ("Plugin", "installed" if plugin else "not yet", plugin),
+        ("Status band", "on" if band else ("after install" if wanted else "off"), band),
+        ("Style", str(style).removeprefix("juno:juno-") if styled else "Claude's default", styled),
+        ("Jira", ", ".join(prefixes) if prefixes else "off", bool(prefixes)),
+        ("Stale fixer", "on, Sundays" if stale else "off", stale),
+        ("Languages", LANGUAGE_NAMES.get(preset, preset), True),
+        ("Vault", initui.tilde(cfg.vault), True),
+    ]
+    steps = [f"run: {c}" for c in pending] + ["restart Claude Code, then just talk to it"]
+    initui.summary(rows, steps)
 
 
 def offer_memory_import(cfg: config.Config, dry: bool = False) -> None:
@@ -384,7 +427,7 @@ def offer_memory_import(cfg: config.Config, dry: bool = False) -> None:
         say(f"memory import: {seen}; import them later with: {later}")
         return
     try:
-        answer = input(f"{seen}. Import them into Juno? [Y/n] ").strip().lower()
+        answer = input(initui.ask(f"{seen}. Import them into Juno? [Y/n] ")).strip().lower()
     except EOFError:
         answer = "n"
     fs.atomic_write(marker, b"asked\n", 0o600)
@@ -423,7 +466,7 @@ def offer_output_style(cfg: config.Config, settings: str) -> None:
         return
     question = "Juno style: 1) calm  2) normal  3) playful  4) none (Claude's default) [4]: "
     try:
-        answer = input(question).strip()
+        answer = input(initui.ask(question)).strip()
     except EOFError:
         answer = ""
     fs.atomic_write(marker, b"asked\n", 0o600)
@@ -494,6 +537,8 @@ def migrate_output_style(cfg: config.Config, settings: str, dry_run: bool) -> in
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     dry = bool(args.dry_run)
     cfg = config.load(env)
+    if initui.fancy():
+        initui.banner()
     found = interpreter.discover(env)
     if found is None:
         floor = f"{interp.FLOOR[0]}.{interp.FLOOR[1]}"
@@ -526,14 +571,21 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     refused = init_shim(cfg, common.bin_dir(args, cfg), manifest, dry)
     if refused:
         say("Juno: " + refused)
-    say(plugin_status(settings))
+    status = plugin_status(settings)
+    covered = initui.fancy() and not dry and not refused  # the summary names the commands
+    if not (covered and status.startswith("plugin: not installed")):
+        say(status)
     if dry and not refused:
         offer_memory_import(cfg, True)
     if not dry and not refused:
-        offer_status_band(config.load(env), settings)
+        if initui.fancy() and interactive():
+            initui.section("A few choices")
+        band = offer_status_band(config.load(env), settings)
         offer_output_style(config.load(env), settings)
-        offer_language(config.load(env), env)
         offer_jira(config.load(env))
         offer_stale_fix(config.load(env), env)
         offer_memory_import(config.load(env))
+        pending = offer_plugin_install(args, config.load(env), settings, band)
+        if initui.fancy():
+            summary(config.load(env), settings, pending, band)
     return 2 if refused else 0

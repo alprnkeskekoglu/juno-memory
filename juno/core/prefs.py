@@ -118,7 +118,8 @@ def exposed(message: str, pref: Pref, preset: str) -> bool:
 def words(text: str, preset: str, stopwords: Iterable[str]) -> set[str]:
     found = fold.meaningful_words(text, preset, stopwords)
     folded = fold.fold(text, preset)
-    return found | {s for s in fold.stems(folded, preset) if len(s) >= fold.MIN_WORD}
+    stem = fold.stem_preset(text, preset)
+    return found | {s for s in fold.stems(folded, stem) if len(s) >= fold.MIN_WORD}
 
 
 @dataclass(frozen=True)

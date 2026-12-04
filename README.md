@@ -164,7 +164,7 @@ All of these are off unless you turn them on.
    ./bin/juno init
    ```
 
-   `init` can be run again safely; in a terminal it asks a few optional questions once (status band, output style, the language you write in, Jira, stale fixer, and importing Claude's own memory). Use `./bin/juno init --dry-run` to preview. It does exactly this:
+   `init` can be run again safely; in a terminal it asks a few optional questions once (status band, output style, Jira, stale fixer, and importing Claude's own memory). Use `./bin/juno init --dry-run` to preview. It does exactly this:
 
    - writes `juno.toml` (default `~/.config/juno/juno.toml`) with the interpreter and plugin root;
    - creates the state directory (on macOS `~/Library/Application Support/juno`, elsewhere `~/.local/state/juno`);
@@ -172,11 +172,11 @@ All of these are off unless you turn them on.
    - merges a small set of entries into `~/.claude/settings.json`: the vault as an additional directory, read and edit permissions for it, a deny on editing `rules/` and `.git/`, and `autoMemoryEnabled: false`. The original file is backed up first and every added entry is recorded in `install-manifest.json`;
    - installs a `juno` command at `~/.local/bin/juno`. Make sure that directory is on your PATH.
 
-   When an existing vault has an older schema, `init` stops and points to `juno migrate`. In a terminal it also asks optional questions at the end: the output style, the language you write to Claude in (the default follows your system locale), whether you track work in Jira, and the weekly stale fixer (the others default to off), and the memory import below (defaults to yes).
+   When an existing vault has an older schema, `init` stops and points to `juno migrate`. In a terminal it also asks optional questions at the end: the output style, whether you track work in Jira, and the weekly stale fixer (all default to off), and the memory import below (defaults to yes).
 
    Because `init` turns Claude's own auto memory off, it also looks at `~/.claude/projects/*/memory/`. If Claude had remembered notes there, it asks once `Claude's own memory has N notes in M projects. Import them into Juno? [Y/n]`. Run it later with `juno import-memory` (`--dry-run` to preview). Project and reference notes go straight into the vault; feedback notes only become rule candidates and user notes self candidates (lines for `self/communication.md`), and you approve them all with one question at your next session start. Your original files stay untouched and `juno undo --run <id>` reverts the vault writes.
 
-3. Install the plugin in Claude Code. `init` prints the exact commands; they look like this:
+3. Install the plugin in Claude Code. In a terminal, `init` offers to do it for you (`Install the Claude Code plugin now? [Y/n]`) and runs these commands with a spinner; otherwise it prints them, and they look like this:
 
    ```sh
    claude plugin marketplace add "<path to this repository>"
@@ -185,11 +185,13 @@ All of these are off unless you turn them on.
 
    In a terminal, `init` also asks once whether you track work in Jira. Say yes and give your ticket key prefixes (and, optionally, the base URL) to get a file per ticket (`tasks/<KEY>.md`); say no and Juno works by repo and backlog only. You can set `[jira] prefixes` in `juno.toml` later.
 
-   In a terminal, `init` also asks once whether to show the optional Juno status band (the `juno-ui` plugin) and prints its command: `claude plugin install juno-ui@juno-local`.
+   In a terminal, `init` also asks once whether to show the optional Juno status band (the `juno-ui` plugin); a yes adds `claude plugin install juno-ui@juno-local` to the commands above.
+
+   In a terminal `init` draws a small logo, marks each step with a check, and ends with a summary box of what is on and off and what to do next. Set `NO_COLOR=1` (or pipe the output) for the plain line-per-step output scripts read.
 
 4. Check the result with `juno doctor`.
 
-To remove Juno, run `juno uninstall`. It reverts exactly what `init` changed in your Claude settings (it restores the original bytes when nothing else touched the file, otherwise it removes only the recorded entries), and removes the `juno` command. It never deletes your vault or the state directory. Remove the plugin itself with `claude plugin uninstall juno@juno-local`.
+To remove Juno, run `juno uninstall`. It reverts exactly what `init` changed in your Claude settings (it restores the original bytes when nothing else touched the file, otherwise it removes only the recorded entries), and removes the `juno` command. It never deletes your vault or the state directory. Remove the plugin itself, also when `init` installed it for you, with `claude plugin uninstall juno@juno-local` (and `juno-ui@juno-local`).
 
 ## First steps
 
@@ -220,7 +222,7 @@ Settings live in `juno.toml`. Every key has a default and nothing is required. T
 | `[repos] roots` | `["~/projects", "~/code", "~/src"]` (optional) | folders whose subfolders are treated as repos (each only when it exists). Without it Juno treats any git repo a session works in as a repo, except your home folder, the vault, scratch folders and `[repos] exclude` names |
 | `[thresholds] silent_days`, `silent_sessions` | `3`, `3` | `juno doctor` (and one SessionStart line a week) says so when at least `silent_sessions` meaningful sessions in the last `silent_days` days produced no card run, stub or write; `silent_sessions = 0` turns it off. Edits count toward "meaningful" only when the session ran in a git repo (not your home folder, the vault or a scratch folder) |
 | `[thresholds] refusal_warn_7d` | `10` | `juno doctor` warns when this many writes were refused in 7 days and they outnumber the writes that went through |
-| `[language] preset` | `none` | `tr` adds Turkish folding and cues; `juno init` asks once, suggesting `tr` for a `tr_*` locale |
+| `[language] preset` | `multi` | `multi` hears every supported language at once (English and Turkish cues, Turkish folding), since one person often writes in more than one; `none` is English only, `tr` Turkish-first |
 | `[threads] gh_owner` | `""` | GitHub owner for pull request lookups. Empty means no `gh` call |
 | `[handoff] mode` | `end` | `end` writes the card at session end; `reminder` only reminds the assistant to write one |
 | `[caps] run_max` | `100` | vault writes allowed per session |
