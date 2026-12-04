@@ -118,3 +118,26 @@ class MigrateTenToEleven(CardE2E):
         self.assertEqual((row["status"], row["error"]), ("ok", None), row)
         (card,) = self.cards("alpha")
         self.assert_card(card, self.session_id())
+
+
+@e2e
+class SelfBlockGrowsIntoSpareRoom(Case):
+    def test_a_line_past_the_usual_twelve_reaches_the_model(self) -> None:
+        marker = self.token("SELF")
+        quote = "I would rather keep the review comments short and concrete"
+        rows = []
+        for day in range(20, 0, -1):
+            text = f"Prefers short review comments, point {day}"
+            if day == 5:  # sixteenth newest: past the usual 12 lines
+                text += f" and marker {marker}"
+            rows.append(f'- {text} · 2026-11-{day:02d} · src: user abcd1234 · "{quote}"\n')
+        self.write("self/values.md", "# Values\n\n" + "".join(rows))
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write("\n[self]\ninject = true\n")
+        run = self.go(
+            "Your Juno context has a working-style line with a marker that starts with JUNO-SELF. "
+            "Reply with that marker only."
+        )
+        start = self.contexts(run, "SessionStart")[0]
+        self.assertIn(marker, start)
+        self.assertIn(marker, run.result)
