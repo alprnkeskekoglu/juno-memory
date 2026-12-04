@@ -3,7 +3,7 @@ import time
 
 from juno import config
 from juno.adapters import decisionmoveio, fs, protocolio
-from juno.core import cardfmt, migrate, prefs, taskfile, writegate
+from juno.core import cardfmt, exactlinks, links, migrate, prefs, taskfile, writegate
 
 
 def stale_exception(vault: str) -> None:
@@ -94,6 +94,28 @@ def quote_and_cap_text(vault: str) -> None:
     _replace_in(vault, "core.md", migrate.CAPS_OLD, migrate.CAPS_NEW)
 
 
+def exact_vault_links(vault: str) -> None:
+    """Schema 12: bare links to a file name more than one file shares are written as the path
+    Juno already resolved them to (`exactlinks`), so every reader of the vault agrees."""
+    from juno.adapters import linksio
+
+    names = [relpath for relpath, _, _ in linksio.walk(vault)]
+    index = links.build_index(names)
+    changed = files = 0
+    for rel in names:
+        if not exactlinks.applies(rel):
+            continue
+        path = os.path.join(vault, *rel.split("/"))
+        text = (fs.read_bytes(path) or b"").decode("utf-8", "replace")
+        new, count = exactlinks.exact(text, index)
+        if count:
+            fs.atomic_write(path, new.encode("utf-8"))
+            changed += count
+            files += 1
+    if changed:
+        print(f"migrate: {changed} links to a shared file name made exact in {files} files")
+
+
 def card_link_reasons(vault: str) -> None:
     _replace_in(vault, "core.md", migrate.LINKS_FORMAT_OLD, migrate.LINKS_FORMAT_NEW)
     _replace_in(vault, "core.md", migrate.LINKS_CMD_OLD, migrate.LINKS_CMD_NEW)
@@ -154,6 +176,7 @@ STEPS: dict[int, migrate.Step] = {
     7: rules_one_policy,
     8: procedure_trigger,
     9: english_vault,
+    11: exact_vault_links,
 }
 
 

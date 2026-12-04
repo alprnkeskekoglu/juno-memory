@@ -121,5 +121,28 @@ class Pairs(unittest.TestCase):
         self.assertEqual(pitfalldup.pairs(text), [])
 
 
+class Relevant(unittest.TestCase):
+    def test_lines_closest_to_the_digest_come_first_without_evidence(self) -> None:
+        rows = [
+            "# Pitfalls",
+            line("The release script needs the staging profile before it uploads artifacts"),
+            line("A mocked clock in the billing tests hides the timezone bug at month end"),
+            line("The docker build cache keeps a stale lockfile after a dependency bump"),
+        ]
+        shown = pitfalldup.relevant(rows, "billing tests failed at month end in the timezone", 400)
+        self.assertTrue(shown.startswith("- A mocked clock in the billing tests"), shown)
+        self.assertNotIn("segment", shown)
+        self.assertEqual(shown.count("\n- ") + 1, 3)
+
+    def test_the_limit_keeps_whole_lines(self) -> None:
+        rows = [line(f"Pitfall number {n} about a long running deploy step " * 2) for n in range(9)]
+        shown = pitfalldup.relevant(rows, "deploy", 300)
+        self.assertLessEqual(len(shown), 300)
+        self.assertTrue(all(x.startswith("- ") for x in shown.splitlines()))
+
+    def test_no_lines_gives_nothing(self) -> None:
+        self.assertEqual(pitfalldup.relevant(["# Pitfalls", ""], "anything", 300), "")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -87,7 +87,7 @@ class Init(SandboxCase):
         self.init()
         with open(os.path.join(self.sb.vault, "juno-brain.toml"), "rb") as handle:
             data = tomllib.load(handle)
-        self.assertEqual(data["schema_version"], 11)
+        self.assertEqual(data["schema_version"], 12)
         self.assertRegex(str(data["created"]), r"^\d{4}-\d{2}-\d{2}$")
         self.assertTrue(os.path.isfile(os.path.join(self.sb.vault, "core.md")))
         self.assertEqual(os.path.getsize(os.path.join(self.sb.vault, "rules", "global.md")), 0)
@@ -142,7 +142,7 @@ class Init(SandboxCase):
     def test_newer_schema_refused(self) -> None:
         self.init()
         with open(os.path.join(self.sb.vault, "juno-brain.toml"), "w", encoding="utf-8") as handle:
-            handle.write("schema_version = 12\n")
+            handle.write("schema_version = 13\n")
         self.assertEqual(self.init()[0], 2)
 
     def test_dry_run_writes_nothing(self) -> None:

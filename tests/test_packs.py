@@ -203,6 +203,24 @@ class RenderPack(unittest.TestCase):
         self.assertIn("Did a thing", first)
         self.assertNotIn("Did a thing", again)
 
+    def test_a_ticket_pack_shows_its_own_cards_before_newer_mentions(self) -> None:
+        def card(day: str, key: str, seg: str, tickets: str, body: str) -> str:
+            return (
+                f"## 2026-10-{day} 10:00 · {key} · work · {seg}\nRepos: a\nTickets: {tickets}\n"
+                f"{body}\nLearned: none\n\n"
+            )
+
+        view = vault(
+            handoffs__ABC_1="# H\n\n" + card("01", "ABC-1", "aaaa0001", "ABC-1", "Own older work."),
+            handoffs__ABC_2="# H\n\n"
+            + card("05", "ABC-2", "aaaa0002", "ABC-2, ABC-1", "Other work A.")
+            + card("06", "ABC-2", "aaaa0003", "ABC-2, ABC-1", "Other work B."),
+        )
+        text = packs.render_pack(view, Caps(), "ticket", "ABC-1", packs.all_cards(view))
+        self.assertIn("Own older work.", text)
+        self.assertLess(text.index("Own older work."), text.index("Other work B."))
+        self.assertNotIn("Other work A.", text)
+
     def test_ticket_pack_reads_task_notes_and_decisions(self) -> None:
         view = vault(
             tasks__ABC_1="---\ntitle: T\n---\n## Notes\n- note one\n",

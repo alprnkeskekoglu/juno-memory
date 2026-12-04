@@ -47,7 +47,7 @@ Segment repos without a profile (projects/<repo>.md may be targeted; it is creat
 
 Knowledge files: -
 
-Existing pitfall lines:
+Existing pitfall lines (those closest to this segment first):
 -
 
 Open thread lines:

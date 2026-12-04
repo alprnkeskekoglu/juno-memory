@@ -98,6 +98,7 @@ One row per feature. `python3 tests/run.py --e2e [-k PAT]` runs the cases serial
 | With the short core.md the model writes a mid-session card through `juno card`, the command now living in protocol/handoffs.md | tests/e2e/test_phase12_budget.py::ShortCoreMidSessionCard | 11.3, 13.8 | 2026-12-04 | PASS | af1de7f+dirty | - |
 | `juno migrate` takes a schema 10 vault (long core.md, old protocol/handoffs.md) to 11, and the session-end run still writes a valid card | tests/e2e/test_phase12_budget.py::MigrateTenToEleven | 13.8, 11.3 | 2026-12-04 | PASS | af1de7f+dirty | - |
 | With spare SessionStart room the self block grows past its usual 12 lines, and the model quotes a marker from the sixteenth line | tests/e2e/test_phase12_budget.py::SelfBlockGrowsIntoSpareRoom | 13.8 | 2026-12-04 | PASS | af1de7f+dirty | - |
+| A card the model writes with `[[<repo>]] (why)` lands with the exact profile path, since the repo's profile and handoff file share the name | tests/e2e/test_phase13_review.py::CardLinkToASharedName | 13.8 | - | - | - | - |
 
 ## Judged character run (#35)
 

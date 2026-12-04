@@ -55,7 +55,7 @@ projects/billing-api.md Gotchas:
 
 Knowledge files: knowledge/billing.md
 
-Existing pitfall lines:
+Existing pitfall lines (those closest to this segment first):
 - Wrong branch checked out before commit · when: git
 
 Open thread lines:

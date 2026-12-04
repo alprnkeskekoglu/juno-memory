@@ -27,12 +27,12 @@ class Core(unittest.TestCase):
         with self.assertRaises(ValueError):
             migrate.plan(1, 4, steps)
 
-    def test_code_schema_is_eleven_with_ten_steps(self) -> None:
-        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 11)
-        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6, 7, 8, 9])
+    def test_code_schema_is_twelve_with_eleven_steps(self) -> None:
+        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 12)
+        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6, 7, 8, 9, 11])
         steps = migratesteps.steps_for(config.load({}))
-        self.assertEqual(sorted(steps), list(range(1, 11)))
-        self.assertEqual(migrate.plan(1, 11, steps), list(range(1, 11)))
+        self.assertEqual(sorted(steps), list(range(1, 12)))
+        self.assertEqual(migrate.plan(1, 12, steps), list(range(1, 12)))
 
     def test_decision_files_merge_without_duplicates(self) -> None:
         head = "---\ntopic: ABC-6\nupdated: 2026-05-03\nvalid_from: 2026-05-03\n---\n"
