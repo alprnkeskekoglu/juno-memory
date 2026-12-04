@@ -12,6 +12,8 @@ CONSIDERED = 4
 PER_RUN = 3
 TEXT_CHARS = (10, 200)
 QUOTE_CHARS = 200
+# The self model never guesses a gender: the user is "the user" or no pronoun at all.
+GENDERED_RE = re.compile(r"(?i)\b(?:he|him|his|himself|she|her|hers|herself)\b")
 IDENTITY_RE = re.compile(r"(?i)(?<![\w-])(?:i am|i'm|(?:the )?user (?:is|was|are))(?![\w-])")
 DATE_RE = re.compile(r" · (\d{4}-\d{2}-\d{2}) · ")
 FIELDS_RE = re.compile(
@@ -40,6 +42,8 @@ def check(
         return "invalid", {}
     if SECOND_PERSON_RE.search(text) or IDENTITY_RE.search(text):
         return "identity", {}
+    if GENDERED_RE.search(text):
+        return "pronoun", {}
     if privacy.scan(text) or privacy.scan(quote):
         return "private", {}
     problem = selfguard.content_problem(text, quote)
@@ -48,7 +52,24 @@ def check(
     pid = extract.verified_pid(extract.RuleContext(sources, [], preset=preset), quote)
     if pid is None:
         return "unverified", {}
-    return "ok", {"file": name, "text": text, "quote": quote, "pid": pid[:8]}
+    return "ok", {"file": name, "text": tidy(text), "quote": quote, "pid": pid[:8]}
+
+
+def tidy(text: str) -> str:
+    """One look for every line: a capital first letter and no final period."""
+    text = text[:1].upper() + text[1:]
+    return text[:-1] if text.endswith(".") and not text.endswith("..") else text
+
+
+def supported(files: Mapping[str, str], wanted: str, preset: str) -> tuple[str, str] | None:
+    """(file, text) of the active line whose text is `wanted` (folded), in any self file."""
+    key = fold.fold(wanted, preset)
+    for name, text in files.items():
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            if active(i, lines) and fold.fold(writegate.core_text(line), preset) == key:
+                return name, writegate.core_text(line)
+    return None
 
 
 def vault_line(found: Mapping[str, str], today: str) -> str:

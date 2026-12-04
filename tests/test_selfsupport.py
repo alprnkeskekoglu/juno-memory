@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from typing import Any
 
@@ -160,9 +161,29 @@ class Learner(CardCase):
         self.learn({"self": [self.entry("Wants the refactor now over the small fix", Q3)]}, Q3)
         self.assertNotIn("superseded", self.read("self/values.md"))
 
-    def test_instruction_mentions_supersedes(self) -> None:
+    def test_instruction_mentions_supersedes_and_supports(self) -> None:
         text = "\n".join(learnio.instructions(self.cfg(), self.seg()))
         self.assertIn('"supersedes"', text)
+        self.assertIn('"supports"', text)
+
+    def test_supports_bumps_the_named_line_in_its_own_file(self) -> None:
+        self.learn({"self": [self.entry(TEXT, Q1)]}, Q1)
+        item = {"file": "decisions", "supports": TEXT.lower(), "quote": Q2}
+        out = self.learn({"self": [item]}, Q2)
+        self.assertEqual((out["written"], out["dropped"]), (["values"], {}))
+        self.assertEqual(selfmodel.parse(self.rows()[0]).seen, 2)
+        self.assertFalse(os.path.exists(self.vp("self/decisions.md")))
+
+    def test_supports_an_unknown_line_is_dropped(self) -> None:
+        out = self.learn({"self": [{"file": "values", "supports": TEXT, "quote": Q1}]}, Q1)
+        self.assertEqual(out["dropped"], {"unsupported": 1})
+        self.assertFalse(os.path.exists(self.vp("self/values.md")))
+
+    def test_gendered_pronoun_is_dropped_and_text_is_tidied(self) -> None:
+        out = self.learn({"self": [self.entry("Runs the release himself on Fridays", Q1)]}, Q1)
+        self.assertEqual(out["dropped"], {"pronoun": 1})
+        self.learn({"self": [self.entry("prefers the small fix when time is short.", Q1)]}, Q1)
+        self.assertTrue(self.rows()[0].startswith("- Prefers the small fix when time is short · "))
 
 
 class Cli(WriteCase):

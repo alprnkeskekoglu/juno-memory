@@ -39,6 +39,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     problem = selfguard.content_problem(text, quote)
     if problem:
         raise Refused(f"self line refused ({problem}): record working behaviour only")
+    if selfmodel.GENDERED_RE.search(text):
+        raise Refused("self line refused (pronoun): never he, him, his, she or her")
+    text = selfmodel.tidy(text)
     if len(quote) > QUOTE_MAX or "·" in quote:
         raise Refused(
             f"evidence must be a verbatim part of at most {QUOTE_MAX} characters", EVIDENCE
