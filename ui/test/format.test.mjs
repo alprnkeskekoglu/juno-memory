@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  advanceSeen, bandChildren, bar, pie, capsFrom, countdown, debugLine, dotCount, formatLine1, formatLine2, formatStatus,
+  bandChildren, bar, pie, capsFrom, countdown, debugLine, dotCount, formatLine1, formatLine2, formatStatus,
   labelFor, levelColor, line2Items, modelLabel, pace, pickStatus, plain, projectedPercent, readStatus, sessionStatusPaths, sortedWindows, statusPaths, weekWarning,
 } from '../hooks/register.js'
 
@@ -11,7 +11,7 @@ const fh = { kind: 'five_hour', percentUsed: 12, resetsAt: new Date(now + 3 * H 
 const wk = (p, left = 3.5 * 24 * H) => ({ kind: 'seven_day', percentUsed: p, resetsAt: new Date(now + left).toISOString() })
 const usage = { context: { percent: 43 }, rateLimits: [fh, wk(58)] }
 const status = { repo: 'webapp', ticket: 'ABC-333333', card_dirty: false, card_path: 'Projects/x/handoff.md' }
-const m = (over = {}) => ({ status, mine: true, usage, now, error: false, seen: {}, ...over })
+const m = (over = {}) => ({ status, mine: true, usage, now, error: false, ...over })
 const L1 = (mm, o) => plain(formatLine1(mm, o))
 const segsOf = (mm, o) => formatLine1(mm, o)
 const find = (segs, text) => segs.find((s) => s.t.includes(text))
@@ -202,39 +202,38 @@ assert.ok(L1(m({ usage: { context: {}, rateLimits: [wk(65)] } }), { cols: 70 }).
 // no cost and no cache on the band
 assert.ok(!/\$|cache/.test(L1(m({ usage: { context: { percent: 43 }, rateLimits: [fh, wk(58)], cost: { usd: 4.2 } } }), { cols: 140 })))
 
-// line 2: priority, content, expiry
+// line 2: only what needs the user, in a few words, in priority order
 const full = m({
-  status: { ...status, card_dirty: true, errors_24h: 2, last_rule: { scope: 'repo:webapp', text: 'y'.repeat(80) } },
+  status: { ...status, card_dirty: true, errors_24h: 2, writes: 50, write_cap: 50, silent: { days: 3, cause: 'x' },
+    last_rule: { scope: 'repo:webapp', text: 'y' }, auto: { n: 2 }, rules_added_seq: 4, last_reminder_seq: 2 },
   usage: { context: { percent: 10 }, rateLimits: [fh, wk(93)] },
-  seen: { ruleAt: now - 5000, reminderAt: now - 1000 },
 })
-assert.equal(formatLine2(full, { cols: 400 }).length > 0, true)
 assert.equal(plain(formatLine2(full, { cols: 400 })),
-  ' ╰ ⚠ 2 hook errors in 24h — juno doctor  ·  ▸ handoff card out of date: Projects/x/handoff.md' +
-  '  ·  + rule added (repo:webapp) ' + 'y'.repeat(50) + '  ·  ▸ handoff reminder sent')
-assert.deepEqual(line2Items(full.status, full.usage, now, full.seen).map((s) => s.c), ['red', '#ff8c00', 'green', undefined])
+  ' ╰ ⚠ 2 hook errors  ·  ⚠ no memory for 3d  ·  ▸ card stale  ·  ⚠ write cap reached')
+assert.equal(plain(formatLine2(full, { cols: 400, lang: 'tr' })),
+  ' ╰ ⚠ 2 hook hatası  ·  ⚠ 3 gündür kayıt yok  ·  ▸ kart eski  ·  ⚠ yazma sınırı doldu')
+assert.deepEqual(line2Items(full.status, {}).map((s) => s.c), ['red', '#ff8c00', '#ff8c00', 'red'])
 const only = (over) => plain(formatLine2(m(over), { cols: 200 }))
 assert.equal(only({}), '')
 assert.equal(formatLine2(m(), {}).length, 0)
 assert.equal(only({ status: { ...status, errors_24h: 0 } }), '')
-assert.equal(only({ status: { ...status, card_dirty: true, card_path: null } }), ' ╰ ▸ handoff card out of date')
+assert.equal(only({ status: { ...status, card_dirty: true, card_path: null } }), ' ╰ ▸ card stale')
 assert.equal(only({ status: { ...status, card_dirty: true, card_auto: true } }), '')
-assert.equal(only({ status: { ...status, last_rule: 'plain text' }, seen: { ruleAt: now - 59999 } }), ' ╰ + rule added (?) plain text')
-assert.equal(only({ seen: { ruleAt: now - 60000 } }), '')
-assert.equal(only({ seen: { ruleAt: null, reminderAt: now - 61000 } }), '')
-assert.equal(only({ seen: { reminderAt: now - 59000 } }), ' ╰ ▸ handoff reminder sent')
+// no rule-added, reminder or settled items
+assert.equal(only({ status: { ...status, last_rule: 'x', rules_added_seq: 9, last_reminder_seq: 9, auto: { n: 3 } } }), '')
 // a limit at 90% or more is red on line 1 and not repeated here
 assert.equal(only({ usage: { context: {}, rateLimits: [{ kind: 'five_hour', percentUsed: 95 }] } }), '')
 // truncation with ellipsis
-const cut = plain(formatLine2(full, { cols: 40 }))
-assert.equal([...cut].length, 40)
+const cut = plain(formatLine2(full, { cols: 30 }))
+assert.equal([...cut].length, 30)
 assert.ok(cut.endsWith('…'))
-assert.ok(cut.startsWith(' ╰ ⚠ 2 hook errors in 24h'))
+assert.ok(cut.startsWith(' ╰ ⚠ 2 hook errors'))
 
 // NO_COLOR / ASCII / fine bars
-assert.deepEqual(capsFrom({}), { ascii: false, color: true, fine: false })
-assert.deepEqual(capsFrom({ NO_COLOR: '1' }), { ascii: false, color: false, fine: false })
-assert.deepEqual(capsFrom({ NO_COLOR: '' }), { ascii: false, color: true, fine: false })
+assert.deepEqual(capsFrom({}), { ascii: false, color: true, fine: false, locale: '' })
+assert.deepEqual(capsFrom({ NO_COLOR: '1' }), { ascii: false, color: false, fine: false, locale: '' })
+assert.deepEqual(capsFrom({ NO_COLOR: '' }), { ascii: false, color: true, fine: false, locale: '' })
+assert.equal(capsFrom({ LANG: 'tr_TR.UTF-8' }).locale, 'tr_TR.UTF-8')
 assert.equal(capsFrom({ TERM: 'dumb' }).ascii, true)
 assert.equal(capsFrom({ LANG: 'C' }).ascii, true)
 assert.equal(capsFrom({ LANG: 'en_US.UTF-8' }).ascii, false)
@@ -249,7 +248,7 @@ assert.ok(a1.includes('5h [#----] 12% 3h51'))
 assert.ok(a1.endsWith('wk [##---] 38%'), a1)
 assert.ok(/^[\x20-\x7e·]*$/.test(a1), a1)
 const a2 = plain(formatLine2(m({ status: { ...status, card_dirty: true, errors_24h: 1 } }), { cols: 200, ascii: true }))
-assert.equal(a2, ' `- ! 1 hook errors in 24h -- juno doctor  ·  > handoff card out of date: Projects/x/handoff.md')
+assert.equal(a2, ' `- ! 1 hook errors  ·  > card stale')
 assert.ok(L1(m({ status: { ...status, card_dirty: true } }), { cols: 100, ascii: true }).includes('* dirty'))
 
 // card_auto (mode "end"): no card marker, no dangling separator
@@ -273,13 +272,8 @@ assert.ok(!L1(m({ status: { ...auto, card_dirty: true } }), { cols: 100 }).match
 assert.equal(formatStatus(m(), { cols: 100 }).includes('\n'), false)
 assert.equal(formatStatus(full, { cols: 200 }).split('\n').length, 2)
 
-// debug, seen
+// debug
 assert.equal(debugLine([{ kind: 'seven_day', percentUsed: 1, resetsAt: 'x', extra: 1 }]), 'rateLimits [{"kind":"seven_day","percentUsed":1,"resetsAt":"x"}]')
-const first = advanceSeen(undefined, { rules_added_seq: 7, last_reminder_seq: 3 }, now)
-assert.deepEqual(first, { rules: 7, reminder: 3, ruleAt: null, reminderAt: null })
-assert.deepEqual(advanceSeen(first, { rules_added_seq: 7, last_reminder_seq: 3 }, now + 2000), first)
-assert.deepEqual(advanceSeen(first, { rules_added_seq: 8, last_reminder_seq: 3 }, now + 2000), { rules: 8, reminder: 3, ruleAt: now + 2000, reminderAt: null })
-assert.deepEqual(advanceSeen({ ...first, ruleAt: 5 }, { rules_added_seq: 7, last_reminder_seq: 4 }, now + 4000), { rules: 7, reminder: 4, ruleAt: 5, reminderAt: now + 4000 })
 // status.json paths: JUNO_STATE wins, empty counts as unset, else macOS then XDG under HOME
 const macDir = '/home/a/Library/Application Support/juno'
 const xdgDir = '/home/a/.local/state/juno'
@@ -335,14 +329,6 @@ const xdgFile = '/h/.local/state/juno/status.json'
 assert.deepEqual((await readStatus(fakeFs({ [macFile]: ours }, SID, now, noState), now)).status, ours)
 assert.deepEqual((await readStatus(fakeFs({ [xdgFile]: ours }, SID, now, noState), now)).status, ours)
 assert.deepEqual((await readStatus(fakeFs({ [macFile]: theirs, [xdgFile]: ours }, SID, now, noState), now)).status, null)
-// line 2: what Juno settled itself at this session's start (status.auto)
-{
-  const L2 = (over, mine = true, o = { cols: 140 }) => plain(formatLine2(m({ status: { ...status, ...over }, mine }), o))
-  assert.match(L2({ auto: { n: 3, run: 'auto-1a2b3c4d', kinds: { triggers: 3 } } }), /▸ Juno settled 3 — juno writes --last/)
-  assert.match(L2({ auto: { n: 3 } }, true, { cols: 140, ascii: true }), /> Juno settled 3 -- juno writes --last/)
-  const item = formatLine2(m({ status: { ...status, auto: { n: 3 } } }), { cols: 140 }).find((s) => /Juno settled/.test(s.t))
-  assert.equal(item.c, 'green')
-  for (const auto of [undefined, null, {}, { n: 0 }, { n: 'x' }, { n: -1 }]) assert.equal(L2({ auto }), '', JSON.stringify(auto))
-  assert.equal(L2({ auto: { n: 3 } }, false), '')
-}
+// line 2 does not show what Juno settled itself (status.auto); the start notice already says it
+assert.equal(plain(formatLine2(m({ status: { ...status, auto: { n: 3 } } }), { cols: 140 })), '')
 console.log('ok')

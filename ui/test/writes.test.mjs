@@ -20,8 +20,9 @@ assert.equal(writeState({ writes: 50, write_cap: 50 }).level, 'full')
 
 // line 2 attention item only at the cap
 assert.equal(L2(m({ writes: 49 }), { cols: 140 }), '')
-assert.match(L2(m({ writes: 50 }), { cols: 140 }), /⚠ vault write cap reached — juno cap raise --by N/)
-assert.match(L2(m({ writes: 50 }), { cols: 140, ascii: true }), /! vault write cap reached -- juno cap raise --by N/)
-assert.equal(formatLine2(m({ writes: 50 }, false), { cols: 140 }).find((s) => /vault write cap/.test(s.t)), undefined)
-assert.equal(formatLine2(m({ writes: 50 }), { cols: 140 }).find((s) => /vault write cap/.test(s.t)).c, 'red')
+assert.match(L2(m({ writes: 50 }), { cols: 140 }), /⚠ write cap reached/)
+assert.match(L2(m({ writes: 50 }), { cols: 140, ascii: true }), /! write cap reached/)
+assert.match(L2(m({ writes: 50 }), { cols: 140, lang: 'tr' }), /⚠ yazma sınırı doldu/)
+assert.equal(formatLine2(m({ writes: 50 }, false), { cols: 140 }).find((s) => /write cap/.test(s.t)), undefined)
+assert.equal(formatLine2(m({ writes: 50 }), { cols: 140 }).find((s) => /write cap/.test(s.t)).c, 'red')
 console.log('writes.test.mjs ok')

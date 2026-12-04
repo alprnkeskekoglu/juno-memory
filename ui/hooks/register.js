@@ -3,7 +3,6 @@ const MAC_REL = '/Library/Application Support/juno'
 const XDG_REL = '/.local/state/juno'
 const POLL_MS = 2000
 const STALE_MS = 10 * 60 * 1000
-const FRESH_MS = 60 * 1000
 const WEEK_MS = 7 * 24 * 3600 * 1000
 const WARN_PERCENT = 70
 const WARN_PACE = 10
@@ -21,7 +20,7 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/
 let timer
 let lastDebug
 let loggedPath // status file path last written to the debug log
-let model // { status, mine, sid, usage, now, error, seen, caps, modelId }; undefined before the first refresh
+let model // { status, mine, sid, usage, now, error, caps, modelId }; undefined before the first refresh
 let usageNow // latest usage from session.measure, shared with the poll
 let modelId // main loop model id, re-read from $.session.model() on each poll
 let effort // main loop reasoning effort level, from the last main-loop turn.step; undefined when unknown
@@ -176,7 +175,7 @@ export function capsFrom(env) {
   const ascii = e.JUNO_UI_ASCII === '1' || e.TERM === 'dumb' || (loc !== '' && !/utf-?8/i.test(loc))
   const color = !(typeof e.NO_COLOR === 'string' && e.NO_COLOR !== '') && e.TERM !== 'dumb'
   const fine = e.JUNO_UI_FINE_BARS === '1'
-  return { ascii, color, fine }
+  return { ascii, color, fine, locale: loc }
 }
 
 const seg = (t, props) => ({ t, ...props })
@@ -290,36 +289,48 @@ export function formatLine1(m, o = {}) {
   return fit([...left, seg(`  ${g.bar}  `, { dim: true }), ...right], o.cols, o)
 }
 
-function ruleText(rule, ascii) {
-  const scope = rule && typeof rule === 'object' ? (rule.scope ?? '?') : '?'
-  const raw = rule && typeof rule === 'object' ? rule.text : rule
-  const text = typeof raw === 'string' ? [...raw].slice(0, 50).join('') : ''
-  return `+ rule added (${scope}) ${text}`.trimEnd()
+// Line 2 in the user's language: Turkish for the `tr` preset, English for `none`, and for `multi`
+// (or an older record without one) the language of LANG.
+export function bandLanguage(preset, locale) {
+  if (preset === 'tr') return 'tr'
+  if (preset === 'none') return 'en'
+  return /^tr/i.test(locale ?? '') ? 'tr' : 'en'
 }
 
-// seen: { ruleAt, reminderAt } (ms timestamps of the last increase, or null).
-export function line2Items(status, usage, nowMs, seen, o = {}) {
+const WORDS = {
+  en: {
+    errors: (n) => `${n} hook errors`,
+    silent: (d) => `no memory for ${d}d`,
+    card: 'card stale',
+    cap: 'write cap reached',
+    capPane: 'This session has reached its vault write cap. To raise it: juno cap raise --by N',
+  },
+  tr: {
+    errors: (n) => `${n} hook hatası`,
+    silent: (d) => `${d} gündür kayıt yok`,
+    card: 'kart eski',
+    cap: 'yazma sınırı doldu',
+    capPane: 'Bu oturum kasaya yazma sınırına ulaştı. Artırmak için: juno cap raise --by N',
+  },
+}
+
+// Only what needs the user, in a few words; each item opens its details when pressed.
+export function line2Items(status, o = {}) {
   const g = glyphs(o)
+  const w = WORDS[o.lang === 'tr' ? 'tr' : 'en']
   const items = []
   if (status?.errors_24h > 0) {
-    items.push(seg(`${g.warn} ${status.errors_24h} hook errors in 24h ${g.dash} juno doctor`, { c: 'red', press: 'doctor' }))
+    items.push(seg(`${g.warn} ${w.errors(status.errors_24h)}`, { c: 'red', press: 'doctor' }))
   }
   if (Number.isFinite(status?.silent?.days) && status.silent.days > 0) {
-    items.push(seg(`${g.warn} no memory written in ${Math.round(status.silent.days)}d ${g.dash} juno doctor`, { c: ORANGE, press: 'doctor' }))
+    items.push(seg(`${g.warn} ${w.silent(Math.round(status.silent.days))}`, { c: ORANGE, press: 'doctor' }))
   }
   if (status?.card_dirty && !status.card_auto) {
-    items.push(seg(`${g.mark} handoff card out of date${status.card_path ? ': ' + status.card_path : ''}`, { c: ORANGE, press: 'card-stale' }))
+    items.push(seg(`${g.mark} ${w.card}`, { c: ORANGE, press: 'card-stale' }))
   }
   if (!o.hideWrites && writeState(status)?.level === 'full') {
-    items.push(seg(`${g.warn} vault write cap reached ${g.dash} juno cap raise --by N`, { c: 'red' }))
+    items.push(seg(`${g.warn} ${w.cap}`, { c: 'red', press: 'cap' }))
   }
-  const settled = status?.auto?.n
-  if (!o.hideWrites && Number.isInteger(settled) && settled > 0) {
-    items.push(seg(`${g.mark} Juno settled ${settled} ${g.dash} juno writes --last`, { c: GREEN }))
-  }
-  const fresh = (at) => typeof at === 'number' && nowMs - at >= 0 && nowMs - at < FRESH_MS
-  if (status && fresh(seen?.ruleAt)) items.push(seg(ruleText(status.last_rule), { c: GREEN }))
-  if (status && fresh(seen?.reminderAt)) items.push(seg(`${g.mark} handoff reminder sent`))
   return items
 }
 
@@ -327,7 +338,8 @@ export function line2Items(status, usage, nowMs, seen, o = {}) {
 export function formatLine2(m, o = {}) {
   if (m?.error) return []
   const g = glyphs(o)
-  const items = line2Items(m?.status ?? null, m?.usage, m?.now ?? 0, m?.seen, { ...o, hideWrites: m?.mine !== true })
+  const lang = o.lang ?? bandLanguage(m?.status?.language, m?.caps?.locale)
+  const items = line2Items(m?.status ?? null, { ...o, lang, hideWrites: m?.mine !== true })
   if (!items.length) return []
   const joined = items.flatMap((s, i) => (i ? [seg('  ·  ', { dim: true }), s] : [s]))
   return fit([seg(` ${g.branch} `, { dim: true }), ...joined], o.cols, o)
@@ -353,19 +365,6 @@ function fit(segs, max, o) {
 export function formatStatus(m, o = {}) {
   const l2 = formatLine2(m, o)
   return plain(formatLine1(m, o)) + (l2.length ? '\n' + plain(l2) : '')
-}
-
-// The seen-state after a read: counters plus when each last increased. First read stamps nothing.
-export function advanceSeen(prev, status, nowMs) {
-  const rules = status.rules_added_seq ?? 0
-  const reminder = status.last_reminder_seq ?? 0
-  if (!prev) return { rules, reminder, ruleAt: null, reminderAt: null }
-  return {
-    rules,
-    reminder,
-    ruleAt: rules > prev.rules ? nowMs : prev.ruleAt,
-    reminderAt: reminder > prev.reminder ? nowMs : prev.reminderAt,
-  }
 }
 
 // env: { HOME, JUNO_STATE, XDG_STATE_HOME } values. JUNO_STATE wins when set (an empty value counts as unset).
@@ -461,12 +460,7 @@ async function refresh($, measured) {
     if (measured) usageNow = measured
     const usage = usageNow ?? (await $.session.usage())
     const caps = model?.caps ?? (await readCaps($))
-    // A new session id (/clear, resume) starts the counters over, so its earlier rules do not flash.
-    let seen = sid === model?.sid ? model?.seen : undefined
-    if (status) {
-      seen = advanceSeen(seen, status, nowMs)
-    }
-    model = { status, mine, sid, usage, now: nowMs, error: false, seen, caps, modelId, effort }
+    model = { status, mine, sid, usage, now: nowMs, error: false, caps, modelId, effort }
     if ((await $.env.get('JUNO_UI_DEBUG')) === '1') {
       const line = debugLine(usage?.rateLimits)
       if (line !== lastDebug) { lastDebug = line; $.ui.log(line) }
@@ -538,7 +532,15 @@ export function doctorPaneContent(view, rows) {
 
 let cardView = { text: null, path: '' } // set on press; the pane draws it
 let doctorView = { running: false }
-const PANES = { 'juno-card': 'Juno card', 'juno-doctor': 'Juno doctor' }
+const PANES = { 'juno-card': 'Juno card', 'juno-doctor': 'Juno doctor', 'juno-cap': 'Juno write cap' }
+
+export function capPaneContent(lang) {
+  return { dim: false, text: WORDS[lang === 'tr' ? 'tr' : 'en'].capPane }
+}
+
+async function openCap($) {
+  try { await $.ui.open({ id: 'juno-cap', title: PANES['juno-cap'] }) } catch {}
+}
 
 async function openCard($, path) {
   cardView = { text: undefined, path }
@@ -564,6 +566,7 @@ function pressHandler($) {
   return (key) => {
     try {
       if (key === 'doctor') void openDoctor($)
+      else if (key === 'cap') void openCap($)
       else if (key === 'card-dirty' || key === 'card-stale') {
         const path = model?.status?.card_path
         void openCard($, typeof path === 'string' ? path : '')
@@ -630,6 +633,9 @@ export function register(on) {
   // Panes opened by a press on a band item; each draws only what a press loaded.
   on('ui.render', { component: 'Pane', requestId: 'juno-card' }, async ($, e, next) => {
     try { return drawPane($, e, 'juno-card', (rows) => cardPaneContent(cardView.text, cardView.path, rows)) } catch { return next(e) }
+  })
+  on('ui.render', { component: 'Pane', requestId: 'juno-cap' }, async ($, e, next) => {
+    try { return drawPane($, e, 'juno-cap', () => capPaneContent(bandLanguage(model?.status?.language, model?.caps?.locale))) } catch { return next(e) }
   })
   on('ui.render', { component: 'Pane', requestId: 'juno-doctor' }, async ($, e, next) => {
     try { return drawPane($, e, 'juno-doctor', (rows) => doctorPaneContent(doctorView, rows)) } catch { return next(e) }

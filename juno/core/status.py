@@ -36,6 +36,7 @@ def build_status(
     reminded: bool = False,
     silent: Mapping[str, Any] | None = None,
     auto: Mapping[str, Any] | None = None,
+    language: str = "multi",
 ) -> dict[str, Any]:
     status: dict[str, Any] = {
         "v": STATUS_VERSION,
@@ -58,6 +59,7 @@ def build_status(
         "errors_24h": errors_24h,
         "last_error": dict(last_error) if last_error else None,
         "auto": previous.get("auto") if auto is None else dict(auto),
+        "language": language,
     }
     if silent:
         status["silent"] = {"days": silent["days"], "cause": silent["cause"]}

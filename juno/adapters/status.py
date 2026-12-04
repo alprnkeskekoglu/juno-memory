@@ -119,6 +119,7 @@ def update(
         reminded=reminded,
         silent=healthcache.status_field(cfg),
         auto=auto,
+        language=cfg.get_str("language", "preset"),
     )
     write_status(cfg.state, status)
     return status

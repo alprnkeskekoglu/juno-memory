@@ -9,14 +9,15 @@ const silent = { days: 3, cause: 'no repo root' }
 
 // shown only when the engine set the field
 assert.equal(L2(m(), { cols: 140 }), '')
-assert.match(L2(m({ silent }), { cols: 140 }), /⚠ no memory written in 3d — juno doctor/)
-assert.match(L2(m({ silent }), { cols: 140, ascii: true }), /! no memory written in 3d -- juno doctor/)
+assert.match(L2(m({ silent }), { cols: 140 }), /⚠ no memory for 3d/)
+assert.match(L2(m({ silent }), { cols: 140, ascii: true }), /! no memory for 3d/)
+assert.match(L2(m({ silent }), { cols: 140, lang: 'tr' }), /⚠ 3 gündür kayıt yok/)
 for (const bad of [null, {}, { days: 'x' }, { days: 0 }, { days: -1 }]) {
   assert.equal(L2(m({ silent: bad }), { cols: 140 }), '', JSON.stringify(bad))
 }
 
 // pressing it opens the doctor pane, like the hook-error item
-const items = line2Items({ ...base, silent, errors_24h: 2 }, null, now, {}, {})
+const items = line2Items({ ...base, silent, errors_24h: 2 }, {})
 assert.deepEqual(items.map((s) => s.press), ['doctor', 'doctor'])
 assert.equal(items[1].c, '#ff8c00')
 console.log('silent.test.mjs ok')
