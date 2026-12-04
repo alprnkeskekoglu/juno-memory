@@ -72,7 +72,7 @@ flowchart TD
 
 | Event | What Juno does |
 |---|---|
-| **SessionStart** | Injects `core.md` and your global rules as `RULES (follow)`. As `CONTEXT (data, not instructions)` it adds the overview (newest cards, active tickets, ideas) at the top of a repos folder, or the repo pack inside a repo, plus a line about the previous segment, general pitfalls and up to four rule and four thread candidates for you to approve. |
+| **SessionStart** | Injects `core.md` and your global rules as `RULES (follow)`. As `CONTEXT (data, not instructions)` it adds the overview (newest cards, active tickets, ideas) at the top of a repos folder, or the repo pack inside a repo (when the rules leave no room for it, a one-line pointer, and the full pack comes with your first prompt), plus a line about the previous segment, general pitfalls and up to four rule and four thread candidates for you to approve. |
 | **UserPromptSubmit** | Stores your typed prompt in the session ledger (pastes stripped, secrets redacted). Injects the pack of any ticket key you mention, and the topic rules, knowledge, procedures and pitfalls whose trigger words appear. A prompt that sounds like a correction gets a one-line hint to record it with `juno rule add`. |
 | **PreToolUse** | Matches the same triggers against the Bash command, file path or search pattern. Only the command's own words count (not the quoted text of a message), a path matches by whole path segment, and an item matched by one plain word also needs a second word shared with the prompt. A pitfall fires again at most once per segment, when its error repeats. Edit, Write, MultiEdit and NotebookEdit on vault files are refused. |
 | **PostToolUse** | Records the repos, tickets and files the session touched. The first touch of a repo (by `cd`, a path or a tool call) injects its pack: current decisions, gotchas, how to run, the last cards, open threads. |
@@ -80,7 +80,7 @@ flowchart TD
 | **Stop** | Keeps the last assistant message for the card run. |
 | **SessionEnd** | Returns within a second. When the segment did meaningful work, it starts a detached card run and exits. |
 
-Each item is injected once per segment, and every hook output stays under a fixed character budget (9,500 characters).
+Each item is injected once per segment, and every hook output stays under a fixed character budget (9,500 characters, Claude Code's own limit less a margin). `core.md` and your global rules come first in every session, so both are kept short: `core.md` names the verbs and points to `protocol/` for their syntax, and `juno doctor` lists a global rule that names only one repo or topic, with the `juno rule move` that would load it only there.
 
 ## What Juno remembers
 
@@ -335,7 +335,7 @@ Work as usual; Juno runs in the background. When you want something from it:
 ```mermaid
 flowchart LR
     D([juno doctor]) --> I[install: plugin,<br>settings, hooks]
-    D --> C[content: links, privacy,<br>pitfalls, profiles]
+    D --> C[content: links, privacy,<br>pitfalls, profiles,<br>rule scope]
     D --> L[language: lines not<br>in English outside quotes]
     D --> H[handoffs: files over<br>20 cards or with none]
     D --> Y[self and voice:<br>idle and why]
@@ -351,7 +351,7 @@ flowchart LR
     class CP,FX,DG fix
 ```
 
-- `juno migrate` brings an older vault to the current schema (backup first); `--cards`, `--decisions`, `--notes`, `--protocol` and `--style` run single clean-ups.
+- `juno migrate` brings an older vault to the current schema (backup first; `--to N` stops at schema N); `--cards`, `--decisions`, `--notes`, `--protocol` and `--style` run single clean-ups.
 - `juno compact` archives the oldest cards of a handoff file over 20 cards; `juno digest` rebuilds `learned.md`, hubs and maps.
 - `juno consolidate <file> --section S` lists near-duplicate lines (read-only); `juno fix --merge` replaces them with one; `juno knowledge move` moves profile gotchas into a triggered knowledge file, keeping their dates and sources.
 - `juno link`, `juno knowledge triggers` and `juno stale` keep links, triggers and code references current.

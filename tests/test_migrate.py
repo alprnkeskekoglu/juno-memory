@@ -27,12 +27,12 @@ class Core(unittest.TestCase):
         with self.assertRaises(ValueError):
             migrate.plan(1, 4, steps)
 
-    def test_code_schema_is_ten_with_nine_steps(self) -> None:
-        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 10)
+    def test_code_schema_is_eleven_with_ten_steps(self) -> None:
+        self.assertEqual(migrate.CODE_SCHEMA_VERSION, 11)
         self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6, 7, 8, 9])
         steps = migratesteps.steps_for(config.load({}))
-        self.assertEqual(sorted(steps), [1, 2, 3, 4, 5, 6, 7, 8, 9])
-        self.assertEqual(migrate.plan(1, 10, steps), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+        self.assertEqual(sorted(steps), list(range(1, 11)))
+        self.assertEqual(migrate.plan(1, 11, steps), list(range(1, 11)))
 
     def test_decision_files_merge_without_duplicates(self) -> None:
         head = "---\ntopic: ABC-6\nupdated: 2026-05-03\nvalid_from: 2026-05-03\n---\n"
@@ -67,6 +67,7 @@ class Command(SandboxCase):
         code, _ = self.sb.cli("init", *self.sb.install_args())
         self.assertEqual(code, 0)
         self.toml = os.path.join(self.sb.vault, "juno-brain.toml")
+        self.write("core.md", legacy.core_schema10())
 
     def set_schema(self, version: int) -> None:
         with open(self.toml, encoding="utf-8") as handle:
@@ -140,11 +141,11 @@ class Command(SandboxCase):
         with open(core, "w", encoding="utf-8") as handle:
             handle.write(text.replace(migrate.PRIVACY_NEW, migrate.PRIVACY_OLD))
         self.set_schema(1)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         with open(core, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), text)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         with open(core, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), text)
 
@@ -172,7 +173,7 @@ class Command(SandboxCase):
 
     def test_step_two_rewrites_quote_rule_and_cap_sentence(self) -> None:
         rules, core = self.make_schema_two()
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         self.assertEqual(self.read(os.path.join("protocol", "rules.md")), rules)
         self.assertEqual(self.read("core.md"), core)
@@ -204,13 +205,13 @@ class Command(SandboxCase):
         self.write("core.md", self.schema_seven_core(core))
         self.assertTrue(migrate.rules_says_only(self.read("core.md")))
         self.set_schema(7)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         self.assertEqual(self.read("core.md"), core)
         self.assertIn(migrate.RULES_END + migrate.RULES_PROMOTE, core)
         self.assertLess(len(core.strip()), 3600)
         self.assertFalse(migrate.rules_says_only(core))
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read("core.md"), core)
 
     def test_step_seven_leaves_a_fixed_or_edited_line_alone(self) -> None:
@@ -220,7 +221,7 @@ class Command(SandboxCase):
         self.assertEqual(migrate.rules_one_policy(edited), edited)
         self.write("core.md", edited)
         self.set_schema(7)
-        code, out = self.sb.cli("migrate")
+        code, out = self.sb.cli("migrate", "--to", "10")
         self.assertEqual(code, 0)
         self.assertNotIn("Rules", out)
         self.assertEqual(self.read("core.md"), edited)
@@ -241,11 +242,11 @@ class Command(SandboxCase):
         self.assertGreater(len(old.strip()) + len(migrate.PROCEDURE_NEW), 3600)
         self.write("core.md", old)
         self.set_schema(8)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         self.assertEqual(self.read("core.md"), core)
         self.assertEqual(migrate.add_procedure_trigger(core), core)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read("core.md"), core)
 
     def test_step_eight_leaves_an_edited_verb_list_alone(self) -> None:
@@ -254,7 +255,7 @@ class Command(SandboxCase):
         self.assertEqual(migrate.add_procedure_trigger(edited), edited)
         self.write("core.md", edited)
         self.set_schema(8)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         self.assertEqual(self.read("core.md"), edited)
 
@@ -266,19 +267,19 @@ class Command(SandboxCase):
         self.write("core.md", old)
         os.unlink(os.path.join(self.sb.vault, "self", "preferences.md"))
         self.set_schema(6)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         self.assertEqual(self.read("core.md"), core)
         self.assertEqual(migrate.add_rules_promote(core), core)
         self.assertEqual(self.read("self/preferences.md"), prefs.HEADER)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read("core.md"), core)
 
     def test_step_six_keeps_an_existing_preferences_file(self) -> None:
         self.write("core.md", self.schema_six_core(self.read("core.md")))
         self.write("self/preferences.md", "# Preferences\n\nmine\n")
         self.set_schema(6)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read("self/preferences.md"), "# Preferences\n\nmine\n")
 
     def test_step_six_leaves_an_edited_rules_invariant_alone_and_says_so(self) -> None:
@@ -288,7 +289,7 @@ class Command(SandboxCase):
         self.assertEqual(migrate.add_rules_promote(edited), edited)
         self.write("core.md", edited)
         self.set_schema(6)
-        code, out = self.sb.cli("migrate")
+        code, out = self.sb.cli("migrate", "--to", "10")
         self.assertEqual(code, 0)
         self.assertIn("promotion stays off", out)
         self.assertEqual(self.schema(), 10)
@@ -312,7 +313,7 @@ class Command(SandboxCase):
         core = self.read("core.md").replace(migrate.CAPS_OLD, "Stay small.")
         self.write(os.path.join("protocol", "rules.md"), rules)
         self.write("core.md", core)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         self.assertEqual(self.read(os.path.join("protocol", "rules.md")), rules)
         self.assertEqual(self.read("core.md"), core)
@@ -333,11 +334,9 @@ class Command(SandboxCase):
             "---\ntopic: ABC-1\nupdated: 2026-05-03\nvalid_from: 2026-05-03\n---\n"
             "## Current\n\n- Use v2 API (user pid00009, 2026-05-03)\n\n## History\n",
         )
-        self.write(
-            "tasks/ABC-2.md",
-            "---\ntitle: U\n---\n## Decisions\n- Only here (user pid1, 2026-05-04)\n",
-        )
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        body = "---\ntitle: U\n---\n## Decisions\n- Only here (user pid1, 2026-05-04)\n"
+        self.write("tasks/ABC-2.md", body)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.schema(), 10)
         task = self.read("tasks/ABC-1.md")
         self.assertNotIn("Decisions", task)
@@ -371,7 +370,7 @@ class Command(SandboxCase):
             "decisions/storage.md",
             head % "storage" + "## Current\n\n- keep (user p1, 2026-05-03)\n",
         )
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         names = os.listdir(os.path.join(self.sb.vault, "decisions"))
         self.assertIn("ABC-5.md", names)
         self.assertNotIn("abc-5.md", names)
@@ -379,19 +378,19 @@ class Command(SandboxCase):
         five = self.read("decisions/ABC-5.md")
         self.assertIn("topic: ABC-5", five)
         self.assertIn("Lower only", five)
-        self.assertEqual(self.sb.cli("migrate")[0], 0)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 0)
         self.assertEqual(self.read("decisions/ABC-5.md"), five)
 
     def test_newer_vault_refused(self) -> None:
         with open(self.toml, "w", encoding="utf-8") as handle:
             handle.write("schema_version = 11\n")
-        code, out = self.sb.cli("migrate")
+        code, out = self.sb.cli("migrate", "--to", "10")
         self.assertEqual(code, 2)
         self.assertIn("newer", out)
 
     def test_no_vault(self) -> None:
         self.sb.env["JUNO_VAULT"] = os.path.join(self.sb.root, "elsewhere")
-        self.assertEqual(self.sb.cli("migrate")[0], 2)
+        self.assertEqual(self.sb.cli("migrate", "--to", "10")[0], 2)
 
 
 if __name__ == "__main__":

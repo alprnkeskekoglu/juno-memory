@@ -173,13 +173,12 @@ class CardRun(CardCase):
         self.assertIn("not a JSON object", errors[1])
         self.assertIn("not text", errors[2])
 
-    def test_missing_core_format_fails(self) -> None:
+    def test_missing_core_format_uses_the_shipped_one(self) -> None:
         self.dirty()
         self.write("core.md", "# nothing here\n")
         row = self.run_card(card())
-        self.assertEqual(row["status"], "failed")
-        self.assertIn("Handoff cards Format", row["error"])
-        self.assertEqual(self.calls, [])
+        self.assertNotEqual(row["status"], "failed", row)
+        self.assertEqual(len(self.calls), 1)
 
     def test_wrong_token_and_missing_disable_are_refused(self) -> None:
         self.dirty()

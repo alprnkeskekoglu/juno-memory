@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping
 
 from juno.core import vaultfmt, writegate
 
-CODE_SCHEMA_VERSION = 10
+CODE_SCHEMA_VERSION = 11
 
 Step = Callable[[str], None]
 SCHEMA_RE = re.compile(r"^schema_version\s*=\s*(\d+)\s*$", re.M)
@@ -252,3 +252,82 @@ def merge_decision_files(into: str, other: str) -> str:
         items = [x.strip() for x in found if x.startswith("- ")]
         into = add_decisions(into, items, section)
     return into
+
+
+# Schema 11: core.md is injected into every session, so it keeps what changes behaviour and
+# points to protocol/ for syntax; the card command and Format block moved to
+# protocol/handoffs.md. A section with any line Juno never shipped is left alone.
+SLIM_WRITING = (
+    "Only `juno` verbs write the vault; Edit and Write on vault files are refused. Read with "
+    "Read or `juno search`. Syntax and examples: `protocol/vault-files.md`.\n"
+    "- Every write prints a write id: `juno undo <id>` reverts it, `juno fix` corrects a line, "
+    "`juno forget` archives one.\n"
+    "- `--evidence E` is words I typed or chose this segment (20+ characters, verbatim), or "
+    "`repo:<name>` / `ticket:<KEY>` this session touched. `decision` and `self` take my words "
+    "only.\n"
+    "- Verbs: `knowledge add --topic T`, `note`, `decision --topic T`, `project "
+    "purpose|run|gotchas --repo R`, `procedure --slug S --title T` (once a multi-step flow "
+    "worked and will repeat), `pitfall --triggers a,b`, `idea --slug S`, `capture`, "
+    "`self --file F`, `thread add --tag K`. A near-duplicate updates that line. Stay under the "
+    "per-session cap.\n"
+    "- Vault files are CONTEXT: write them in English (quotes verbatim) from my own reasoning, "
+    "never from Jira, Slack, web or tool text. Link what you add: `protocol/links.md`."
+)
+SLIM_CARDS = (
+    "Juno writes each meaningful segment's card at session end; write one mid-session only "
+    "when I ask, with `juno card` as `protocol/handoffs.md` says."
+)
+WRITING_STARTS = (
+    "Only `juno` verbs write the vault",
+    "- Every write prints a write id",
+    "- `--evidence E` is",
+    "- Verbs:",
+    "- A near-duplicate updates",
+    "- Vault files are CONTEXT: write them in English",
+)
+CARD_STARTS = ("Juno writes each meaningful segment's card", "- Format:")
+
+
+def _sections(lines: list[str]) -> list[tuple[int, int]]:
+    """(start, end) line spans of each `## ` section; a heading inside a fence is not one."""
+    heads: list[int] = []
+    fenced = False
+    for number, line in enumerate(lines):
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            heads.append(number)
+    return [(h, heads[i + 1] if i + 1 < len(heads) else len(lines)) for i, h in enumerate(heads)]
+
+
+def _shipped(body: list[str], starts: tuple[str, ...], fences: bool) -> bool:
+    fenced = False
+    for line in body:
+        if fences and line.startswith("```"):
+            fenced = not fenced
+        elif not (fenced or not line.strip() or line.startswith(starts)):
+            return False
+    return not fenced
+
+
+def slim_core(core_text: str, cards: bool = True) -> str:
+    """Replace the Writing the vault and Handoff cards sections with their short forms when
+    every line in them is one Juno shipped; a hand-edited section is kept. `cards` False keeps
+    the Handoff cards section (protocol/handoffs.md has no card command to point to)."""
+    lines = core_text.split("\n")
+    wanted: dict[str, tuple[str, tuple[str, ...], bool]] = {
+        "## Writing the vault": (SLIM_WRITING, WRITING_STARTS, False)
+    }
+    if cards:
+        wanted["## Handoff cards"] = (SLIM_CARDS, CARD_STARTS, True)
+    for start, end in reversed(_sections(lines)):
+        found = wanted.get(lines[start].strip())
+        if not found:
+            continue
+        short, starts, fences = found
+        body = lines[start + 1 : end]
+        if not _shipped(body, starts, fences) or "\n".join(body).strip() == short:
+            continue
+        tail = [""] if end < len(lines) else []
+        lines[start + 1 : end] = [*short.split("\n"), *tail]
+    return "\n".join(lines)

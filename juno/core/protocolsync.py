@@ -14,6 +14,7 @@ SHIPPED: dict[str, tuple[str, ...]] = {
         "73cffd01b5dac3251e426a12695b3c33c58b040d7c34304bebad030e7ba2e77d",
         "62b26533b3498c75dd32af4c13dcef1cf31366a96229f4f14125d5ce685f6cae",
         "739028588770bdf18c30aad7f5d5ce6d1f1a8258551dd80efae323dec7051f80",
+        "a22a60c80ea58909a09cd9b533a990f8113ba3083fd5d1e9aa7e819a80a0e779",
     ),
     "ideas.md": ("722d5ce96d710b3fed6e1b7a1e4cb4c7289cd5d4abded1710107662d5db87b70",),
     "links.md": (

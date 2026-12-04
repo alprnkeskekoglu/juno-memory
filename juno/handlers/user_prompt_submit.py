@@ -110,7 +110,12 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     )
     before = set(seg.packs)
     delivered = delivery.deliver_packs(
-        cfg, view, seg, [("ticket", k) for k in tickets], budget, typed
+        cfg,
+        view,
+        seg,
+        list(dict.fromkeys([("ticket", k) for k in tickets] + delivery.deferred_packs(seg))),
+        budget,
+        typed,
     )
     topic_text = topicsio.for_text(cfg, sid, None, typed, budget - len(delivered) - 2, view)
     status.update(cfg, seg)

@@ -1,5 +1,5 @@
 """Shared pieces of the doctor contract test (tests/test_doctor_contract.py): the row type, the
-typed quote, and the rows added since the main table filled the module (language, empty handoffs)."""
+typed quote, and the rows added since the main table filled the module (language, empty handoffs, rule scope)."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,6 +42,14 @@ def turkish_task(case: WriteCase) -> None:
     )
 
 
+def repo_rule(case: WriteCase) -> None:
+    case.put("projects/alpha.md", "# alpha\n\n## Purpose\nAlpha service.\n")
+    case.put(
+        "rules/global.md",
+        '- 2026-01-01 · typed prompt runs alpha tests first · src: user abcd1234 · "q"\n',
+    )
+
+
 def empty_handoff(case: WriteCase) -> None:
     case.put("handoffs/old-demo.md", "# Handoffs · old-demo\n")
 
@@ -55,6 +63,14 @@ EXTRA_ROWS = (
         "hold no card",
         ("migrate", "--cards"),
         empty_handoff,
+    ),
+    Row(
+        "rule scope",
+        "juno rule move",
+        "rules scope",
+        "name only one",
+        ("rule", "move", "--from", "global", "--to", "repo:alpha", "--quote", QUOTE, "1"),
+        repo_rule,
     ),
     Row(
         "language fix",

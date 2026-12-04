@@ -1,5 +1,5 @@
 Write the handoff card for Juno segment 57fb7685 from the digest below.
-Card format, quoted from the vault's core.md:
+Card format, quoted from the vault:
 
 ## YYYY-MM-DD HH:MM · <KEY or -> · <label> · <segment_id[:8]>
 Repos: a, b

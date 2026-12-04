@@ -16,6 +16,9 @@ from juno.core import cardcopies, cardfmt, cardsettle, doctor_handoffs, fold, mi
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--dry-run", action="store_true", help="list the steps, change nothing")
     parser.add_argument(
+        "--to", type=int, metavar="N", help="stop at schema N (default: the newest)"
+    )
+    parser.add_argument(
         "--protocol",
         action="store_true",
         help="bring protocol/*.md up to the plugin's templates (only files never edited here)",
@@ -161,7 +164,12 @@ def run(
     steps: Mapping[int, migrate.Step] | None = None,
     target: int | None = None,
 ) -> int:
-    target = migrate.CODE_SCHEMA_VERSION if target is None else target
+    if target is None:
+        wanted_to = getattr(args, "to", None)
+        target = migrate.CODE_SCHEMA_VERSION if wanted_to is None else wanted_to
+    if target > migrate.CODE_SCHEMA_VERSION:
+        say(f"Juno: this Juno knows schemas up to {migrate.CODE_SCHEMA_VERSION}")
+        return 2
     cfg = config.load(env)
     steps = migratesteps.steps_for(cfg) if steps is None else steps
     if getattr(args, "style", False):

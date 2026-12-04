@@ -2,8 +2,8 @@ import os
 import time
 
 from juno import config
-from juno.adapters import decisionmoveio, fs
-from juno.core import migrate, prefs, taskfile, writegate
+from juno.adapters import decisionmoveio, fs, protocolio
+from juno.core import cardfmt, migrate, prefs, taskfile, writegate
 
 
 def stale_exception(vault: str) -> None:
@@ -167,4 +167,19 @@ def steps_for(cfg: config.Config) -> dict[int, migrate.Step]:
         ):
             raise RuntimeError("decisions: a file did not read back as written; run juno migrate")
 
-    return {**STEPS, 5: owner_decisions}
+    def short_core(vault: str) -> None:
+        """Schema 11: core.md keeps its short form; the card command and Format move to
+        protocol/handoffs.md, so the card section is shortened only once that file holds them."""
+        if dict(protocolio.scan(cfg)).get("handoffs.md") in ("outdated", "missing"):
+            protocolio.update(cfg, "handoffs.md")
+        handoffs = fs.read_bytes(os.path.join(vault, "protocol", "handoffs.md")) or b""
+        cards = cardfmt.FORMAT_RE.search(handoffs.decode("utf-8", "replace")) is not None
+        path = os.path.join(vault, "core.md")
+        raw = fs.read_bytes(path)
+        if raw is not None:
+            text = raw.decode("utf-8")
+            updated = migrate.slim_core(text, cards)
+            if updated != text:
+                fs.atomic_write(path, updated.encode("utf-8"))
+
+    return {**STEPS, 5: owner_decisions, 10: short_core}

@@ -137,7 +137,10 @@ def prompt_for(
         key=str(target["key"]),
         repos=list(target["repos"]),
         tickets=list(target["tickets"]),
-        format_text=cardfmt.format_block(store.read_text(os.path.join(cfg.vault, "core.md"))),
+        format_text=cardfmt.card_format(
+            store.read_text(os.path.join(cfg.vault, "core.md")),
+            store.read_text(os.path.join(cfg.vault, "protocol", "handoffs.md")),
+        ),
         stamp=stamp,
         digest=text,
         fence="data-" + os.urandom(6).hex(),

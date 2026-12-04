@@ -1,6 +1,22 @@
 # Handoff card file
 
-When I ask for a card mid-session, run `juno card` (see [[core]]); it picks the file in this order and replaces your own earlier card or stub of this segment:
+When I ask for a card mid-session (see [[core]]), run:
+
+`juno card --label L --learned "<one sentence or none>" [--decision "..."] [--links "[[<repo>]] (why)"] [--tickets K1,K2] [--repos r1,r2] "<what was done>" "<where it stopped and what is next>"`
+
+- Format:
+
+```
+## YYYY-MM-DD HH:MM · <KEY or -> · <label> · <segment_id[:8]>
+Repos: a, b
+Tickets: KEY-123
+<2-5 lines: what was done, where it stopped, what is next>
+Links: [[<repo>]] (why), ...
+**Decision:** <one line, only if I decided something>
+Learned: <mandatory: one sentence, or none>
+```
+
+It picks the file in this order and replaces your own earlier card or stub of this segment:
 
 - a ticket with edits (only when Jira is configured) -> `handoffs/<KEY>.md`;
 - else my session name (its ticket key, or slug) -> `handoffs/<KEY or slug>.md`;

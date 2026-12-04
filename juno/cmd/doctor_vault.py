@@ -38,6 +38,7 @@ from juno.core import (
     doctor_pinned,
     doctor_profiles,
     doctor_runs,
+    doctor_scope,
     doctor_topics,
     inject,
     notebody,
@@ -132,6 +133,26 @@ def rule_names(view: DiskVault) -> list[str]:
     return names
 
 
+def scope_checks(
+    cfg: config.Config, rule_files: dict[str, str], profiles: list[str], opening: int
+) -> list[Check]:
+    """Global rules that name one repo or topic; a warning once the rules crowd the opening."""
+    preset = cfg.get_str("language", "preset")
+    repo_dir, topic_dir = f"{topics.REPO_DIR}/", f"{topics.TOPIC_DIR}/"
+    repo_names = set(profiles) | {
+        n[len(repo_dir) : -3] for n in rule_files if n.startswith(repo_dir)
+    }
+    topic_triggers = {
+        n[len(topic_dir) : -3]: topics.file_triggers(text, preset)
+        for n, text in rule_files.items()
+        if n.startswith(topic_dir)
+    }
+    tight = cfg.get_int("caps", "hook_output_chars") - opening < ds.OPENING_LEFT_MIN
+    return doctor_scope.scope_checks(
+        rule_files.get("global.md", ""), sorted(repo_names), topic_triggers, tight
+    )
+
+
 def opening_rules(view: DiskVault) -> tuple[str, str, str]:
     """core.md, the injected global rules and the whole rules block, each untrimmed, built the
     way the session-start injector builds them."""
@@ -185,6 +206,7 @@ def vault_checks(cfg: config.Config) -> list[Check]:
         cfg.get_int("caps", "global_rules_chars"),
         cfg.get_int("caps", "hook_output_chars"),
     )
+    out += scope_checks(cfg, rule_files, profiles, len(block))
     named = {(c["seg"], r) for c in valid for r in c.get("repos") or []}
     card_repos = Counter(r for _, r in named if not repos.plain_folder(cfg, r))
     min_cards = cfg.get_int("thresholds", "profile_min_cards")

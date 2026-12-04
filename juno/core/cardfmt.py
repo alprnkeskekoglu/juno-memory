@@ -46,6 +46,28 @@ def format_block(core_md: str) -> str:
     return match.group(1).strip()
 
 
+DEFAULT_FORMAT = (
+    "## YYYY-MM-DD HH:MM · <KEY or -> · <label> · <segment_id[:8]>\n"
+    "Repos: a, b\n"
+    "Tickets: KEY-123\n"
+    "<2-5 lines: what was done, where it stopped, what is next>\n"
+    "Links: [[<repo>]] (why), ...\n"
+    "**Decision:** <one line, only if I decided something>\n"
+    "Learned: <mandatory: one sentence, or none>"
+)
+
+
+def card_format(core_md: str, handoffs_md: str) -> str:
+    """The card Format block: core.md's (an older vault keeps it there), else the one in
+    protocol/handoffs.md (schema 11 moved it), else the shipped default."""
+    try:
+        return format_block(core_md)
+    except Failed:
+        pass
+    match = FORMAT_RE.search(handoffs_md)
+    return match.group(1).strip() if match else DEFAULT_FORMAT
+
+
 def bare_links(links: str) -> list[str]:
     """The `[[x]]` entries of a --links value that have no parenthesised reason right after."""
     out = []
@@ -73,7 +95,7 @@ def build_prompt(
 ) -> str:
     lines = [
         f"Write the handoff card for {name} segment {seg8} from the digest below.",
-        "Card format, quoted from the vault's core.md:",
+        "Card format, quoted from the vault:",
         "",
         format_text,
         "",
