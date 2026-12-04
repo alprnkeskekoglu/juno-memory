@@ -43,7 +43,7 @@ def turkish_task(case: WriteCase) -> None:
 
 
 def empty_handoff(case: WriteCase) -> None:
-    case.put("handoffs/rosie-demo.md", "# Handoffs · rosie-demo\n")
+    case.put("handoffs/old-demo.md", "# Handoffs · old-demo\n")
 
 
 FIX = ("fix", "knowledge/dil.md:6", "--was", "bu satır", "--evidence", QUOTE)

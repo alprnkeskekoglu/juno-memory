@@ -193,6 +193,17 @@ class ListAndEdit(WriteCase):
         self.assertEqual(code, 0, out)
         self.assertFalse(os.path.exists(os.path.join(self.sb.vault, "rules/repos/app.md")))
 
+    def test_removing_the_last_topic_rule_names_its_triggers(self) -> None:
+        self.put(
+            "rules/topics/fmt.md",
+            "# Rules: topic:fmt\ntriggers: formatter, lint\n\n"
+            "- 2026-01-01 · Run the formatter first · src: unquoted\n",
+        )
+        quote = "drop the formatter rule, it is stale"
+        code, out = self.juno("rule", "remove", "--scope", "topic:fmt", "--quote", quote, "1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("its triggers were: formatter, lint", out)
+
     def test_remove_quote_must_relate_to_the_rule(self) -> None:
         code, out = self.juno(
             "rule", "remove", "--scope", "global", "--quote", "it is stale and wrong now", "2"

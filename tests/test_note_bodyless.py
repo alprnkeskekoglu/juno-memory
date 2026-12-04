@@ -107,8 +107,8 @@ class NoteSlug(unittest.TestCase):
         from juno.cmd.note import word_slug
 
         self.assertEqual(
-            word_slug("user-decision-replaced-plan-d8-when-the-normal-flow"),
-            "user-decision-replaced-plan-d8-when-the",
+            word_slug("garden-plan-moved-the-roses-when-the-spring-rain"),
+            "garden-plan-moved-the-roses-when-the",
         )
         self.assertEqual(word_slug("short-one"), "short-one")
         self.assertEqual(word_slug("a" * 50), "a" * 40)

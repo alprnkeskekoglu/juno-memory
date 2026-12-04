@@ -54,7 +54,7 @@ def instructions(ctx: Ctx) -> list[str]:
         'ACs"), never a guess. "evidence": 4-200 chars copied from the digest (the Ticket '
         "block, a prompt or a command) that shows it. Reuse a key listed in the vault state to "
         "replace that line when its content changed; skip lines that did not change. No user "
-        "decisions and no status. Use [] when the segment only mentioned a ticket."
+        "decisions and no ticket status. Use [] when the segment only mentioned a ticket."
     ]
 
 

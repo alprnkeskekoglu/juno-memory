@@ -182,8 +182,13 @@ def do_remove(cfg: config.Config, args: argparse.Namespace) -> int:
         entry = rulepolicy.entry_at(text, scope.relpath, args.index)
         write.match_quote(cfg, seg, quote, entry.text or entry.line)
         drop_source(cfg, scope, text, entry)  # a scoped file left without rules goes
+        gone = not os.path.exists(vault_path(cfg, scope.relpath))
     ledgerio.record(cfg, seg, {"ev": "rule_removed", "scope": scope.name})
     print(f"Juno: rule removed from {scope.relpath}:\n{entry.line}")
+    if gone:
+        found = topics.file_triggers(text, write.preset(cfg))
+        kept = f"; its triggers were: {', '.join(found)}" if found else ""
+        print(f"Juno: {scope.relpath} had no rule left and was removed{kept}")
     return 0
 
 

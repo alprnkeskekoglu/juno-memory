@@ -38,13 +38,6 @@ def state(ctx: Ctx) -> str:
     return "Procedure files: " + (", ".join(names) or "-")
 
 
-def enough_anchored(steps: list[str], digest: str) -> bool:
-    """At least half the steps (and two) are in the digest. All of them was too strict: a card
-    digest is short, and a real vault produced 3 proposals in six weeks, none written."""
-    found = sum(1 for s in steps if anchored(s, digest))
-    return found >= max(MIN_STEPS, (len(steps) + 1) // 2)
-
-
 def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     if not isinstance(item, dict):
         return "invalid", {}
@@ -60,7 +53,7 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
             return "invalid", {}
     if any(not STEP_CHARS[0] <= len(s) <= STEP_CHARS[1] for s in steps):
         return "invalid", {}
-    if not enough_anchored(steps, ctx.digest or ""):
+    if not all(anchored(s, ctx.digest or "") for s in steps):
         return "unanchored", {}
     given = item.get("triggers")
     if given is not None and not (

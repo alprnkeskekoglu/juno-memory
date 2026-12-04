@@ -29,7 +29,7 @@ class Tickets:
         for match in self.pattern.finditer(text or ""):
             key = match.group(0).upper()
             if PLACEHOLDER_RE.search(key):
-                continue  # SD-0000: a template placeholder, never a ticket (it got a file)
+                continue  # ABC-0000: a template placeholder, never a ticket (it got a file)
             if key not in seen:
                 seen.append(key)
         return seen
