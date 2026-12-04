@@ -25,6 +25,7 @@ LOGO = (
     "    ╰───────────╯",
 )
 GRADIENT = (177, 141, 105, 75)  # purple to blue, xterm-256
+CHEVRON = "\u203a"
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 LABEL_WIDTH = 12
 INSTALL_TIMEOUT = 180
@@ -172,9 +173,9 @@ def ask(question: str) -> str:
     head = main + mark.strip() if mark else body
     parts = [accent("?"), bold(head), *([dim(choice)] if choice else [])]
     if hint.strip():
-        lines = ["  " + " ".join(parts), "    " + dim(hint.strip()), "    " + accent("›") + " "]
+        lines = ["  " + " ".join(parts), "    " + dim(hint.strip()), "    " + accent(CHEVRON) + " "]
         return "\n".join(lines)
-    return "  " + " ".join([*parts, accent("›")]) + " "
+    return "  " + " ".join([*parts, accent(CHEVRON)]) + " "
 
 
 @contextlib.contextmanager

@@ -352,8 +352,7 @@ def offer_plugin_install(
     if not commands:
         return []
     shown = [
-        " ".join(c[:-1]) + f' "{c[-1]}"' if c[2] == "marketplace" else " ".join(c)
-        for c in commands
+        " ".join(c[:-1]) + f' "{c[-1]}"' if c[2] == "marketplace" else " ".join(c) for c in commands
     ]
     own = default_claude(args, cfg) and initui.claude_on_path()
     if not (initui.fancy() and interactive() and own):
@@ -383,12 +382,10 @@ def offer_plugin_install(
 LANGUAGE_NAMES = {"multi": "English + Turkish", "tr": "Turkish", "none": "English"}
 
 
-def summary(
-    cfg: config.Config, settings: str, pending: list[str], wanted: bool
-) -> None:
+def summary(cfg: config.Config, settings: str, pending: list[str], wanted: bool) -> None:
     try:
         data = settings_merge.parse(fs.read_bytes(settings) or b"")
-    except (ValueError, settings_merge.SettingsError):
+    except ValueError, settings_merge.SettingsError:
         data = {}
     style = data.get("outputStyle")
     keys = installed_plugins(settings)

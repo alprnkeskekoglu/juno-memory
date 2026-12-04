@@ -87,6 +87,6 @@ def language_checks(files: Mapping[str, str]) -> list[Check]:
             f"{len(found)} line{'s' if len(found) > 1 else ''} not in English outside quotes "
             f"(core.md: vault text is English, quotes verbatim): {shown}; rewrite one with "
             '`juno fix <file>:<line> --was "<part>" --evidence E "<English line>"`, a rules/ '
-            "line with `juno rule remove` and `juno rule add`",
+            "line with `juno rule add` (the English line) then `juno rule remove` (the old one)",
         )
     ]

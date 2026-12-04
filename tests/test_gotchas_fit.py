@@ -99,9 +99,20 @@ class Move(Base):
         self.assertNotIn(line(7), self.get(REL))
         self.assertIn(line(4), self.get(REL))
         self.assertEqual(vaultfmt.parse_frontmatter(text)[0]["topic"], "demo-flags")
+        self.assertEqual(vaultfmt.parse_frontmatter(text)[0]["valid_from"], "2026-01-02")
         self.assertEqual(self.ok("undo", wid).count("reverted"), 1)
         self.assertEqual(self.get(REL), before)
         self.assertFalse(os.path.exists(self.vp(KNOW)))
+
+    def test_move_keeps_the_profile_sources_and_verified_date(self) -> None:
+        from juno.cmd.knowledge import moved_provenance
+
+        profile = ["---", "verified: 2026-02-01", "sources: [repo:demo@abc1234]", "---", "# demo"]
+        moved = ["- Released on 2025-12-24 to staging · 2026-01-05", "- Plain note · 2026-01-09"]
+        found = moved_provenance(profile, moved, "user abcd1234", "2026-12-04")
+        self.assertEqual(
+            found, ("2026-01-05", "2026-02-01", ["repo:demo@abc1234", "user abcd1234"])
+        )
 
     def test_stale_line_numbers_and_bad_arguments_are_refused(self) -> None:
         before = self.get(REL)

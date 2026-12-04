@@ -404,8 +404,11 @@ class Doctor(ImportCase):
         self.turns(30, "a1")
         self.assertNotIn("voice import", self.doctor())
         self.turns(20, "b2")
+        self.seed(["a b c"], by="user")
+        self.seed(["d e f"] * 2, by="claude")
         self.assertIn("INFO voice:", self.doctor())
         self.assertIn("juno voice import", self.doctor())
+        self.assertIn("(1 written or edited by you, 2 sent as Claude drafted", self.doctor())
 
     def test_silent_when_ready_or_disabled(self) -> None:
         self.turns(60)

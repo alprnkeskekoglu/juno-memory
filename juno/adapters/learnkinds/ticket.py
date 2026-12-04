@@ -41,8 +41,10 @@ def instructions(ctx: Ctx) -> list[str]:
         '{"section", "key", "text", "evidence"} that fill the ticket file with the facts this '
         "segment showed. Sections "
         'and keys: "Summary"/"summary" (what the ticket is, the cause in one sentence and the '
-        'chosen approach, in full); "Criteria"/"ac1", "ac2", ... (the full text of each '
-        'acceptance criterion); "Work"/"<repo name>" (branch, PR URL, review result); '
+        'chosen approach, in full); "Criteria"/"ac1", "ac2", ... (each acceptance criterion '
+        "in short, and once this segment checked it: met, unmet or blocked, with what showed "
+        'it; the tracker keeps the full wording); "Work"/"<repo name>" (branch, PR URL, review '
+        "result); "
         '"Tests"/"outcome" (round, counts, the reason for every failed or blocked case) and '
         '"Tests"/"case-<id>" (what the case checks and its result); "Cause"/"cause" (bugs only: '
         'the root cause and where it was introduced). "text": 8-1000 chars on one line, the '
@@ -52,7 +54,7 @@ def instructions(ctx: Ctx) -> list[str]:
         'ACs"), never a guess. "evidence": 4-200 chars copied from the digest (the Ticket '
         "block, a prompt or a command) that shows it. Reuse a key listed in the vault state to "
         "replace that line when its content changed; skip lines that did not change. No user "
-        "decisions and no status. Use [] when the segment only mentioned a ticket."
+        "decisions and no ticket status. Use [] when the segment only mentioned a ticket."
     ]
 
 

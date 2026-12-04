@@ -25,7 +25,8 @@ def instructions(ctx: Ctx) -> list[str]:
         '"slug": lowercase words joined by `-`. "title": 5-80 chars. "steps": 2-12 strings of '
         "5-200 chars; each step is either copied from a digest line, or contains a command, file "
         "name or path (a token with a digit or one of `/ . _ -`) that appears verbatim in the "
-        "digest. Never repo-specific run commands (those belong in the project profile). "
+        "digest. A flow of one repo counts (a QA round, a deploy, a re-seed): name the repo in "
+        '"repos"; only a single start or test command belongs in the project profile instead. '
         '"triggers": 0-5 whole words or commands that mark when it applies. "repos": segment '
         "repos it is specific to, or []. No `·`, no secrets, no second person. Skip what the "
         "existing procedure files already cover."

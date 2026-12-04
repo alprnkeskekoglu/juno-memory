@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 
 from juno.core import prompts
 
+PLACEHOLDER_RE = re.compile(r"-0+$")
+
 
 @dataclass(frozen=True)
 class Tickets:
@@ -26,6 +28,8 @@ class Tickets:
         seen: list[str] = []
         for match in self.pattern.finditer(text or ""):
             key = match.group(0).upper()
+            if PLACEHOLDER_RE.search(key):
+                continue  # ABC-0000: a template placeholder, never a ticket (it got a file)
             if key not in seen:
                 seen.append(key)
         return seen

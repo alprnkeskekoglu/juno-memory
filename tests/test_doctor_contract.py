@@ -21,7 +21,7 @@ from tests import test_gotchas_fit as gotchas
 from tests import test_protocolsync as protocolsync
 from tests.support import REPO, decision_vault, fakeclaude
 from tests.support import legacy_vault as legacy
-from tests.support.doctor_rows import LANGUAGE_ROWS, QUOTE, Row
+from tests.support.doctor_rows import EXTRA_ROWS, QUOTE, Row
 from tests.support.write import WriteCase
 
 COMMAND_RE = re.compile(r"\bjuno ([a-z]+)")
@@ -34,6 +34,7 @@ SCANNED = (
     "juno/core/doctor_runs.py",
     "juno/core/doctor_summary.py",
     "juno/core/doctor_fit.py",
+    "juno/core/doctor_handoffs.py",
     "juno/core/doctor_hubs.py",
     "juno/core/doctor_language.py",
     "juno/core/doctor_decisions.py",
@@ -251,7 +252,7 @@ def unkeyed_passages(case: WriteCase) -> None:
 
 
 ROWS = (
-    *LANGUAGE_ROWS,
+    *EXTRA_ROWS,
     # install and config: `juno init` writes them back
     Row(
         "interpreter",

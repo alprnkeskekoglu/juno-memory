@@ -141,11 +141,17 @@ def doctor_line(cfg: config.Config) -> list[tuple[str, str, str]]:
     need = cfg.get_int("thresholds", "meaningful_user_turns") * DOCTOR_FACTOR
     if user_turns(cfg, need) < need:
         return []
+    counted = sum(r["counted"] for r in state["registers"].values())
+    drafts = sum(
+        1 for r in voiceio.read_rows(cfg) if r.get("k") == "sample" and r.get("by") == "claude"
+    )
     return [
         (
             "INFO",
             "voice",
-            f"no register has {state['min_samples']} counted samples after {need} user turns; "
-            "`juno voice import` adds your own past messages",
+            f"no register has {state['min_samples']} counted samples after {need} user turns "
+            f"({counted} written or edited by you, {drafts} sent as Claude drafted, which never "
+            "count; a draft you finish in Slack or another app is not seen); "
+            "`juno voice import` or the /juno:voice-import skill adds your own past messages",
         )
     ]
