@@ -10,34 +10,32 @@ The band reads `status/<$.session.id()>.json` and falls back to `status.json` on
 
 Line 1, always:
 
-     juno │ opus 5.5 high · ABC-333333 · card ✓  │  ctx ●●○○○ 43%  5h ●○○○○ 12% 3h51  wk ●●●○○ 58% ⇡8  $4.20  cache 91%
+     juno │ opus 5.5 high · ABC-333333 · card ✓  │  ctx ◑ 43%  5h ◔ 12% 3h51  wk ◑ 58%
 
 With the week running hot (here 68% used at half the window), `wk` turns orange and bold and shows the projected end-of-week usage:
 
-     juno │ opus 5.5 high · ABC-333333 · card ✓  │  ctx ●●○○○ 43%  5h ●○○○○ 12% 3h51  wk ●●●○○ 68% ⇡18 →136%  $4.20  cache 91%
+     juno │ opus 5.5 high · ABC-333333 · card ✓  │  ctx ◑ 43%  5h ◔ 12% 3h51  wk ◕ 68% →136%
 
 - Left: the model (`opus 5.5`, `·1M` for a 1M-context id, family only under 60 columns, raw for unknown ids), followed by the main loop's reasoning effort in dim text (`low`, `medium`, `high`, `xhigh` or `max`, taken from the last main-loop `turn.step`, so it is hidden until the first request, for models without effort and under 60 columns; a `/effort` change shows from the next request), then this session's ticket (else repo), then `card ✓` (dim green) or `● dirty` (orange); with `card_auto` true (`[handoff] mode = "end"`, the card is written at session end) no card marker is shown at all. Missing or older than 10 minutes: ` juno │ idle`. The model is re-read on each poll (2 s), so a `/model` change shows within 2 s.
-- Writes: `✎ <writes>/<cap>` (ASCII `w 12/50`) after the card marker is this segment's Juno vault writes against its cap (`writes` and `write_cap` in the status record; the cap is `[caps] run_max` plus any `juno cap raise`). Dim below 80% of the cap, orange from 80%, red with `⚠` at the cap, where line 2 also shows `⚠ vault write cap reached — juno cap raise --by N`. Hidden when the record lacks either field (older engine) or is not this session's; `✎12/50` under 80 columns, dropped under 60. The engine refreshes the status right after each vault write and each cap raise.
-- Right, after a `  │  ` separator and left-aligned: `ctx`, `5h`, `wk`, then any other rate-limit window under its raw name. The meter is 5 dots: `●` filled in the threshold colour, `○` empty and dimmed. Filled dots = round(percent / 20), except under 10% none. The number is always printed after the dots. Colour: blue below 50, yellow 50-70, orange 70-90, red from 90 (which also appends `⚠`). `5h` shows its reset countdown; `wk` shows pace against the 7-day window (`⇡<pace>` only when above +2, red above +15). `5h n/a` / `wk n/a` when a window is missing, except that `5h` is not shown at all (no item, no warnings) once a `seven_day` window has been read without a `five_hour` one (a plan with only a weekly limit); before the first reading both stay `n/a`; `ctx` is hidden when absent.
+- Writes: line 1 shows no count of this segment's vault writes. Only at the cap (`writes` and `write_cap` in the status record; the cap is `[caps] run_max` plus any `juno cap raise`) line 2 shows `⚠ write cap reached` (red); the engine refreshes the status right after each vault write and each cap raise.
+- Right, after a `  │  ` separator and left-aligned: `ctx`, `5h`, `wk`, then any other rate-limit window under its raw name. The meter is one character, a circle that fills: `○` under 10%, `◔` under 37.5%, `◑` under 62.5%, `◕` under 87.5%, `●` above; the number follows it. Both are dim below 50, yellow 50-70, orange 70-90, red from 90 (which also appends `⚠`). `5h` shows its reset countdown. `5h n/a` / `wk n/a` when a window is missing, except that `5h` is not shown at all (no item, no warnings) once a `seven_day` window has been read without a `five_hour` one (a plan with only a weekly limit); before the first reading both stay `n/a`; `ctx` is hidden when absent.
 - Weekly warning: `wk` (label orange and bold) and `→<n>%` appear when the 7-day usage is 70% or more, or runs more than 10 points ahead of the elapsed time. `→<n>%` is the linear end-of-week projection, left out until 5% of the window has passed.
-- Last: `$<usd>` is the session cost and `cache <n>%` is the share of this session's main-loop prompt tokens served from the prompt cache, summed from each main-loop `turn.complete` since `session.start`.
+- The band shows no session cost, no cache share and no pace number.
 
-Line 2, only when something needs attention, ` ╰ ` then items joined by `  ·  `:
+Line 2, only when something needs the user, ` ╰ ` then items joined by `  ·  `, in a few words:
 
-1. `⚠ N hook errors in 24h — juno doctor` (red)
-2. `▸ handoff card out of date: <card path>` (orange; not shown when `card_auto` is true)
-3. `+ rule added (<scope>) <first 50 chars>` (green, 60 s)
-4. `▸ handoff reminder sent` (60 s)
-5. `⚠ <limit> at <p>%` for each window at 90% or more
-6. `⚠ vault write cap reached — juno cap raise --by N` (red, at the write cap)
-7. `⚠ no memory written in <days>d — juno doctor` (orange; only while the status record has `silent {days, cause}`, that is while `juno doctor` would warn that the pipeline is silent; pressable like item 1)
-8. `▸ Juno settled N — juno writes --last` (green; `auto.n` of the status record, the approvals Juno settled itself at this session's start under `[autonomy]` (learned and promoted preferences, 12.15.1, are counted too, kinds `prefs` and `promote`); this session's file only)
+1. `⚠ N hook errors` (red; opens `juno doctor`)
+2. `⚠ no memory for <days>d` (orange; only while the status record has `silent {days, cause}`, that is while `juno doctor` would warn that the pipeline is silent; opens `juno doctor`)
+3. `▸ card stale` (orange; opens the card; not shown when `card_auto` is true)
+4. `⚠ write cap reached` (red, at the write cap; opens a pane with `juno cap raise --by N`)
 
-Pressable items (underlined; Tab or click, then Enter): `● dirty` and `▸ handoff card out of date` open the pane `juno-card` with the card file's text (read with `$.fs.read`; a dim line when the file is missing), and `⚠ N hook errors` and `⚠ no memory written` open `juno-doctor`, which runs `juno doctor` once per press (never on a poll) and shows its stdout, plus stderr on a non-zero exit. Each pane has a Dismiss button.
+Line 2 is in the user's language: Turkish (`⚠ N hook hatası`, `⚠ <days> gündür kayıt yok`, `▸ kart eski`, `⚠ yazma sınırı doldu`) when the record's `language` (the `[language] preset`) is `tr`, English when it is `none`, and for `multi` or a record without it the language of `LC_ALL`, `LC_CTYPE` or `LANG` (Turkish when it starts with `tr`). A rule just added, a handoff reminder, what Juno settled itself at the start, and a limit at 90% or more (already red on line 1) are not shown.
 
-Narrow terminals (width is `bodyColumns` of the band): under 110 columns the meters' dots go, under 80 the reset, pace and cache go, under 60 the cost goes too. Line 2 is cut with `…`.
+Pressable items (underlined; Tab or click, then Enter): `● dirty` and `▸ card stale` open the pane `juno-card` with the card file's text (read with `$.fs.read`; a dim line when the file is missing), `⚠ N hook errors` and `⚠ no memory for` open `juno-doctor`, which runs `juno doctor` once per press (never on a poll) and shows its stdout, plus stderr on a non-zero exit, and `⚠ write cap reached` opens `juno-cap`. Each pane has a Dismiss button.
 
-`JUNO_UI_FINE_BARS=1` opts into the eighth-block bar instead of dots. `NO_COLOR` set: no colours. A non-UTF-8 locale, `TERM=dumb` or `JUNO_UI_ASCII=1`: ASCII bars `[###--]` and ASCII symbols. `JUNO_UI_DEBUG=1` logs the raw `rateLimits` and the resolved status paths.
+Narrow terminals (width is `bodyColumns` of the band): under 80 columns the reset goes, under 60 the circles and the `5h` item go. Line 2 is cut with `…`.
+
+`JUNO_UI_FINE_BARS=1` opts into a five-cell eighth-block bar instead of the circle (shown from 110 columns). `NO_COLOR` set: no colours. A non-UTF-8 locale, `TERM=dumb` or `JUNO_UI_ASCII=1`: ASCII bars `[###--]` (from 110 columns) and ASCII symbols. `JUNO_UI_DEBUG=1` logs the raw `rateLimits` and the resolved status paths.
 
 ## Trial
 

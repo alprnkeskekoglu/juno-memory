@@ -17,7 +17,7 @@ assert.ok(!wkOnly({ cols: 100, ascii: true }).includes('5h'))
 // before the first reading (no windows) the old behaviour stays
 assert.ok(L1(m({ usage: { context: {}, rateLimits: [] } }), { cols: 100 }).endsWith('5h n/a  wk n/a'))
 // five_hour only still shows wk n/a
-assert.ok(L1(m({ usage: { context: {}, rateLimits: [fh] } }), { cols: 100 }).endsWith('5h 12% 3h51  wk n/a'))
+assert.ok(L1(m({ usage: { context: {}, rateLimits: [fh] } }), { cols: 100 }).endsWith('5h ◔ 12% 3h51  wk n/a'))
 
 // task 1: effort after the model label
 for (const l of ['low', 'medium', 'high', 'xhigh', 'max']) assert.equal(effortLabel(l, 'wide'), l)

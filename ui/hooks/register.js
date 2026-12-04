@@ -3,7 +3,6 @@ const MAC_REL = '/Library/Application Support/juno'
 const XDG_REL = '/.local/state/juno'
 const POLL_MS = 2000
 const STALE_MS = 10 * 60 * 1000
-const FRESH_MS = 60 * 1000
 const WEEK_MS = 7 * 24 * 3600 * 1000
 const WARN_PERCENT = 70
 const WARN_PACE = 10
@@ -21,20 +20,27 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/
 let timer
 let lastDebug
 let loggedPath // status file path last written to the debug log
-let model // { status, mine, sid, usage, now, error, seen, caps, modelId }; undefined before the first refresh
+let model // { status, mine, sid, usage, now, error, caps, modelId }; undefined before the first refresh
 let usageNow // latest usage from session.measure, shared with the poll
-let cacheTotals = { read: 0, all: 0 } // main-loop prompt tokens: cache-read and total, from turn.complete
 let modelId // main loop model id, re-read from $.session.model() on each poll
 let effort // main loop reasoning effort level, from the last main-loop turn.step; undefined when unknown
 
-const UNICODE = { bar: '│', branch: '╰', warn: '⚠', mark: '▸', dot: '●', ok: '✓', up: '⇡', pen: '✎', proj: '→', ell: '…', dash: '—' }
-const ASCII = { bar: '|', branch: '`-', warn: '!', mark: '>', dot: '*', ok: 'ok', up: '+', pen: 'w', proj: '->', ell: '...', dash: '--' }
+const UNICODE = { bar: '│', branch: '╰', warn: '⚠', mark: '▸', dot: '●', ok: '✓', up: '⇡', proj: '→', ell: '…', dash: '—' }
+const ASCII = { bar: '|', branch: '`-', warn: '!', mark: '>', dot: '*', ok: 'ok', up: '+', proj: '->', ell: '...', dash: '--' }
 const glyphs = (o) => (o?.ascii ? ASCII : UNICODE)
 
 // Default: five dots. Filled = round(percent / 20), but under 10% none, so 6% shows 0 and 10% shows 1.
 export function dotCount(percent) {
   const p = Math.max(0, Math.min(100, Number(percent) || 0))
   return p < 10 ? 0 : Math.round(p / 20)
+}
+
+// One character for a meter: an empty, quarter, half, three-quarter or full circle; empty under 10%.
+const PIE = '○◔◑◕●'
+export function pie(percent) {
+  const p = Math.max(0, Math.min(100, Number(percent) || 0))
+  if (p < 10) return PIE[0]
+  return PIE[p < 37.5 ? 1 : p < 62.5 ? 2 : p < 87.5 ? 3 : 4]
 }
 
 // Default: dots. ascii: [##---]. fine (JUNO_UI_FINE_BARS=1): eighth blocks for a finer edge; some fonts draw them wide or solid, so opt-in only.
@@ -91,7 +97,7 @@ export function levelColor(percent) {
   if (percent >= 90) return 'red'
   if (percent >= 70) return ORANGE
   if (percent >= 50) return 'yellow'
-  return 'blue'
+  return null // below 50: dim
 }
 
 export function countdown(resetsAt, nowMs) {
@@ -136,31 +142,6 @@ export function weekWarning(percentUsed, resetsAt, nowMs) {
   return elapsed !== null && percentUsed - elapsed > WARN_PACE
 }
 
-export function costText(usd) {
-  if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) return ''
-  return '$' + (usd >= 100 ? usd.toFixed(0) : usd.toFixed(2))
-}
-
-// Share of the prompt tokens the cache served, as a whole percentage; null before any counted turn.
-export function cacheRatio(totals) {
-  if (!totals || !(totals.all > 0)) return null
-  return Math.max(0, Math.min(100, Math.round((totals.read / totals.all) * 100)))
-}
-
-export function addTurnUsage(totals, usage) {
-  const t = totals ?? { read: 0, all: 0 }
-  if (!usage || typeof usage !== 'object') return t
-  const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
-  const read = n(usage.cache_read_input_tokens)
-  return { read: t.read + read, all: t.all + n(usage.input_tokens) + read + n(usage.cache_creation_input_tokens) }
-}
-
-export function cacheColor(percent) {
-  if (percent >= 80) return GREEN
-  if (percent >= 50) return 'yellow'
-  return ORANGE
-}
-
 export function labelFor(kind) {
   if (kind === 'five_hour') return '5h'
   if (kind === 'seven_day') return 'wk'
@@ -194,7 +175,7 @@ export function capsFrom(env) {
   const ascii = e.JUNO_UI_ASCII === '1' || e.TERM === 'dumb' || (loc !== '' && !/utf-?8/i.test(loc))
   const color = !(typeof e.NO_COLOR === 'string' && e.NO_COLOR !== '') && e.TERM !== 'dumb'
   const fine = e.JUNO_UI_FINE_BARS === '1'
-  return { ascii, color, fine }
+  return { ascii, color, fine, locale: loc }
 }
 
 const seg = (t, props) => ({ t, ...props })
@@ -213,9 +194,12 @@ function meter(label, percent, o, level, extras, warn) {
   const g = glyphs(o)
   const out = [warn ? seg(label, { c: ORANGE, bold: true }) : seg(label, { dim: true }), seg(' ', { dim: true })]
   const color = levelColor(percent)
-  const empty = o.ascii ? '-' : o.fine ? TRACK : DOT_OFF
-  if (level === 'full') out.push(...barSegs(bar(percent, o.ascii, o.fine), color, o.ascii, empty), seg(' '))
-  out.push(seg(`${Math.round(percent)}%`, { c: color }))
+  const tone = color ? { c: color } : { dim: true }
+  const empty = o.ascii ? '-' : TRACK
+  if (o.ascii || o.fine) {
+    if (level === 'full') out.push(...barSegs(bar(percent, o.ascii, o.fine), color, o.ascii, empty), seg(' '))
+  } else if (level !== 'tiny') out.push(seg(pie(percent), tone), seg(' '))
+  out.push(seg(`${Math.round(percent)}%`, tone))
   if (percent >= 90) out.push(seg(g.warn, { c: 'red', bold: true }))
   if (level === 'full' || level === 'num') out.push(...(extras ?? []))
   return out
@@ -230,25 +214,13 @@ function windowExtras(w, o, nowMs) {
   }
   if (w.kind === 'seven_day' && w.resetsAt) {
     const p = pace(w.percentUsed, w.resetsAt, nowMs)
-    if (p !== null) out.push(seg(` ${g.up}${p}`, { c: p > 15 ? 'red' : ORANGE }))
     const proj = weekWarning(w.percentUsed, w.resetsAt, nowMs) ? projectedPercent(w.percentUsed, w.resetsAt, nowMs) : null
     if (proj !== null) out.push(seg(` ${g.proj}${proj}%`, { c: proj >= 100 ? 'red' : ORANGE }))
   }
   return out
 }
 
-function spendGroups(cost, cache, level) {
-  const groups = []
-  const usd = costText(cost?.usd)
-  if (usd && level !== 'tiny') groups.push([seg(usd, { dim: true })])
-  const ratio = cacheRatio(cache)
-  if (ratio !== null && (level === 'full' || level === 'num')) {
-    groups.push([seg(level === 'full' ? 'cache ' : 'c ', { dim: true }), seg(`${ratio}%`, { c: cacheColor(ratio) })])
-  }
-  return groups
-}
-
-function rightSegments(usage, o, nowMs, level, cache) {
+function rightSegments(usage, o, nowMs, level) {
   const groups = []
   const pct = usage?.context?.percent
   if (typeof pct === 'number') groups.push(meter('ctx', pct, o, level))
@@ -271,7 +243,6 @@ function rightSegments(usage, o, nowMs, level, cache) {
       groups.push(meter(w.label, w.percentUsed, o, level))
     }
   }
-  groups.push(...spendGroups(usage?.cost, cache, level))
   return groups.flatMap((g, i) => (i ? [seg('  '), ...g] : g))
 }
 
@@ -289,14 +260,6 @@ export function writeState(status) {
   return { used, cap, level: used >= cap ? 'full' : used / cap >= 0.8 ? 'hot' : 'ok' }
 }
 
-function writeMarker(status, g, level) {
-  const w = writeState(status)
-  if (!w || level === 'tiny') return null
-  const text = `${g.pen}${level === 'min' ? '' : ' '}${w.used}/${w.cap}`
-  if (w.level === 'full') return seg(`${text} ${g.warn}`, { c: 'red', bold: true })
-  return w.level === 'hot' ? seg(text, { c: ORANGE }) : seg(text, { dim: true })
-}
-
 function leftSegments(status, o, level, modelText, mine) {
   const g = glyphs(o)
   const head = [seg(' juno', { bold: true }), seg(` ${g.bar} `, { dim: true })]
@@ -309,7 +272,6 @@ function leftSegments(status, o, level, modelText, mine) {
     modelText && seg(modelText, { dim: true }),
     label && seg(String(label)),
     cardMarker(status, g, level),
-    mine && writeMarker(status, g, level),
   ].filter(Boolean)
   return [...head, ...items.flatMap((x, i) => (i ? [seg(' · ', { dim: true }), x] : [x]))]
 }
@@ -322,43 +284,52 @@ export function formatLine1(m, o = {}) {
   const modelText = modelLabel(m?.modelId, level)
   const eff = modelText ? effortLabel(m?.effort, level) : ''
   const left = leftSegments(m?.status ?? null, o, level, eff ? `${modelText} ${eff}` : modelText, m?.mine === true)
-  const right = rightSegments(m?.usage, o, m?.now ?? 0, level, m?.cache)
+  const right = rightSegments(m?.usage, o, m?.now ?? 0, level)
   if (!right.length) return left
   return fit([...left, seg(`  ${g.bar}  `, { dim: true }), ...right], o.cols, o)
 }
 
-function ruleText(rule, ascii) {
-  const scope = rule && typeof rule === 'object' ? (rule.scope ?? '?') : '?'
-  const raw = rule && typeof rule === 'object' ? rule.text : rule
-  const text = typeof raw === 'string' ? [...raw].slice(0, 50).join('') : ''
-  return `+ rule added (${scope}) ${text}`.trimEnd()
+// Line 2 in the user's language: Turkish for the `tr` preset, English for `none`, and for `multi`
+// (or an older record without one) the language of LANG.
+export function bandLanguage(preset, locale) {
+  if (preset === 'tr') return 'tr'
+  if (preset === 'none') return 'en'
+  return /^tr/i.test(locale ?? '') ? 'tr' : 'en'
 }
 
-// seen: { ruleAt, reminderAt } (ms timestamps of the last increase, or null).
-export function line2Items(status, usage, nowMs, seen, o = {}) {
+const WORDS = {
+  en: {
+    errors: (n) => `${n} hook errors`,
+    silent: (d) => `no memory for ${d}d`,
+    card: 'card stale',
+    cap: 'write cap reached',
+    capPane: 'This session has reached its vault write cap. To raise it: juno cap raise --by N',
+  },
+  tr: {
+    errors: (n) => `${n} hook hatası`,
+    silent: (d) => `${d} gündür kayıt yok`,
+    card: 'kart eski',
+    cap: 'yazma sınırı doldu',
+    capPane: 'Bu oturum kasaya yazma sınırına ulaştı. Artırmak için: juno cap raise --by N',
+  },
+}
+
+// Only what needs the user, in a few words; each item opens its details when pressed.
+export function line2Items(status, o = {}) {
   const g = glyphs(o)
+  const w = WORDS[o.lang === 'tr' ? 'tr' : 'en']
   const items = []
   if (status?.errors_24h > 0) {
-    items.push(seg(`${g.warn} ${status.errors_24h} hook errors in 24h ${g.dash} juno doctor`, { c: 'red', press: 'doctor' }))
+    items.push(seg(`${g.warn} ${w.errors(status.errors_24h)}`, { c: 'red', press: 'doctor' }))
   }
   if (Number.isFinite(status?.silent?.days) && status.silent.days > 0) {
-    items.push(seg(`${g.warn} no memory written in ${Math.round(status.silent.days)}d ${g.dash} juno doctor`, { c: ORANGE, press: 'doctor' }))
+    items.push(seg(`${g.warn} ${w.silent(Math.round(status.silent.days))}`, { c: ORANGE, press: 'doctor' }))
   }
   if (status?.card_dirty && !status.card_auto) {
-    items.push(seg(`${g.mark} handoff card out of date${status.card_path ? ': ' + status.card_path : ''}`, { c: ORANGE, press: 'card-stale' }))
+    items.push(seg(`${g.mark} ${w.card}`, { c: ORANGE, press: 'card-stale' }))
   }
   if (!o.hideWrites && writeState(status)?.level === 'full') {
-    items.push(seg(`${g.warn} vault write cap reached ${g.dash} juno cap raise --by N`, { c: 'red' }))
-  }
-  const settled = status?.auto?.n
-  if (!o.hideWrites && Number.isInteger(settled) && settled > 0) {
-    items.push(seg(`${g.mark} Juno settled ${settled} ${g.dash} juno writes --last`, { c: GREEN }))
-  }
-  const fresh = (at) => typeof at === 'number' && nowMs - at >= 0 && nowMs - at < FRESH_MS
-  if (status && fresh(seen?.ruleAt)) items.push(seg(ruleText(status.last_rule), { c: GREEN }))
-  if (status && fresh(seen?.reminderAt)) items.push(seg(`${g.mark} handoff reminder sent`))
-  for (const w of sortedWindows(usage?.rateLimits)) {
-    if (w.percentUsed >= 90) items.push(seg(`${g.warn} ${w.label} at ${Math.round(w.percentUsed)}%`, { c: 'red' }))
+    items.push(seg(`${g.warn} ${w.cap}`, { c: 'red', press: 'cap' }))
   }
   return items
 }
@@ -367,7 +338,8 @@ export function line2Items(status, usage, nowMs, seen, o = {}) {
 export function formatLine2(m, o = {}) {
   if (m?.error) return []
   const g = glyphs(o)
-  const items = line2Items(m?.status ?? null, m?.usage, m?.now ?? 0, m?.seen, { ...o, hideWrites: m?.mine !== true })
+  const lang = o.lang ?? bandLanguage(m?.status?.language, m?.caps?.locale)
+  const items = line2Items(m?.status ?? null, { ...o, lang, hideWrites: m?.mine !== true })
   if (!items.length) return []
   const joined = items.flatMap((s, i) => (i ? [seg('  ·  ', { dim: true }), s] : [s]))
   return fit([seg(` ${g.branch} `, { dim: true }), ...joined], o.cols, o)
@@ -393,19 +365,6 @@ function fit(segs, max, o) {
 export function formatStatus(m, o = {}) {
   const l2 = formatLine2(m, o)
   return plain(formatLine1(m, o)) + (l2.length ? '\n' + plain(l2) : '')
-}
-
-// The seen-state after a read: counters plus when each last increased. First read stamps nothing.
-export function advanceSeen(prev, status, nowMs) {
-  const rules = status.rules_added_seq ?? 0
-  const reminder = status.last_reminder_seq ?? 0
-  if (!prev) return { rules, reminder, ruleAt: null, reminderAt: null }
-  return {
-    rules,
-    reminder,
-    ruleAt: rules > prev.rules ? nowMs : prev.ruleAt,
-    reminderAt: reminder > prev.reminder ? nowMs : prev.reminderAt,
-  }
 }
 
 // env: { HOME, JUNO_STATE, XDG_STATE_HOME } values. JUNO_STATE wins when set (an empty value counts as unset).
@@ -501,12 +460,7 @@ async function refresh($, measured) {
     if (measured) usageNow = measured
     const usage = usageNow ?? (await $.session.usage())
     const caps = model?.caps ?? (await readCaps($))
-    // A new session id (/clear, resume) starts the counters over, so its earlier rules do not flash.
-    let seen = sid === model?.sid ? model?.seen : undefined
-    if (status) {
-      seen = advanceSeen(seen, status, nowMs)
-    }
-    model = { status, mine, sid, usage, now: nowMs, error: false, seen, caps, modelId, effort, cache: cacheTotals }
+    model = { status, mine, sid, usage, now: nowMs, error: false, caps, modelId, effort }
     if ((await $.env.get('JUNO_UI_DEBUG')) === '1') {
       const line = debugLine(usage?.rateLimits)
       if (line !== lastDebug) { lastDebug = line; $.ui.log(line) }
@@ -578,7 +532,15 @@ export function doctorPaneContent(view, rows) {
 
 let cardView = { text: null, path: '' } // set on press; the pane draws it
 let doctorView = { running: false }
-const PANES = { 'juno-card': 'Juno card', 'juno-doctor': 'Juno doctor' }
+const PANES = { 'juno-card': 'Juno card', 'juno-doctor': 'Juno doctor', 'juno-cap': 'Juno write cap' }
+
+export function capPaneContent(lang) {
+  return { dim: false, text: WORDS[lang === 'tr' ? 'tr' : 'en'].capPane }
+}
+
+async function openCap($) {
+  try { await $.ui.open({ id: 'juno-cap', title: PANES['juno-cap'] }) } catch {}
+}
 
 async function openCard($, path) {
   cardView = { text: undefined, path }
@@ -604,6 +566,7 @@ function pressHandler($) {
   return (key) => {
     try {
       if (key === 'doctor') void openDoctor($)
+      else if (key === 'cap') void openCap($)
       else if (key === 'card-dirty' || key === 'card-stale') {
         const path = model?.status?.card_path
         void openCard($, typeof path === 'string' ? path : '')
@@ -629,7 +592,6 @@ export function register(on) {
   on('session.start', async ($, e, next) => {
     try {
       timer?.cancel()
-      cacheTotals = { read: 0, all: 0 }
       // The $ from session.start is reused in the timer callback.
       timer = $.clock.every(POLL_MS, () => refresh($))
       await refresh($)
@@ -647,11 +609,6 @@ export function register(on) {
     // Observe only: the level this main-loop request asks for (absent for a model without effort).
     if (e.agentId === undefined) effort = EFFORT_LEVELS.includes(e.effort) ? e.effort : undefined
     return yield* next(e)
-  })
-
-  on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) cacheTotals = addTurnUsage(cacheTotals, e.usage)
-    return next(e)
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -676,6 +633,9 @@ export function register(on) {
   // Panes opened by a press on a band item; each draws only what a press loaded.
   on('ui.render', { component: 'Pane', requestId: 'juno-card' }, async ($, e, next) => {
     try { return drawPane($, e, 'juno-card', (rows) => cardPaneContent(cardView.text, cardView.path, rows)) } catch { return next(e) }
+  })
+  on('ui.render', { component: 'Pane', requestId: 'juno-cap' }, async ($, e, next) => {
+    try { return drawPane($, e, 'juno-cap', () => capPaneContent(bandLanguage(model?.status?.language, model?.caps?.locale))) } catch { return next(e) }
   })
   on('ui.render', { component: 'Pane', requestId: 'juno-doctor' }, async ($, e, next) => {
     try { return drawPane($, e, 'juno-doctor', (rows) => doctorPaneContent(doctorView, rows)) } catch { return next(e) }

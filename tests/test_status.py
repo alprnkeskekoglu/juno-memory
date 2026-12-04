@@ -65,10 +65,13 @@ class Build(unittest.TestCase):
                     "errors_24h",
                     "last_error",
                     "auto",
+                    "language",
                 ]
             ),
         )
         self.assertEqual(got["v"], 1)
+        self.assertEqual(got["language"], "multi")
+        self.assertEqual(build(language="tr")["language"], "tr")
         self.assertIsNone(got["auto"])
         auto = {"n": 2, "run": "auto-1a2b3c4d", "kinds": {"triggers": 2}}
         self.assertEqual(build(auto=auto)["auto"], auto)

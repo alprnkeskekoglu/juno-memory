@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cardPaneContent, doctorPaneContent, formatLine1, formatLine2, line2Items, plain, register } from '../hooks/register.js'
+import { bandLanguage, capPaneContent, cardPaneContent, doctorPaneContent, formatLine1, formatLine2, line2Items, plain, register } from '../hooks/register.js'
 
 const now = Date.parse('2026-10-19T10:00:00Z')
 const base = { repo: 'webapp', ticket: 'ABC-1', card_dirty: false, card_path: '/v/Projects/x/handoff.md' }
@@ -16,11 +16,26 @@ assert.deepEqual(pressed(formatLine2(m({ ...base, errors_24h: 0 }), {})), [])
 assert.deepEqual(pressed(formatLine2(m({ ...base, card_dirty: true, card_auto: true }), {})), [])
 assert.deepEqual(pressed(formatLine2(m({ ...base }, { usage: { rateLimits: [{ kind: 'five_hour', percentUsed: 95 }] } }), {})), [], 'limit warning not pressable')
 // text and colour unchanged
-const items = line2Items({ ...base, card_dirty: true, errors_24h: 2 }, null, now, {}, {})
-assert.equal(items[0].t, '⚠ 2 hook errors in 24h — juno doctor')
+const items = line2Items({ ...base, card_dirty: true, errors_24h: 2 }, {})
+assert.equal(items[0].t, '⚠ 2 hook errors')
+assert.equal(items[1].t, '▸ card stale')
+// in Turkish: the tr preset, or multi with a Turkish LANG
+const tr = line2Items({ ...base, card_dirty: true, errors_24h: 2 }, { lang: 'tr' })
+assert.deepEqual(tr.map((s) => s.t), ['⚠ 2 hook hatası', '▸ kart eski'])
+assert.equal(plain(formatLine2(m({ ...base, errors_24h: 2, language: 'tr' }), {})), ' ╰ ⚠ 2 hook hatası')
+assert.equal(plain(formatLine2(m({ ...base, errors_24h: 2, language: 'none' }, { caps: { locale: 'tr_TR.UTF-8' } }), {})), ' ╰ ⚠ 2 hook errors')
+assert.equal(plain(formatLine2(m({ ...base, errors_24h: 2, language: 'multi' }, { caps: { locale: 'tr_TR.UTF-8' } }), {})), ' ╰ ⚠ 2 hook hatası')
+assert.equal(plain(formatLine2(m({ ...base, errors_24h: 2 }, { caps: { locale: 'en_US.UTF-8' } }), {})), ' ╰ ⚠ 2 hook errors')
+assert.equal(bandLanguage('tr', 'en_US'), 'tr'); assert.equal(bandLanguage('none', 'tr_TR'), 'en')
+assert.equal(bandLanguage('multi', 'tr_TR.UTF-8'), 'tr'); assert.equal(bandLanguage(undefined, ''), 'en')
 assert.equal(items[0].c, 'red')
 assert.equal(items[1].c, '#ff8c00')
 assert.ok(plain(formatLine1(m({ ...base, card_dirty: true }), { cols: 120 })).startsWith(' juno │ ABC-1 · ● dirty'))
+
+// write cap: pressable, its pane says how to raise it
+assert.deepEqual(pressed(formatLine2(m({ ...base, writes: 50, write_cap: 50 }), {})), ['cap'])
+assert.match(capPaneContent('en').text, /juno cap raise --by N/)
+assert.match(capPaneContent('tr').text, /sınırına ulaştı.*juno cap raise --by N/)
 
 // card pane
 assert.deepEqual(cardPaneContent('# Card\nbody\n', 'p', 50), { dim: false, text: '# Card\nbody\n' })
