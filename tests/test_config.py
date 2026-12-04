@@ -47,7 +47,7 @@ class Defaults(unittest.TestCase):
     def test_spec_values(self) -> None:
         cfg = load_text("")
         self.assertEqual(cfg.get_int("caps", "hook_output_chars"), 9500)
-        self.assertEqual(cfg.get_str("language", "preset"), "none")
+        self.assertEqual(cfg.get_str("language", "preset"), "multi")
         self.assertTrue(cfg.get_bool("shadow", "enabled"))
         self.assertEqual(cfg.get_int("retention", "shadow_days"), 365)
         self.assertEqual(cfg.get_list("jira", "prefixes"), [])
@@ -89,9 +89,20 @@ class Overrides(unittest.TestCase):
 
 class Language(unittest.TestCase):
     def test_none_preset_is_english(self) -> None:
-        cues = load_text("").language_list("correction_cues")
+        cues = load_text('[language]\npreset = "none"\n').language_list("correction_cues")
         self.assertIn("never", cues)
         self.assertNotIn("asla", cues)
+
+    def test_default_multi_preset_hears_every_language(self) -> None:
+        cfg = load_text("")
+        self.assertIn("from now on", cfg.language_list("correction_cues"))
+        self.assertIn("asla", cfg.language_list("correction_cues"))
+        self.assertIn("we agreed", cfg.language_list("decision_cues"))
+        self.assertIn("karar verdik", cfg.language_list("decision_cues"))
+        verbs = cfg.voice_list("draft_verbs")
+        self.assertIn("write", verbs)
+        for words in (cfg.language_list("stopwords"), verbs):
+            self.assertEqual(len(words), len(set(words)))
 
     def test_tr_preset(self) -> None:
         cfg = load_text('[language]\npreset = "tr"\n')
@@ -105,7 +116,7 @@ class Language(unittest.TestCase):
 
     def test_unknown_preset_warns(self) -> None:
         cfg = load_text('[language]\npreset = "xx"\n')
-        self.assertEqual(cfg.get_str("language", "preset"), "none")
+        self.assertEqual(cfg.get_str("language", "preset"), "multi")
         self.assertEqual(len(cfg.warnings), 1)
 
 

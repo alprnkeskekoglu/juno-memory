@@ -292,7 +292,14 @@ class MentionOnly(TicketCase):
         self.assertIn(f"- [summary] {SUMMARY} · ", self.task())
         self.assertIn(f"- [ac1] {AC1} · ", self.task())
 
+    def test_the_same_turkish_session_with_the_default_multi_preset_fills_it(self) -> None:
+        self.mention()
+        row = self.go(self.tr_data(), self.tr_rows())
+        self.assertEqual(self.sections(row)["ticket"], "ok", row)
+        self.assertIn(f"- [summary] {SUMMARY} · ", self.task())
+
     def test_the_same_turkish_session_with_preset_none_writes_nothing(self) -> None:
+        self.set_config('[language]\npreset = "none"\n')
         self.mention()
         self.go(self.tr_data(), self.tr_rows())
         self.assertEqual(self.task(), "")

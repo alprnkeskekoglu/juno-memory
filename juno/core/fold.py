@@ -21,6 +21,12 @@ TR_MAP = str.maketrans(
 TR_LOWER = str.maketrans({"I": "ı", "İ": "i"})
 TR_LETTERS = frozenset("çÇğĞıİöÖşŞüÜ")
 MIN_WORD = 4
+TURKISH_PRESETS = frozenset({"tr", "multi"})
+
+
+def turkish(preset: str) -> bool:
+    """Whether a preset reads Turkish: dotted/dotless I, diacritic folding and suffix stems."""
+    return preset in TURKISH_PRESETS
 
 
 def nfc(text: str | None) -> str:
@@ -37,13 +43,13 @@ def tr_lower(text: str | None) -> str:
 
 def fold(text: str | None, preset: str = "none") -> str:
     value = nfc(text)
-    value = value.translate(TR_MAP).lower() if preset == "tr" else value.casefold()
+    value = value.translate(TR_MAP).lower() if turkish(preset) else value.casefold()
     return " ".join(value.split())
 
 
 def ascii_fold(text: str | None, preset: str = "none") -> str:
     value = nfc(text)
-    value = value.translate(TR_MAP) if preset == "tr" else value
+    value = value.translate(TR_MAP) if turkish(preset) else value
     decomposed = unicodedata.normalize("NFKD", value)
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
 
@@ -118,7 +124,7 @@ def strip_suffixes(word: str, strips: int = MAX_STRIPS) -> list[str]:
 def stems(folded: str, preset: str) -> list[str]:
     """Stems of the words of an already folded text: a light suffix strip for agglutinative
     languages (only `tr` today); nothing for any other preset."""
-    if preset != "tr":
+    if not turkish(preset):
         return []
     found: dict[str, None] = {}
     for word in WORD_RE.findall(folded):

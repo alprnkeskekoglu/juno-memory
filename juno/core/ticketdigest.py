@@ -28,7 +28,8 @@ def mentions(text: str, key: str) -> bool:
 def cue_re(preset: str) -> re.Pattern[str]:
     """English cue words, joined with those of `preset` when it has some (matched on text with
     diacritics folded, so a word with or without its marks matches)."""
-    words = [CUES["none"]] + ([CUES[preset]] if preset in CUES and preset != "none" else [])
+    extra = [k for k in CUES if k != "none"] if preset == "multi" else [preset]
+    words = [CUES["none"]] + [CUES[k] for k in extra if k in CUES and k != "none"]
     return re.compile(r"\b(?:" + "|".join(words) + r")", re.I)
 
 

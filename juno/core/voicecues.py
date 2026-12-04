@@ -191,3 +191,15 @@ PRESETS: dict[str, dict[str, list[str]]] = {
         ],
     },
 }
+
+
+def _union() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for table in PRESETS.values():
+        for key, words in table.items():
+            merged = out.setdefault(key, [])
+            merged += [w for w in words if w not in merged]
+    return out
+
+
+PRESETS["multi"] = _union()

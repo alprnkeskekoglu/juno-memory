@@ -1,3 +1,5 @@
+from juno.core import fold
+
 DOTLESS_I = "\N{LATIN SMALL LETTER DOTLESS I}"
 STEM_MIN = 3
 PREFIX_MIN = 4
@@ -48,7 +50,7 @@ def variants(stem: str, suffix: str, preset: str) -> list[str]:
             and shape[-2] not in VOWELS
             and sum(c in VOWELS for c in shape) == 1
         ):
-            inserts = ("i", "u") if preset == "tr" else ("i", DOTLESS_I, "u")
+            inserts = ("i", "u") if fold.turkish(preset) else ("i", DOTLESS_I, "u")
             found += [stem[:-1] + v + stem[-1] for v in inserts]
     return found
 

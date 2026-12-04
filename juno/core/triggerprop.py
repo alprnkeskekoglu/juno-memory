@@ -53,7 +53,7 @@ PROSE_TR = frozenset(
 
 def prose(word: str, preset: str) -> bool:
     """Common prose words make poor triggers (proposal only; the matcher does not use this)."""
-    return word in PROSE or (preset == "tr" and word in PROSE_TR)
+    return word in PROSE or (fold.turkish(preset) and word in PROSE_TR)
 
 
 @dataclass(frozen=True)
