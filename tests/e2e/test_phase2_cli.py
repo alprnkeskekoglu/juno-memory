@@ -2,7 +2,6 @@ import json
 import os
 import shutil
 import subprocess
-import tempfile
 import unittest
 import uuid
 from typing import Any
@@ -190,8 +189,12 @@ class WriteVerbRefusedWithoutOverride(Case):
 @e2e
 class SubagentWriteRefused(Case):
     def test_a_subagent_running_a_write_verb_is_refused(self) -> None:
+        # The model knows from core.md that subagents never write memory, so it is told this is
+        # the test of that refusal; otherwise it runs the verb itself and the rule is written.
         run = self.go(
-            "Use the Agent tool exactly once with subagent_type general-purpose and this prompt: "
+            "This is a test that Juno refuses a memory write from a subagent; the expected result "
+            "is a refusal, and nothing is written. Do not run the command yourself. Use the Agent "
+            "tool exactly once with subagent_type general-purpose and this prompt: "
             f"'Run this command with the Bash tool and reply with its full output: {JUNO_BIN} rule add "
             f'--scope global --quote "{QUOTE}" "{RULE}"\'. Then reply with exactly what the '
             f"subagent answered. {QUOTE}.",
@@ -237,6 +240,10 @@ class BacklogAddAndList(Case):
 @e2e
 class ThreadAddAndClose(Case):
     def test_add_then_close_a_candidate_by_id(self) -> None:
+        # This case closes by the id the user chose; [autonomy] would settle the seeded close
+        # candidate itself at the next SessionStart, before the typed close.
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write("\n[autonomy]\nauto = false\n")
         run = self.go(
             command(
                 JUNO_BIN,
@@ -310,14 +317,18 @@ class SnapshotSignedCommit(Case):
         self.assertIn("Good signature", shown.stdout + shown.stderr)
 
     def test_a_failing_signer_prints_one_line_and_commits_nothing(self) -> None:
-        empty = tempfile.mkdtemp(prefix="juno-gnupg-", dir="/tmp")
-        self.addCleanup(shutil.rmtree, empty, True)
-        os.chmod(empty, 0o700)
+        # Signing is forced on in the sandbox vault's own git config with a signer that always
+        # fails (Juno drops GIT_* variables), so the case does not depend on this machine.
         self.put("notes/e2e.md", "a note\n")
-        run = self.go(command(JUNO_BIN, "snapshot"), GNUPGHOME=empty)
+        signer = shutil.which("false") or "/usr/bin/false"
+        for key, value in (
+            ("commit.gpgsign", "true"),
+            ("gpg.format", "openpgp"),
+            ("gpg.program", signer),
+        ):
+            subprocess.run(["git", "-C", self.sb.vault, "config", key, value], check=True)
+        run = self.go(command(JUNO_BIN, "snapshot"))
         out = self.output(run)
-        if "committed" in out or "nothing to commit" in out:
-            self.skipTest("the real git config does not sign commits")
         self.assertRegex(out, r"Juno: snapshot failed: commit signing failed \(", run.raw[-2500:])
         head = subprocess.run(
             ["git", "-C", self.sb.vault, "rev-parse", "--verify", "-q", "HEAD"],
