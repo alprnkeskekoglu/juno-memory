@@ -23,7 +23,6 @@ let lastDebug
 let loggedPath // status file path last written to the debug log
 let model // { status, mine, sid, usage, now, error, seen, caps, modelId }; undefined before the first refresh
 let usageNow // latest usage from session.measure, shared with the poll
-let cacheTotals = { read: 0, all: 0 } // main-loop prompt tokens: cache-read and total, from turn.complete
 let modelId // main loop model id, re-read from $.session.model() on each poll
 let effort // main loop reasoning effort level, from the last main-loop turn.step; undefined when unknown
 
@@ -35,6 +34,14 @@ const glyphs = (o) => (o?.ascii ? ASCII : UNICODE)
 export function dotCount(percent) {
   const p = Math.max(0, Math.min(100, Number(percent) || 0))
   return p < 10 ? 0 : Math.round(p / 20)
+}
+
+// One character for a meter: an empty, quarter, half, three-quarter or full circle; empty under 10%.
+const PIE = '○◔◑◕●'
+export function pie(percent) {
+  const p = Math.max(0, Math.min(100, Number(percent) || 0))
+  if (p < 10) return PIE[0]
+  return PIE[p < 37.5 ? 1 : p < 62.5 ? 2 : p < 87.5 ? 3 : 4]
 }
 
 // Default: dots. ascii: [##---]. fine (JUNO_UI_FINE_BARS=1): eighth blocks for a finer edge; some fonts draw them wide or solid, so opt-in only.
@@ -91,7 +98,7 @@ export function levelColor(percent) {
   if (percent >= 90) return 'red'
   if (percent >= 70) return ORANGE
   if (percent >= 50) return 'yellow'
-  return 'blue'
+  return null // below 50: dim
 }
 
 export function countdown(resetsAt, nowMs) {
@@ -134,31 +141,6 @@ export function weekWarning(percentUsed, resetsAt, nowMs) {
   if (percentUsed >= WARN_PERCENT) return true
   const elapsed = elapsedPercent(resetsAt, nowMs)
   return elapsed !== null && percentUsed - elapsed > WARN_PACE
-}
-
-export function costText(usd) {
-  if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) return ''
-  return '$' + (usd >= 100 ? usd.toFixed(0) : usd.toFixed(2))
-}
-
-// Share of the prompt tokens the cache served, as a whole percentage; null before any counted turn.
-export function cacheRatio(totals) {
-  if (!totals || !(totals.all > 0)) return null
-  return Math.max(0, Math.min(100, Math.round((totals.read / totals.all) * 100)))
-}
-
-export function addTurnUsage(totals, usage) {
-  const t = totals ?? { read: 0, all: 0 }
-  if (!usage || typeof usage !== 'object') return t
-  const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
-  const read = n(usage.cache_read_input_tokens)
-  return { read: t.read + read, all: t.all + n(usage.input_tokens) + read + n(usage.cache_creation_input_tokens) }
-}
-
-export function cacheColor(percent) {
-  if (percent >= 80) return GREEN
-  if (percent >= 50) return 'yellow'
-  return ORANGE
 }
 
 export function labelFor(kind) {
@@ -213,9 +195,12 @@ function meter(label, percent, o, level, extras, warn) {
   const g = glyphs(o)
   const out = [warn ? seg(label, { c: ORANGE, bold: true }) : seg(label, { dim: true }), seg(' ', { dim: true })]
   const color = levelColor(percent)
-  const empty = o.ascii ? '-' : o.fine ? TRACK : DOT_OFF
-  if (level === 'full') out.push(...barSegs(bar(percent, o.ascii, o.fine), color, o.ascii, empty), seg(' '))
-  out.push(seg(`${Math.round(percent)}%`, { c: color }))
+  const tone = color ? { c: color } : { dim: true }
+  const empty = o.ascii ? '-' : TRACK
+  if (o.ascii || o.fine) {
+    if (level === 'full') out.push(...barSegs(bar(percent, o.ascii, o.fine), color, o.ascii, empty), seg(' '))
+  } else if (level !== 'tiny') out.push(seg(pie(percent), tone), seg(' '))
+  out.push(seg(`${Math.round(percent)}%`, tone))
   if (percent >= 90) out.push(seg(g.warn, { c: 'red', bold: true }))
   if (level === 'full' || level === 'num') out.push(...(extras ?? []))
   return out
@@ -230,25 +215,13 @@ function windowExtras(w, o, nowMs) {
   }
   if (w.kind === 'seven_day' && w.resetsAt) {
     const p = pace(w.percentUsed, w.resetsAt, nowMs)
-    if (p !== null) out.push(seg(` ${g.up}${p}`, { c: p > 15 ? 'red' : ORANGE }))
     const proj = weekWarning(w.percentUsed, w.resetsAt, nowMs) ? projectedPercent(w.percentUsed, w.resetsAt, nowMs) : null
     if (proj !== null) out.push(seg(` ${g.proj}${proj}%`, { c: proj >= 100 ? 'red' : ORANGE }))
   }
   return out
 }
 
-function spendGroups(cost, cache, level) {
-  const groups = []
-  const usd = costText(cost?.usd)
-  if (usd && level !== 'tiny') groups.push([seg(usd, { dim: true })])
-  const ratio = cacheRatio(cache)
-  if (ratio !== null && (level === 'full' || level === 'num')) {
-    groups.push([seg(level === 'full' ? 'cache ' : 'c ', { dim: true }), seg(`${ratio}%`, { c: cacheColor(ratio) })])
-  }
-  return groups
-}
-
-function rightSegments(usage, o, nowMs, level, cache) {
+function rightSegments(usage, o, nowMs, level) {
   const groups = []
   const pct = usage?.context?.percent
   if (typeof pct === 'number') groups.push(meter('ctx', pct, o, level))
@@ -271,7 +244,6 @@ function rightSegments(usage, o, nowMs, level, cache) {
       groups.push(meter(w.label, w.percentUsed, o, level))
     }
   }
-  groups.push(...spendGroups(usage?.cost, cache, level))
   return groups.flatMap((g, i) => (i ? [seg('  '), ...g] : g))
 }
 
@@ -313,7 +285,7 @@ export function formatLine1(m, o = {}) {
   const modelText = modelLabel(m?.modelId, level)
   const eff = modelText ? effortLabel(m?.effort, level) : ''
   const left = leftSegments(m?.status ?? null, o, level, eff ? `${modelText} ${eff}` : modelText, m?.mine === true)
-  const right = rightSegments(m?.usage, o, m?.now ?? 0, level, m?.cache)
+  const right = rightSegments(m?.usage, o, m?.now ?? 0, level)
   if (!right.length) return left
   return fit([...left, seg(`  ${g.bar}  `, { dim: true }), ...right], o.cols, o)
 }
@@ -348,9 +320,6 @@ export function line2Items(status, usage, nowMs, seen, o = {}) {
   const fresh = (at) => typeof at === 'number' && nowMs - at >= 0 && nowMs - at < FRESH_MS
   if (status && fresh(seen?.ruleAt)) items.push(seg(ruleText(status.last_rule), { c: GREEN }))
   if (status && fresh(seen?.reminderAt)) items.push(seg(`${g.mark} handoff reminder sent`))
-  for (const w of sortedWindows(usage?.rateLimits)) {
-    if (w.percentUsed >= 90) items.push(seg(`${g.warn} ${w.label} at ${Math.round(w.percentUsed)}%`, { c: 'red' }))
-  }
   return items
 }
 
@@ -497,7 +466,7 @@ async function refresh($, measured) {
     if (status) {
       seen = advanceSeen(seen, status, nowMs)
     }
-    model = { status, mine, sid, usage, now: nowMs, error: false, seen, caps, modelId, effort, cache: cacheTotals }
+    model = { status, mine, sid, usage, now: nowMs, error: false, seen, caps, modelId, effort }
     if ((await $.env.get('JUNO_UI_DEBUG')) === '1') {
       const line = debugLine(usage?.rateLimits)
       if (line !== lastDebug) { lastDebug = line; $.ui.log(line) }
@@ -620,7 +589,6 @@ export function register(on) {
   on('session.start', async ($, e, next) => {
     try {
       timer?.cancel()
-      cacheTotals = { read: 0, all: 0 }
       // The $ from session.start is reused in the timer callback.
       timer = $.clock.every(POLL_MS, () => refresh($))
       await refresh($)
@@ -638,11 +606,6 @@ export function register(on) {
     // Observe only: the level this main-loop request asks for (absent for a model without effort).
     if (e.agentId === undefined) effort = EFFORT_LEVELS.includes(e.effort) ? e.effort : undefined
     return yield* next(e)
-  })
-
-  on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) cacheTotals = addTurnUsage(cacheTotals, e.usage)
-    return next(e)
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
