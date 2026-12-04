@@ -61,6 +61,18 @@ def procedure_trigger(vault: str) -> None:
         fs.atomic_write(path, updated.encode("utf-8"))
 
 
+def english_vault(vault: str) -> None:
+    """Schema 10: core.md says vault text is written in English; a hand-edited line is kept."""
+    path = os.path.join(vault, "core.md")
+    raw = fs.read_bytes(path)
+    if raw is None:
+        return
+    text = raw.decode("utf-8")
+    updated = migrate.add_english_rule(text)
+    if updated != text:
+        fs.atomic_write(path, updated.encode("utf-8"))
+
+
 def _replace_in(vault: str, rel: str, old: str, new: str) -> None:
     path = os.path.join(vault, rel)
     raw = fs.read_bytes(path)
@@ -141,6 +153,7 @@ STEPS: dict[int, migrate.Step] = {
     6: rules_promote,
     7: rules_one_policy,
     8: procedure_trigger,
+    9: english_vault,
 }
 
 
