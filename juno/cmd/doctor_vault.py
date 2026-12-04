@@ -202,7 +202,8 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     handoffs = {n: view.read(f"handoffs/{n}") for n in view.names("handoffs")}
     sizes = {n: len(parse_cards(text, n)) for n, text in handoffs.items()}
     out += dv.handoff_size_checks(sizes)
-    out += doctor_handoffs.empty_handoff_checks(handoffs)
+    linked = doctor_handoffs.link_targets(markdown_files(cfg.vault).values())
+    out += doctor_handoffs.empty_handoff_checks(handoffs, linked)
     out += dv.learned_check(learned_stale(cfg))
     out += content_checks(cfg, view, unreadable)
     moves = decisionmoveio.plan_for(cfg)
