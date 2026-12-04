@@ -144,7 +144,6 @@ class TriggerCandidates(ExtractCase):
         self.assertEqual(self.pending(), [])
 
     def test_no_candidate_without_a_read_or_when_triggers_exist(self) -> None:
-        self.set_config('[language]\npreset = "none"\n')
         self.write("knowledge/queue.md", KNOWLEDGE)
         self.write(
             "knowledge/other.md",

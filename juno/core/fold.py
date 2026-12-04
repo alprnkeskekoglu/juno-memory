@@ -29,6 +29,29 @@ def turkish(preset: str) -> bool:
     return preset in TURKISH_PRESETS
 
 
+TR_FUNCTION_WORDS = frozenset(
+    "ve bir bu icin ile mi mu ne nasil neden niye gibi cok ama var yok olan olarak degil sonra"
+    " once daha kadar hangi nerede simdi bunu sunu bana beni sen ben".split()
+)
+TR_SUFFIX_RE = re.compile(r"\w['’](?:[a-zçğıöşü]{1,5})\b", re.IGNORECASE)
+
+
+def looks_turkish(text: str | None) -> bool:
+    """Turkish letters, an apostrophe suffix (deploy'u) or a Turkish function word."""
+    value = nfc(text)
+    if not TR_LETTERS.isdisjoint(value) or TR_SUFFIX_RE.search(value):
+        return True
+    return not TR_FUNCTION_WORDS.isdisjoint(re.findall(r"[a-z]+", value.casefold()))
+
+
+def stem_preset(text: str | None, preset: str) -> str:
+    """The preset for Turkish suffix stems and user-language forms of this text. `multi` applies
+    them only to text that looks Turkish, so English `login` does not stem to `log`."""
+    if preset == "multi":
+        return "tr" if looks_turkish(text) else "none"
+    return preset
+
+
 def nfc(text: str | None) -> str:
     return unicodedata.normalize("NFC", text or "")
 

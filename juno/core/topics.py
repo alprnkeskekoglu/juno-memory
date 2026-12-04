@@ -248,7 +248,7 @@ def pattern(trigger: str) -> re.Pattern[str]:
 def search_text(text: str, preset: str = "none") -> str:
     """The folded text, plus its stems for a language with a suffix strip (one per line)."""
     folded = fold.fold(text[:SCAN_CHARS], preset)
-    extra = fold.stems(folded, preset)
+    extra = fold.stems(folded, fold.stem_preset(text[:SCAN_CHARS], preset))
     return folded + ("\n" + "\n".join(extra) if extra else "")
 
 

@@ -179,7 +179,7 @@ def user_forms(
 ) -> list[str]:
     """Words the user typed (longest first) that neither the item nor its triggers carry. Only
     with a language preset: without one the user's language is not known."""
-    if preset == "none":
+    if fold.stem_preset(said, preset) == "none":
         return []
     skip = {fold.fold(w, preset) for w in stopwords} | set(existing) | topics.GENERIC_TRIGGERS
     skip |= set(re.findall(r"\w+", fold.fold(item, preset)))
