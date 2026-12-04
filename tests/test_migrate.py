@@ -410,7 +410,11 @@ class Cards(SandboxCase):
         )
 
     def read(self, name: str) -> str:
-        with open(os.path.join(self.sb.vault, "handoffs", name), encoding="utf-8") as handle:
+        """A handoff file; "" once migrate --cards removed it for holding no card."""
+        path = os.path.join(self.sb.vault, "handoffs", name)
+        if not os.path.exists(path):
+            return ""
+        with open(path, encoding="utf-8") as handle:
             return handle.read()
 
     def write(self, name: str, text: str) -> None:

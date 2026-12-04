@@ -31,6 +31,7 @@ from juno.core import (
     consolidate,
     doctor_decisions,
     doctor_fit,
+    doctor_handoffs,
     doctor_hubs,
     doctor_language,
     doctor_links,
@@ -201,7 +202,7 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     handoffs = {n: view.read(f"handoffs/{n}") for n in view.names("handoffs")}
     sizes = {n: len(parse_cards(text, n)) for n, text in handoffs.items()}
     out += dv.handoff_size_checks(sizes)
-    out += dv.empty_handoff_checks(handoffs)
+    out += doctor_handoffs.empty_handoff_checks(handoffs)
     out += dv.learned_check(learned_stale(cfg))
     out += content_checks(cfg, view, unreadable)
     moves = decisionmoveio.plan_for(cfg)

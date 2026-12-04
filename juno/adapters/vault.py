@@ -35,9 +35,7 @@ def populate(
     written: list[str] = []
     for root, dirs, files in os.walk(template):
         rel = os.path.relpath(root, template)
-        dirs[:] = [
-            d for d in dirs if d != "__pycache__" and not (rel == "." and d in skip_dirs)
-        ]
+        dirs[:] = [d for d in dirs if d != "__pycache__" and not (rel == "." and d in skip_dirs)]
         target_dir = vault if rel == "." else os.path.join(vault, rel)
         os.makedirs(target_dir, exist_ok=True)
         for name in files:

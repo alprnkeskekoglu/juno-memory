@@ -152,25 +152,6 @@ def budget_checks(core_text: str, global_text: str, core_cap: int, global_cap: i
     return out
 
 
-def empty_handoff(text: str) -> bool:
-    """A handoff file with nothing but its `# Handoffs · <name>` title (its cards moved away)."""
-    return all(line.startswith("# ") for line in text.splitlines() if line.strip())
-
-
-def empty_handoff_checks(texts: Mapping[str, str]) -> list[Check]:
-    empty = sorted(n for n, text in texts.items() if empty_handoff(text))
-    if not empty:
-        return []
-    shown = ", ".join(empty[:5]) + (f", and {len(empty) - 5} more" if len(empty) > 5 else "")
-    return [
-        (
-            "WARN",
-            "handoffs",
-            f"{len(empty)} handoff files hold no card ({shown}); run juno migrate --cards",
-        )
-    ]
-
-
 def handoff_size_checks(counts: Mapping[str, int]) -> list[Check]:
     over = [(n, c) for n, c in sorted(counts.items()) if c > HANDOFF_CARDS]
     if not over:
