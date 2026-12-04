@@ -494,6 +494,9 @@ class RuleCandidateApprovalLoop(CardE2E):
             time.sleep(0.5)
 
     def test_preference_to_candidate_to_nudge_to_accept_to_injection(self) -> None:
+        # The case walks the asked path; [autonomy] would learn the candidate at SessionStart.
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write("\n[autonomy]\nauto = false\n")
         self.extra_env.update(
             JUNO_CARD_CLAUDE=self.script("wrap-claude", RULE_WRAPPER),
             WRAP_CLAUDE=shutil.which("claude") or "claude",

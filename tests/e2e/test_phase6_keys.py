@@ -88,6 +88,9 @@ class CardRunWritesFactKeys(CardE2E):
             and indexquery.search(db, t, keys_weight=2.0)
         ]
         self.assertTrue(found, f"no fact-only term in {facts}")
+        # Keys are off by default ([keys] weight 0); this case measures them on.
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write("\n[keys]\nweight = 2.0\n")
         done = harness.shim(self.sb, "search", found[0], "--json")
         self.assertEqual(done.returncode, 0, done.stderr)
         hit = json.loads(done.stdout)["results"][0]
