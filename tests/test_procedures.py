@@ -40,10 +40,15 @@ class Extraction(CardCase):
         self.learn(item(), item(slug="other-one"))
         self.assertFalse(os.path.exists(self.vp("procedures/other-one.md")))
 
-    def test_unanchored_step_is_dropped(self) -> None:
-        steps = [*STEPS, "Restart the invented service"]
+    def test_mostly_unanchored_steps_are_dropped(self) -> None:
+        invented = ["Restart the invented service", "Ping the made up host", "Wait a while now"]
+        steps = [STEPS[0], *invented]
         self.assertEqual(self.learn(item(steps=steps))["procedures"], "dropped:unanchored")
         self.assertFalse(os.path.exists(self.vp("procedures/release-tag.md")))
+
+    def test_one_unanchored_step_among_anchored_ones_is_kept(self) -> None:
+        steps = [*STEPS, "Restart the invented service"]
+        self.assertEqual(self.learn(item(steps=steps))["procedures"], "ok")
 
     def test_step_count_bounds(self) -> None:
         for steps in (STEPS[:1], [STEPS[0]] * 13):

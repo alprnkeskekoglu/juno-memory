@@ -25,7 +25,8 @@ def instructions(ctx: Ctx) -> list[str]:
         '"slug": lowercase words joined by `-`. "title": 5-80 chars. "steps": 2-12 strings of '
         "5-200 chars; each step is either copied from a digest line, or contains a command, file "
         "name or path (a token with a digit or one of `/ . _ -`) that appears verbatim in the "
-        "digest. Never repo-specific run commands (those belong in the project profile). "
+        "digest. A flow of one repo counts (a QA round, a deploy, a re-seed): name the repo in "
+        '"repos"; only a single start or test command belongs in the project profile instead. '
         '"triggers": 0-5 whole words or commands that mark when it applies. "repos": segment '
         "repos it is specific to, or []. No `·`, no secrets, no second person. Skip what the "
         "existing procedure files already cover."
@@ -35,6 +36,13 @@ def instructions(ctx: Ctx) -> list[str]:
 def state(ctx: Ctx) -> str:
     names = [n[:-3] for n in list_md(ctx.cfg, "procedures")]
     return "Procedure files: " + (", ".join(names) or "-")
+
+
+def enough_anchored(steps: list[str], digest: str) -> bool:
+    """At least half the steps (and two) are in the digest. All of them was too strict: a card
+    digest is short, and a real vault produced 3 proposals in six weeks, none written."""
+    found = sum(1 for s in steps if anchored(s, digest))
+    return found >= max(MIN_STEPS, (len(steps) + 1) // 2)
 
 
 def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
@@ -52,7 +60,7 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
             return "invalid", {}
     if any(not STEP_CHARS[0] <= len(s) <= STEP_CHARS[1] for s in steps):
         return "invalid", {}
-    if not all(anchored(s, ctx.digest or "") for s in steps):
+    if not enough_anchored(steps, ctx.digest or ""):
         return "unanchored", {}
     given = item.get("triggers")
     if given is not None and not (
