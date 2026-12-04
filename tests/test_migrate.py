@@ -29,7 +29,7 @@ class Core(unittest.TestCase):
 
     def test_code_schema_is_twelve_with_eleven_steps(self) -> None:
         self.assertEqual(migrate.CODE_SCHEMA_VERSION, 12)
-        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6, 7, 8, 9, 11])
+        self.assertEqual(sorted(migratesteps.STEPS), [1, 2, 3, 4, 6, 7, 8, 9])
         steps = migratesteps.steps_for(config.load({}))
         self.assertEqual(sorted(steps), list(range(1, 12)))
         self.assertEqual(migrate.plan(1, 12, steps), list(range(1, 12)))

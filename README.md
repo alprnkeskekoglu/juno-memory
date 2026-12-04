@@ -351,7 +351,7 @@ flowchart LR
     class CP,FX,DG fix
 ```
 
-- `juno migrate` brings an older vault to the current schema (backup first; `--to N` stops at schema N); `--cards`, `--decisions`, `--notes`, `--protocol` and `--style` run single clean-ups.
+- `juno migrate` brings an older vault to the current schema (backup first; `--to N` stops at schema N); `--cards`, `--decisions`, `--links`, `--notes`, `--protocol` and `--style` run single clean-ups.
 - `juno compact` archives the oldest cards of a handoff file over 20 cards; `juno digest` rebuilds `learned.md`, hubs and maps.
 - `juno consolidate <file> --section S` lists near-duplicate lines (read-only); `juno fix --merge` replaces them with one; `juno knowledge move` moves profile gotchas into a triggered knowledge file, keeping their dates and sources.
 - `juno link`, `juno knowledge triggers` and `juno stale` keep links, triggers and code references current. A link to a name several files share (a repo's profile and its handoff file both carry the repo name) is written as a path, `[[projects/<repo>|<repo>]]`, so every reader of the vault opens the same file Juno means.

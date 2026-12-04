@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import unittest
 
 from juno.core import exactlinks, links
@@ -81,6 +83,97 @@ class OnWrite(WriteCase):
         (name,) = [n for n in os.listdir(notes) if n.endswith(".md")]
         with open(os.path.join(notes, name), encoding="utf-8") as handle:
             self.assertIn("[[projects/alpha|alpha]] (the repo whose deploy order", handle.read())
+
+
+class MigrateLinks(WriteCase):
+    def put(self, rel: str, text: str) -> None:
+        path = os.path.join(self.sb.vault, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def doctor_links(self) -> str:
+        _, out = self.juno("doctor", "--json", *self.sb.install_args())
+        checks = json.loads(out)["checks"]
+        return "\n".join(c["detail"] for c in checks if c["name"] == "links")
+
+    def test_a_name_shared_later_is_made_exact_by_migrate_links(self) -> None:
+        self.put("projects/alpha.md", "# alpha\n")
+        self.put(
+            "knowledge/alpha-notes.md",
+            "---\ntitle: Alpha notes\n---\n- A fact.\n\nLinks: [[alpha]] (the repo)\n",
+        )
+        self.assertNotIn("bare links name a stem", self.doctor_links())
+        self.put("handoffs/alpha.md", "# Handoffs · alpha\n")
+        self.assertIn("juno migrate --links", self.doctor_links())
+        code, out = self.juno("migrate", "--links", "--dry-run")
+        self.assertIn("would make 1 links", out)
+        code, out = self.juno("migrate", "--links")
+        self.assertEqual(code, 0, out)
+        with open(
+            os.path.join(self.sb.vault, "knowledge", "alpha-notes.md"), encoding="utf-8"
+        ) as h:
+            self.assertIn("[[projects/alpha|alpha]] (the repo)", h.read())
+        self.assertNotIn("bare links name a stem", self.doctor_links())
+
+
+class Undo(MigrateLinks):
+    QUOTE = "link the alpha notes to the alpha repo profile please"
+
+    def write_id(self, out: str) -> str:
+        return re.search(r"w-[0-9a-f]{8}", out).group(0)  # type: ignore[union-attr]
+
+    def notes_text(self) -> str:
+        with open(
+            os.path.join(self.sb.vault, "knowledge", "alpha-notes.md"), encoding="utf-8"
+        ) as h:
+            return h.read()
+
+    def test_undo_restores_a_hand_written_bare_link_byte_for_byte(self) -> None:
+        self.put("projects/alpha.md", "# alpha\n")
+        self.put("handoffs/alpha.md", "# Handoffs · alpha\n")
+        self.put("knowledge/beta.md", "---\ntitle: Beta\n---\n- B.\n")
+        before = "---\ntitle: Alpha notes\n---\n- See [[alpha]] first.\n"
+        self.put("knowledge/alpha-notes.md", before)
+        self.prompt(self.QUOTE, "p1")
+        code, out = self.juno(
+            "link",
+            "knowledge/alpha-notes.md",
+            "--link",
+            "beta:the beta facts it builds on",
+            "--evidence",
+            self.QUOTE,
+        )
+        self.assertEqual(code, 0, out)
+        self.assertIn("[[projects/alpha|alpha]] first", self.notes_text())
+        code, out = self.juno("undo", self.write_id(out))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.notes_text(), before)
+
+    def test_undo_of_a_write_the_links_step_rewrote_after(self) -> None:
+        self.put("projects/alpha.md", "# alpha\n")
+        self.put("knowledge/beta.md", "---\ntitle: Beta\n---\n- B.\n")
+        before = "---\ntitle: Alpha notes\n---\n- See [[alpha]] first.\n"
+        self.put("knowledge/alpha-notes.md", before)
+        self.prompt(self.QUOTE, "p1")
+        code, out = self.juno(
+            "link",
+            "knowledge/alpha-notes.md",
+            "--link",
+            "beta:the beta facts it builds on",
+            "--evidence",
+            self.QUOTE,
+        )
+        wid = self.write_id(out)
+        self.assertIn("[[alpha]] first", self.notes_text())
+        self.put("handoffs/alpha.md", "# Handoffs · alpha\n")
+        self.assertEqual(self.juno("migrate", "--links")[0], 0)
+        rewritten = self.notes_text()
+        self.assertIn("[[projects/alpha|alpha]] first", rewritten)
+        code, out = self.juno("undo", wid)
+        self.assertEqual(code, 0, out)
+        # Only that write's own hunk (the Links line) goes; the later rewrite stays.
+        self.assertEqual(self.notes_text(), before.replace("[[alpha]]", "[[projects/alpha|alpha]]"))
 
 
 if __name__ == "__main__":

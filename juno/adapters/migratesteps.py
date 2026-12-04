@@ -1,5 +1,6 @@
 import os
 import time
+from collections.abc import Callable
 
 from juno import config
 from juno.adapters import decisionmoveio, fs, protocolio
@@ -94,9 +95,13 @@ def quote_and_cap_text(vault: str) -> None:
     _replace_in(vault, "core.md", migrate.CAPS_OLD, migrate.CAPS_NEW)
 
 
-def exact_vault_links(vault: str) -> None:
-    """Schema 12: bare links to a file name more than one file shares are written as the path
-    Juno already resolved them to (`exactlinks`), so every reader of the vault agrees."""
+def exact_vault_links(
+    vault: str, write: Callable[[str, str], None] | None = None, report: bool = True
+) -> tuple[int, int]:
+    """Schema 12 (and `juno migrate --links`): bare links to a file name more than one file
+    shares are written as the path Juno already resolved them to (`exactlinks`), so every reader
+    of the vault agrees. `write(path, text)` replaces the plain atomic write. Returns (links,
+    files)."""
     from juno.adapters import linksio
 
     names = [relpath for relpath, _, _ in linksio.walk(vault)]
@@ -109,11 +114,15 @@ def exact_vault_links(vault: str) -> None:
         text = (fs.read_bytes(path) or b"").decode("utf-8", "replace")
         new, count = exactlinks.exact(text, index)
         if count:
-            fs.atomic_write(path, new.encode("utf-8"))
+            if write is None:
+                fs.atomic_write(path, new.encode("utf-8"))
+            else:
+                write(path, new)
             changed += count
             files += 1
-    if changed:
+    if changed and report:
         print(f"migrate: {changed} links to a shared file name made exact in {files} files")
+    return changed, files
 
 
 def card_link_reasons(vault: str) -> None:
@@ -176,7 +185,6 @@ STEPS: dict[int, migrate.Step] = {
     7: rules_one_policy,
     8: procedure_trigger,
     9: english_vault,
-    11: exact_vault_links,
 }
 
 
@@ -205,4 +213,12 @@ def steps_for(cfg: config.Config) -> dict[int, migrate.Step]:
             if updated != text:
                 fs.atomic_write(path, updated.encode("utf-8"))
 
-    return {**STEPS, 5: owner_decisions, 10: short_core}
+    def exact_links_rebuilt(vault: str) -> None:
+        """Schema 12, then the learned digest and hubs, whose sources it rewrote."""
+        exact_vault_links(vault)
+        from juno.adapters import hubsio, learned
+
+        learned.rebuild(cfg)
+        hubsio.rebuild(cfg)
+
+    return {**STEPS, 5: owner_decisions, 10: short_core, 11: exact_links_rebuilt}

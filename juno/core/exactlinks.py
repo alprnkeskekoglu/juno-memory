@@ -69,15 +69,8 @@ def exact(text: str, index: links.LinkIndex) -> tuple[str, int]:
     total = 0
     for number in range(links.body_start(lines), len(lines)):
         line = lines[number]
-        mark = links.FENCE_RE.match(line)
-        if mark:
-            fence = (
-                mark.group(1)
-                if fence is None
-                else (None if mark.group(1)[0] == fence[0] else fence)
-            )
-            continue
-        if fence is not None or "[[" not in line:
+        fence, fenced = links.fence_after(fence, line)
+        if fenced or "[[" not in line:
             continue
         lines[number], count = _line(line, index)
         total += count

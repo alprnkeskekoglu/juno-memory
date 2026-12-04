@@ -29,6 +29,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="drop extra copies of a card, and move a card to the repo file it names",
     )
     parser.add_argument(
+        "--links",
+        action="store_true",
+        help="write links to a file name several files share as the path Juno resolves",
+    )
+    parser.add_argument(
         "--notes",
         action="store_true",
         help="archive notes/*.md files that have a frontmatter and no body line",
@@ -158,6 +163,21 @@ def drop_card_copies(cfg: config.Config, dry_run: bool) -> int:
     return 0
 
 
+def exact_links(cfg: config.Config, dry_run: bool) -> int:
+    """The schema 12 rewrite again: a name becomes shared when its second file appears (a
+    profile first, its handoff file later), after the step already ran."""
+
+    def write(path: str, text: str) -> None:
+        if not dry_run:
+            store.backup(cfg, path)
+            store.write_text(path, text)
+
+    count, files = migratesteps.exact_vault_links(cfg.vault, write, report=False)
+    verb = "would make" if dry_run else "made"
+    say(f"links: {verb} {count} links to a shared file name exact in {files} files")
+    return 0
+
+
 def run(
     args: argparse.Namespace,
     env: Mapping[str, str],
@@ -181,6 +201,8 @@ def run(
         return sync_protocol(cfg, args.dry_run)
     if getattr(args, "cards", False):
         return drop_card_copies(cfg, args.dry_run)
+    if getattr(args, "links", False):
+        return exact_links(cfg, args.dry_run)
     if getattr(args, "decisions", False):
         return migratedecisions.move_decisions(cfg, args.dry_run)
     if getattr(args, "notes", False):

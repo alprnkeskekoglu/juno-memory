@@ -40,25 +40,28 @@ def body_start(lines: list[str]) -> int:
     return 0
 
 
+def fence_after(fence: str | None, line: str) -> tuple[str | None, bool]:
+    """The open code fence after `line`, and whether the line is a fence line or inside one.
+    A fence closes only on a bare line of the same character, at least as long."""
+    match = FENCE_RE.match(line)
+    if not match:
+        return fence, fence is not None
+    mark = match.group(1)
+    if fence is None:
+        return mark, True
+    if mark[0] == fence[0] and len(mark) >= len(fence) and not line.strip()[len(mark) :].strip():
+        return None, True
+    return fence, True
+
+
 def wikilinks(text: str | None) -> list[tuple[int, str]]:
     links: list[tuple[int, str]] = []
     fence: str | None = None
     lines = (text or "").split("\n")
     start = body_start(lines)
     for number, line in enumerate(lines[start:], start + 1):
-        match = FENCE_RE.match(line)
-        if match:
-            mark = match.group(1)
-            if fence is None:
-                fence = mark
-            elif (
-                mark[0] == fence[0]
-                and len(mark) >= len(fence)
-                and not line.strip()[len(mark) :].strip()
-            ):
-                fence = None
-            continue
-        if fence is not None:
+        fence, fenced = fence_after(fence, line)
+        if fenced:
             continue
         for raw in LINK_RE.findall(INLINE_CODE_RE.sub(" ", line)):
             target = link_target(raw)
