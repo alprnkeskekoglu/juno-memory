@@ -6,8 +6,8 @@ from typing import Any
 from juno.adapters import learnio
 from juno.core import selfmodel, writegate
 from tests.support.cardcase import CardCase
-from tests.test_arms import put_arm
 from tests.support.write import WriteCase
+from tests.test_arms import put_arm
 
 Q1 = "I would rather ship the small fix today and refactor the module next week"
 Q2 = "again: ship the small fix first, the refactor can wait until next week"

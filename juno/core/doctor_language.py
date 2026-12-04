@@ -22,7 +22,10 @@ LINK_RE = re.compile(r"\[\[[^\]]*\]\]|https?://[^\s)]+")
 # Names and identifiers are not prose: slugs and paths (kahve-makinesi-ayarlari) and
 # capitalised words (Ayşe, Çelik) never make a line Turkish.
 IDENT_RE = re.compile(r"[\w']*[-_/.][\w'./-]*")
-NAME_RE = re.compile(r"(?<![\w'])[A-ZÇĞİÖŞÜ][\wçğıöşüÇĞİÖŞÜ'’]*")
+NAME_RE = re.compile(r"(?<![\w'])[A-ZÇĞİÖŞÜ][\w'\u2019]*")
+# Generated from the user's own text and kept verbatim on purpose: the voice examples must stay
+# in the language the user writes in, or drafting could not copy it.
+VERBATIM_FILES = frozenset({"self/voice.md"})
 BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?")
 
 
@@ -65,6 +68,8 @@ def not_english(files: Mapping[str, str]) -> list[str]:
     """`file:line` of every line whose own text looks Turkish, in file order."""
     found: list[str] = []
     for rel, text in sorted(files.items()):
+        if rel in VERBATIM_FILES:
+            continue
         found += [f"{rel}:{n}" for n, line in lines_of(text) if fold.looks_turkish(own_text(line))]
     return found
 

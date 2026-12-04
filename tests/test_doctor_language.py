@@ -35,6 +35,13 @@ class OwnText(unittest.TestCase):
         self.assertEqual(dl.not_english({"handoffs/x.md": text}), [])
 
 
+class VoiceFile(unittest.TestCase):
+    def test_voice_examples_stay_in_the_users_language(self) -> None:
+        text = "# Voice\n\nExamples (verbatim, the user's own):\n- tamam bunu yarın bakarız\n"
+        self.assertEqual(dl.not_english({"self/voice.md": text}), [])
+        self.assertEqual(dl.not_english({"self/values.md": text}), ["self/values.md:4"])
+
+
 class Check(unittest.TestCase):
     def test_pass_and_warn(self) -> None:
         self.assertEqual(dl.language_checks({"a.md": "- all English here\n"})[0][0], "PASS")
