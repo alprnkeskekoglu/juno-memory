@@ -10,7 +10,7 @@ from juno.adapters import fs, migratesteps, protocolio, store, vault
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import common, init, migratedecisions, migratenotes
 from juno.cmd.common import say
-from juno.core import cardcopies, cardfmt, cardsettle, fold, migrate, vaultfmt
+from juno.core import cardcopies, cardfmt, cardsettle, doctor_vault, fold, migrate, vaultfmt
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -128,7 +128,11 @@ def drop_card_copies(cfg: config.Config, dry_run: bool) -> int:
         word = "card" if len(segs) == 1 else "cards"
         verb = "would move" if dry_run else "moved"
         say(f"cards: {verb} {len(segs)} {word} from {src} to {dest} ({', '.join(segs)})")
-    if not by_file and not moved:
+    empty = sorted(rel for rel, text in texts.items() if doctor_vault.empty_handoff(text))
+    if empty:
+        verb = "would remove" if dry_run else "removed"
+        say(f"cards: {verb} {len(empty)} handoff files with no card ({', '.join(empty)})")
+    if not by_file and not moved and not empty:
         say("cards: no extra copies")
     if dry_run:
         return 0
@@ -142,6 +146,10 @@ def drop_card_copies(cfg: config.Config, dry_run: bool) -> int:
         if rel in gained and store.read_text(path) != texts[rel]:
             say(f"cards: {rel} did not read back as written; stopped before removing from sources")
             return 1
+    for rel in empty:
+        path = os.path.join(cfg.vault, *rel.split("/"))
+        store.backup(cfg, path)
+        os.unlink(path)
     return 0
 
 

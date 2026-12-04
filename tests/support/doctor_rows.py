@@ -1,5 +1,5 @@
 """Shared pieces of the doctor contract test (tests/test_doctor_contract.py): the row type, the
-typed quote, and the rows of the language check."""
+typed quote, and the rows added since the main table filled the module (language, empty handoffs)."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,8 +42,20 @@ def turkish_task(case: WriteCase) -> None:
     )
 
 
+def empty_handoff(case: WriteCase) -> None:
+    case.put("handoffs/rosie-demo.md", "# Handoffs · rosie-demo\n")
+
+
 FIX = ("fix", "knowledge/dil.md:6", "--was", "bu satır", "--evidence", QUOTE)
-LANGUAGE_ROWS = (
+EXTRA_ROWS = (
+    Row(
+        "empty handoff",
+        "juno migrate --cards",
+        "handoffs",
+        "hold no card",
+        ("migrate", "--cards"),
+        empty_handoff,
+    ),
     Row(
         "language fix",
         "juno fix <file>",

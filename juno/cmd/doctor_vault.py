@@ -198,8 +198,10 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     out += index_checks(cfg)
     resolution = retire.resolve(scan_metas(cfg.vault, unreadable))
     out += dv.retire_checks(resolution.pairs, resolution.dead)
-    sizes = {n: len(parse_cards(view.read(f"handoffs/{n}"), n)) for n in view.names("handoffs")}
+    handoffs = {n: view.read(f"handoffs/{n}") for n in view.names("handoffs")}
+    sizes = {n: len(parse_cards(text, n)) for n, text in handoffs.items()}
     out += dv.handoff_size_checks(sizes)
+    out += dv.empty_handoff_checks(handoffs)
     out += dv.learned_check(learned_stale(cfg))
     out += content_checks(cfg, view, unreadable)
     moves = decisionmoveio.plan_for(cfg)
