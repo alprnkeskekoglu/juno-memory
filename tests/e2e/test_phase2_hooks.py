@@ -200,7 +200,15 @@ class NosaveSuppressesWrites(Case):
         end = [e for e in events if e["ev"] == "end"]
         self.assertEqual(end[-1]["skip"], "nosave", run.raw[-1500:])
         cards = os.path.join(self.sb.state, "cards")
-        self.assertEqual([n for n in os.listdir(cards)] if os.path.isdir(cards) else [], [])
+        # Bookkeeping only: the start pass locks the candidate queues to read them, and
+        # ends.jsonl records why no card was made (counts, no text). No job, run or card.
+        names = os.listdir(cards) if os.path.isdir(cards) else []
+        found = [n for n in names if not n.endswith(".lock") and n != "ends.jsonl"]
+        self.assertEqual(found, [])
+        if "ends.jsonl" in names:
+            with open(os.path.join(cards, "ends.jsonl"), encoding="utf-8") as handle:
+                rows = [json.loads(line) for line in handle.read().splitlines()]
+            self.assertEqual({r["reason"] for r in rows}, {"nosave"}, rows)
         handoffs = os.listdir(os.path.join(self.sb.vault, "handoffs"))
         self.assertEqual([n for n in handoffs if not n.startswith(".")], [])
 
