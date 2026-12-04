@@ -128,7 +128,7 @@ def drop_card_copies(cfg: config.Config, dry_run: bool) -> int:
         word = "card" if len(segs) == 1 else "cards"
         verb = "would move" if dry_run else "moved"
         say(f"cards: {verb} {len(segs)} {word} from {src} to {dest} ({', '.join(segs)})")
-    linked = doctor_handoffs.link_targets(doctor_vault.markdown_files(cfg.vault).values())
+    linked = doctor_handoffs.link_targets(doctor_vault.markdown_files(cfg.vault, []).values())
     names = {rel.removeprefix("handoffs/"): text for rel, text in texts.items()}
     empty = [f"handoffs/{n}" for n in doctor_handoffs.removable(names, linked)]
     if empty:
