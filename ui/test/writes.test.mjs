@@ -7,35 +7,12 @@ const base = { repo: 'webapp', ticket: 'ABC-333333', card_dirty: false, card_pat
 const m = (over = {}, mine = true) => ({ status: { ...base, writes: 12, write_cap: 50, ...over }, mine, usage, now, error: false, seen: {} })
 const L1 = (mm, o) => plain(formatLine1(mm, o))
 const L2 = (mm, o) => plain(formatLine2(mm, o))
-const segOf = (mm, o) => formatLine1(mm, o).find((s) => /\d+\/\d+/.test(s.t))
 
-// shown after the card marker, before the separator
-assert.match(L1(m(), { cols: 140 }), /card ✓ · ✎ 12\/50  │  ctx/)
-assert.match(L1(m(), { cols: 140, ascii: true }), /card ok · w 12\/50  \|  ctx/)
-// narrow: compact under 80, dropped under 60
-assert.match(L1(m(), { cols: 79 }), /✎12\/50/)
-assert.match(L1(m(), { cols: 79, ascii: true }), /w12\/50/)
-assert.doesNotMatch(L1(m(), { cols: 59 }), /12\/50/)
-assert.match(L1(m(), { cols: 80 }), /✎ 12\/50/)
-
-// colour: dim below 80%, orange from 80%, red with a warning sign at the cap
-const dimSeg = segOf(m({ writes: 39 }), { cols: 140 })
-assert.deepEqual([dimSeg.dim, dimSeg.c], [true, undefined])
-assert.equal(segOf(m({ writes: 40 }), { cols: 140 }).c, '#ff8c00')
-assert.equal(segOf(m({ writes: 49 }), { cols: 140 }).c, '#ff8c00')
-assert.equal(segOf(m({ writes: 50 }), { cols: 140 }).c, 'red')
-assert.match(L1(m({ writes: 50 }), { cols: 140 }), /✎ 50\/50 ⚠/)
-assert.match(L1(m({ writes: 50 }), { cols: 140, ascii: true }), /w 50\/50 !/)
-assert.match(L1(m({ writes: 55 }), { cols: 140 }), /✎ 55\/50 ⚠/)
-assert.doesNotMatch(L1(m({ writes: 49 }), { cols: 140 }), /⚠/)
-// a raised cap moves the thresholds
-assert.equal(segOf(m({ writes: 50, write_cap: 60 }), { cols: 140 }).c, '#ff8c00')
-
-// hidden when absent, malformed, or not this session's file
-for (const over of [{ writes: undefined }, { write_cap: undefined }, { write_cap: 0 }, { writes: 'x' }, { writes: -1 }, { write_cap: null }]) {
-  assert.doesNotMatch(L1(m(over), { cols: 140 }), /✎/, JSON.stringify(over))
+// line 1 never shows the write count; only the cap, once reached, speaks on line 2
+for (const over of [{}, { writes: 40 }, { writes: 50 }, { writes: 55 }]) {
+  assert.doesNotMatch(L1(m(over), { cols: 140 }), /\d+\/50|✎/, JSON.stringify(over))
+  assert.doesNotMatch(L1(m(over), { cols: 140, ascii: true }), /\d+\/50/, JSON.stringify(over))
 }
-assert.doesNotMatch(L1(m({}, false), { cols: 140 }), /✎/)
 assert.equal(writeState({ writes: 1 }), null)
 assert.deepEqual(writeState({ writes: 40, write_cap: 50 }), { used: 40, cap: 50, level: 'hot' })
 assert.equal(writeState({ writes: 39, write_cap: 50 }).level, 'ok')

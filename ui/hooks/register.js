@@ -27,8 +27,8 @@ let cacheTotals = { read: 0, all: 0 } // main-loop prompt tokens: cache-read and
 let modelId // main loop model id, re-read from $.session.model() on each poll
 let effort // main loop reasoning effort level, from the last main-loop turn.step; undefined when unknown
 
-const UNICODE = { bar: '│', branch: '╰', warn: '⚠', mark: '▸', dot: '●', ok: '✓', up: '⇡', pen: '✎', proj: '→', ell: '…', dash: '—' }
-const ASCII = { bar: '|', branch: '`-', warn: '!', mark: '>', dot: '*', ok: 'ok', up: '+', pen: 'w', proj: '->', ell: '...', dash: '--' }
+const UNICODE = { bar: '│', branch: '╰', warn: '⚠', mark: '▸', dot: '●', ok: '✓', up: '⇡', proj: '→', ell: '…', dash: '—' }
+const ASCII = { bar: '|', branch: '`-', warn: '!', mark: '>', dot: '*', ok: 'ok', up: '+', proj: '->', ell: '...', dash: '--' }
 const glyphs = (o) => (o?.ascii ? ASCII : UNICODE)
 
 // Default: five dots. Filled = round(percent / 20), but under 10% none, so 6% shows 0 and 10% shows 1.
@@ -289,14 +289,6 @@ export function writeState(status) {
   return { used, cap, level: used >= cap ? 'full' : used / cap >= 0.8 ? 'hot' : 'ok' }
 }
 
-function writeMarker(status, g, level) {
-  const w = writeState(status)
-  if (!w || level === 'tiny') return null
-  const text = `${g.pen}${level === 'min' ? '' : ' '}${w.used}/${w.cap}`
-  if (w.level === 'full') return seg(`${text} ${g.warn}`, { c: 'red', bold: true })
-  return w.level === 'hot' ? seg(text, { c: ORANGE }) : seg(text, { dim: true })
-}
-
 function leftSegments(status, o, level, modelText, mine) {
   const g = glyphs(o)
   const head = [seg(' juno', { bold: true }), seg(` ${g.bar} `, { dim: true })]
@@ -309,7 +301,6 @@ function leftSegments(status, o, level, modelText, mine) {
     modelText && seg(modelText, { dim: true }),
     label && seg(String(label)),
     cardMarker(status, g, level),
-    mine && writeMarker(status, g, level),
   ].filter(Boolean)
   return [...head, ...items.flatMap((x, i) => (i ? [seg(' · ', { dim: true }), x] : [x]))]
 }
