@@ -1,6 +1,7 @@
 import json
 import os
 import time
+import unittest
 
 from tests.support import legacy_vault as legacy
 from tests.support.write import WriteCase
@@ -99,3 +100,15 @@ class Cleanup(Base):
         self.ok("migrate", "--notes")
         self.assertEqual(self.notes(), ["2026-11-03-full.md"])
         self.assertEqual({s for s, _ in self.doctor_rows()}, {"PASS"})
+
+
+class NoteSlug(unittest.TestCase):
+    def test_slug_is_cut_at_a_word_boundary(self) -> None:
+        from juno.cmd.note import word_slug
+
+        self.assertEqual(
+            word_slug("user-decision-replaced-plan-d8-when-the-normal-flow"),
+            "user-decision-replaced-plan-d8-when-the",
+        )
+        self.assertEqual(word_slug("short-one"), "short-one")
+        self.assertEqual(word_slug("a" * 50), "a" * 40)

@@ -13,6 +13,7 @@ from juno.core import (
     privacy,
     rulepolicy,
     topics,
+    vaultfmt,
     writegate,
 )
 from juno.core.errors import EVIDENCE, Refused
@@ -144,6 +145,22 @@ def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
     return gateio.report(res, "triggers set in")
 
 
+LINE_DATE_RE = re.compile(r"\b(20\d\d-[01]\d-[0-3]\d)\b")
+
+
+def moved_provenance(
+    profile: list[str], moved: list[str], src: str, today: str
+) -> tuple[str, str, list[str]]:
+    """valid_from, verified and sources of a file made from moved Gotchas lines: the lines keep
+    the age and provenance they had in the profile (a move is not a new check)."""
+    fields, _ = vaultfmt.parse_frontmatter("\n".join(profile))
+    verified = vaultfmt.field_str(fields, "verified") or today
+    dates = [d for line in moved for d in LINE_DATE_RE.findall(line)]
+    valid_from = min([*dates, verified])
+    sources = [*vaultfmt.field_items(fields, "sources"), src]
+    return valid_from, verified, list(dict.fromkeys(x for x in sources if x))
+
+
 def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     """Gotchas lines out of a profile into a triggered knowledge file: one write, one undo."""
     repo, numbers = consolidate.split_move_ref(args.ref)
@@ -172,15 +189,15 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
             ):
                 raise Refused(f"line {number} of {profile} is not a bullet under ## Gotchas")
             moved.append(line)
-        day = write.today()
+        valid_from, verified, sources = moved_provenance(lines, moved, src, write.today())
         head = writegate.frontmatter(
             {
                 "title": f"{repo} {slug}",
                 "topic": f"{repo}-{slug}",
                 "repos": f"[{repo}]",
-                "sources": f"[{src}]",
-                "valid_from": day,
-                "verified": day,
+                "sources": f"[{', '.join(sources)}]",
+                "valid_from": valid_from,
+                "verified": verified,
             }
         )
         body = f"{head}\n# {repo}-{slug}\n\n" + "\n".join(moved) + "\n"

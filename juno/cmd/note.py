@@ -33,13 +33,25 @@ def todays_duplicate(cfg: config.Config, day: str, text: str) -> str | None:
     return None
 
 
+SLUG_MAX = 40
+
+
+def word_slug(slug: str) -> str:
+    """At most SLUG_MAX characters, cut at a word boundary (`...-nor` read like a typo)."""
+    if len(slug) <= SLUG_MAX:
+        return slug.strip("-")
+    cut = slug[: SLUG_MAX + 1]
+    head = cut[: cut.rfind("-")] if "-" in cut else slug[:SLUG_MAX]
+    return head.strip("-")
+
+
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     text = gate.scan_text(cfg, args.text, "note")
     if len(text) < MIN_CHARS:
         raise Refused(f"note must be at least {MIN_CHARS} characters", LENGTH)
     writegate.check_length(text, "note")
-    slug = args.slug or fold.slug(text, write.preset(cfg))[:40].strip("-") or "note"
+    slug = args.slug or word_slug(fold.slug(text, write.preset(cfg))) or "note"
     writegate.check_slug(slug)
     specs, canon = linkargs.prepare(cfg, args.link)
     day = write.today()

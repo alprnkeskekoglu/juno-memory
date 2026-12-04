@@ -99,6 +99,7 @@ class Move(Base):
         self.assertNotIn(line(7), self.get(REL))
         self.assertIn(line(4), self.get(REL))
         self.assertEqual(vaultfmt.parse_frontmatter(text)[0]["topic"], "demo-flags")
+        self.assertEqual(vaultfmt.parse_frontmatter(text)[0]["valid_from"], "2026-01-02")
         self.assertEqual(self.ok("undo", wid).count("reverted"), 1)
         self.assertEqual(self.get(REL), before)
         self.assertFalse(os.path.exists(self.vp(KNOW)))

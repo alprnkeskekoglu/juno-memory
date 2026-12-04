@@ -183,6 +183,16 @@ class ListAndEdit(WriteCase):
             self.juno("rule", "remove", "--scope", "global", "--quote", "x", "9")[0], 2
         )
 
+    def test_remove_of_the_last_scoped_rule_deletes_the_file(self) -> None:
+        self.put(
+            "rules/repos/app.md",
+            "# Rules: repo:app\n\n- 2026-01-01 · Run the formatter first · src: unquoted\n",
+        )
+        quote = "drop the formatter rule, it is stale"
+        code, out = self.juno("rule", "remove", "--scope", "repo:app", "--quote", quote, "1")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(os.path.join(self.sb.vault, "rules/repos/app.md")))
+
     def test_remove_quote_must_relate_to_the_rule(self) -> None:
         code, out = self.juno(
             "rule", "remove", "--scope", "global", "--quote", "it is stale and wrong now", "2"

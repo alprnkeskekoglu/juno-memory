@@ -14,6 +14,12 @@ EDIT = "mcp__atlassian__editJiraIssue"
 CREATE = "mcp__atlassian__createJiraIssue"
 
 
+class Placeholder(unittest.TestCase):
+    def test_all_zero_keys_are_never_tickets(self) -> None:
+        text = "branch ABC-0000 for DEF-00 then ABC-100 and ABC-1000"
+        self.assertEqual(TICKETS.find(text), ["ABC-100", "ABC-1000"])
+
+
 class ToolKeys(unittest.TestCase):
     def keys(self, tool: str, tool_in: dict, response: object = None) -> list[str]:
         return toolrec.tool_ticket_keys(tool, tool_in, response, TICKETS)
