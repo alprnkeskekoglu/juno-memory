@@ -6,6 +6,7 @@ from typing import Any
 from juno.adapters import learnio
 from juno.core import selfmodel, writegate
 from tests.support.cardcase import CardCase
+from tests.test_arms import put_arm
 from tests.support.write import WriteCase
 
 Q1 = "I would rather ship the small fix today and refactor the module next week"
@@ -253,6 +254,16 @@ class Cli(WriteCase):
             [(c["status"], c["detail"]) for c in found],
             [("INFO", "1 lines (0 superseded), top line seen 2×")],
         )
+
+    def test_doctor_warns_when_a_stopped_arm_keeps_the_block_off(self) -> None:
+        self.prompt(Q1, "pid00002")
+        self.say("--evidence", Q1, TEXT)
+        put_arm(self.sb.state, "self", status="stopped")
+        _, out = self.juno("doctor", "--json", *self.sb.install_args())
+        found = [c for c in json.loads(out)["checks"] if c["name"] == "self"]
+        self.assertEqual([c["status"] for c in found], ["WARN"])
+        self.assertIn("arm self was stopped", found[0]["detail"])
+        self.assertIn("[self] inject = true", found[0]["detail"])
 
 
 if __name__ == "__main__":

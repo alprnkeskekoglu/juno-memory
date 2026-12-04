@@ -7,6 +7,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import (
+    armsio,
     cardjob,
     decisionmoveio,
     firesio,
@@ -395,9 +396,30 @@ def queue_checks(cfg: config.Config) -> list[Check]:
     return dv.queue_checks(queues.set_aside_files(cfg))
 
 
+def self_off_by(cfg: config.Config) -> str:
+    """The stopped arm that keeps the self block off, or "" when the block is shown."""
+    if armsio.running_feature(cfg, "self") or cfg.get_bool("self", "inject"):
+        return ""
+    latest = armsio.latest_arm(cfg, "self")
+    return str(latest.get("name")) if latest and latest.get("status") == "stopped" else ""
+
+
 def self_checks(cfg: config.Config) -> list[Check]:
     files = selfio.texts(cfg)
-    return [("INFO", "self", selfmodel.summary_text(files))] if selfmodel.summary(files)[0] else []
+    if not selfmodel.summary(files)[0]:
+        return []
+    text = selfmodel.summary_text(files)
+    arm = self_off_by(cfg)
+    if not arm:
+        return [("INFO", "self", text)]
+    return [
+        (
+            "WARN",
+            "self",
+            f"{text}, but no session sees them: arm {arm} was stopped without a decision, so "
+            "the self block is off; to show it set `[self] inject = true` in juno.toml",
+        )
+    ]
 
 
 def probe(cfg: config.Config) -> Check:
