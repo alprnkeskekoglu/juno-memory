@@ -270,8 +270,9 @@ class SessionStart(HookCase):
         self.write("self/values.md", "# Values\n\n" + many)
         text = self.context(self.hook("session_start"))
         block = text[text.index(selfmodel.HEADER) :].split("\n\n")[0]
-        self.assertLessEqual(block.count("\n- "), 12)
-        self.assertLessEqual(len(block), 1200)
+        # Its usual 12 lines and 1,200 characters, stretched into spare room (shares).
+        self.assertLessEqual(block.count("\n- "), 24)
+        self.assertLessEqual(len(block), 2400)
 
 
 def ask(sid: str, side: str, rec: int, picked: list[int], **over: object) -> dict[str, Any]:

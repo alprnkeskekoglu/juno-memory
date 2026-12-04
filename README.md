@@ -80,7 +80,7 @@ flowchart TD
 | **Stop** | Keeps the last assistant message for the card run. |
 | **SessionEnd** | Returns within a second. When the segment did meaningful work, it starts a detached card run and exits. |
 
-Each item is injected once per segment, and every hook output stays under a fixed character budget (9,500 characters, Claude Code's own limit less a margin). `core.md` and your global rules come first in every session, so both are kept short: `core.md` names the verbs and points to `protocol/` for their syntax, and `juno doctor` lists a global rule that names only one repo or topic, with the `juno rule move` that would load it only there.
+Each item is injected once per segment, and every hook output stays under a fixed character budget (9,500 characters, Claude Code's own limit less a margin). `core.md` and your global rules come first in every session, so both are kept short: `core.md` names the verbs and points to `protocol/` for their syntax, and `juno doctor` lists a global rule that names only one repo or topic, with the `juno rule move` that would load it only there. A repo pack that has no room at session start follows whole with your first prompt, and room no block uses goes to the blocks that were cut short: the self block (up to `[self] stretch_chars`) and the overview.
 
 ## What Juno remembers
 
@@ -389,6 +389,7 @@ Settings live in `juno.toml`. Every key has a default and nothing is required; t
 | `[thresholds] silent_days`, `silent_sessions` | `3`, `3` | doctor speaks up when that many meaningful sessions in that many days left no card, stub or write; `0` turns it off |
 | `[thresholds] refusal_warn_7d` | `10` | doctor warns when this many writes were refused in 7 days and they outnumber the accepted ones |
 | `[threads] gh_owner` | `""` | GitHub owner for pull request lookups; empty means no `gh` call |
+| `[self] stretch_chars`, `stretch_lines` | 2400, 24 | how far the self block may grow into session-start room nothing else uses |
 | `[self] inject` | `false` | shows the self block after a `self` arm was stopped without a decision |
 | `[voice] outward_tools` | send, comment, reply and mail tool patterns, `gh pr comment`, `gh pr review` with a body, `gh issue comment`, `gh issue create`, `gh pr create`, tracker issue tools | which tool calls count as text sent under your name |
 | `[voice] formal_targets` | `gh issue create`, `gh issue comment`, `gh pr create`, tracker issue, description and comment tools | outgoing calls that default to the formal register; a register you name always wins |

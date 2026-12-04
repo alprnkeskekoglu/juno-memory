@@ -1,3 +1,4 @@
+import dataclasses
 import os
 import time
 from typing import Any
@@ -23,11 +24,13 @@ from juno.adapters import (
 )
 from juno.adapters.vaultview import DiskVault
 from juno.core import arms as core_arms
-from juno.core import autonomy, inject, packs, prefs, routing
+from juno.core import autonomy, inject, packs, prefs, routing, shares
 from juno.core.packs import Caps
 from juno.core.tomlio import read_key, set_runtime
 from juno.handlers import delivery
 from juno.handlers.common import capture_title, payload_cwd
+
+WHOLE = 10**6
 
 
 def rules_text(cfg: config.Config, view: DiskVault) -> str:
@@ -167,16 +170,36 @@ def start_context(
     found: dict[str, str | None],
     cwd: str,
     budget: int,
-) -> str:
+) -> tuple[str, str]:
+    """The pack or overview this start shows, and the whole overview when it was cut."""
     if found:
-        return delivery.deliver_packs(cfg, view, seg, packs.wanted_for(found), budget)
+        return delivery.deliver_packs(cfg, view, seg, packs.wanted_for(found), budget), ""
     if repos.is_overview_dir(cfg, cwd):
         cards = packs.all_cards(view)
-        text = packs.overview(
-            view, Caps.from_config(cfg), cards, time.time(), repos.tickets_from(cfg).enabled
-        )
-        return inject.trim(text, min(budget, cfg.get_int("caps", "overview_chars")), "the vault")
-    return ""
+        # Built whole here and cut to its floor below; spare room may regrow it (shares).
+        whole = dataclasses.replace(Caps.from_config(cfg), overview_chars=WHOLE)
+        text = packs.overview(view, whole, cards, time.time(), repos.tickets_from(cfg).enabled)
+        shown = inject.trim(text, min(budget, cfg.get_int("caps", "overview_chars")), "the vault")
+        return shown, text if shown != text else ""
+    return "", ""
+
+
+def share_room(
+    cfg: config.Config, room: int, self_block: str, overview: str, start: str
+) -> dict[str, str]:
+    """Blocks regrown into the room left once every block has its floor (`juno.core.shares`):
+    each grows by at most its grant, so the start stays within its budget."""
+    wants = {
+        "self": selfio.stretch_want(cfg, self_block) if self_block else 0,
+        "overview": max(len(overview) - len(start), 0) if overview else 0,
+    }
+    grants = shares.split(room, wants)
+    out: dict[str, str] = {}
+    if grants["self"]:
+        out["self"] = selfio.model_block(cfg, len(self_block) + grants["self"])
+    if grants["overview"]:
+        out["overview"] = inject.trim(overview, len(start) + grants["overview"], "the vault")
+    return out
 
 
 def session_context(
@@ -242,11 +265,15 @@ def session_context(
         with steps.step("general"):
             blocks.append(topicsio.general_block(cfg))
     blocks += extra_blocks(cfg, source)
-    if self_injected(cfg, sid):
-        blocks.append(selfio.model_block(cfg))
+    self_block = selfio.model_block(cfg) if self_injected(cfg, sid) else ""
+    blocks.append(self_block)
     left = budget - sum(len(b) + 2 for b in blocks)
     with steps.step("pack"):
-        blocks.append(start_context(cfg, view, seg, found, cwd, left))
+        shown, overview = start_context(cfg, view, seg, found, cwd, left)
+    with steps.step("shares"):
+        grown = share_room(cfg, left - len(shown) - 2, self_block, overview, shown)
+    blocks[-1] = grown.get("self", self_block)
+    blocks.append(grown.get("overview", shown))
     with steps.step("status"):
         status.update(cfg, seg, auto=auto)
     return "\n\n".join(b for b in blocks if b)

@@ -33,7 +33,19 @@ def texts(cfg: config.Config) -> list[str]:
     return [store.read_text(store.vault_file(cfg, f"self/{n}.md") or "") for n in selfmodel.FILES]
 
 
-def model_block(cfg: config.Config) -> str:
-    return selfmodel.block(
-        texts(cfg), cfg.get_int("self", "max_lines"), cfg.get_int("self", "max_chars")
-    )
+def model_block(cfg: config.Config, chars: int | None = None) -> str:
+    """The self block at its usual size, or within `chars` characters (up to `stretch_lines`
+    lines) when SessionStart has room to spare (`juno.core.shares`)."""
+    if chars is None:
+        return selfmodel.block(
+            texts(cfg), cfg.get_int("self", "max_lines"), cfg.get_int("self", "max_chars")
+        )
+    lines = max(cfg.get_int("self", "max_lines"), cfg.get_int("self", "stretch_lines"))
+    return selfmodel.block(texts(cfg), lines, chars)
+
+
+def stretch_want(cfg: config.Config, shown: str) -> int:
+    """Characters the self block would add at its stretch size (`stretch_chars`)."""
+    if cfg.get_int("self", "stretch_chars") <= cfg.get_int("self", "max_chars"):
+        return 0
+    return max(len(model_block(cfg, cfg.get_int("self", "stretch_chars"))) - len(shown), 0)
