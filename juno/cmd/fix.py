@@ -35,15 +35,20 @@ def locate(cfg: config.Config, ref: str, was: str, forget: bool) -> tuple[str, l
     rel, number = writegate.split_ref(ref)
     writegate.check_target(rel, forget)
     lines = gate.read(cfg, rel).splitlines()
-    if number > len(lines):
-        raise Refused(f"{rel} has {len(lines)} lines", MISSING)
-    line = lines[number - 1]
-    writegate.check_line_fix(line)
     preset = write.preset(cfg)
     fragment = fold.fold(was, preset)
+
+    def hint() -> str:
+        return writegate.closest(lines, fragment, [fold.fold(x, preset) for x in lines])
+
+    if number > len(lines):
+        raise Refused(f"{rel} has {len(lines)} lines{hint()}", MISSING)
+    line = lines[number - 1]
+    writegate.check_line_fix(line)
     if len(fragment) < WAS_MIN or fragment not in fold.fold(line, preset):
+        more = hint() if len(fragment) >= WAS_MIN else ""
         raise Refused(
-            f"line {number} of {rel} does not contain --was (the file changed?)", CONFLICT
+            f"line {number} of {rel} does not contain --was (the file changed?){more}", CONFLICT
         )
     return rel, lines, number - 1
 

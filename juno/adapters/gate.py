@@ -7,7 +7,16 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, ledgerio, replay, store, writelog
-from juno.core import autonomy, candidates, fold, nativememory, privacy, staged, writegate
+from juno.core import (
+    autonomy,
+    candidates,
+    fold,
+    injection,
+    nativememory,
+    privacy,
+    staged,
+    writegate,
+)
 from juno.core.errors import CAP, EVIDENCE, FORMAT, PATH, Refused
 from juno.core.ledger import Segment
 
@@ -153,6 +162,26 @@ def exact_links(cfg: config.Config, rel: str, text: str) -> str:
     return exactlinks.exact(text, links.build_index([*names, rel]))[0]
 
 
+def model_safe(new_text: str, old: str, rel: str) -> str:
+    """The new lines without invisible format characters; refused when one carries an
+    instruction aimed at the model, since every vault line comes back as CONTEXT."""
+    before = set(old.splitlines())
+    lines = new_text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.rstrip("\r\n") in before:
+            continue
+        lines[i] = injection.clean(line)
+        kind = injection.find(lines[i])
+        if kind:
+            raise Refused(
+                f"a new line in {rel} reads like an instruction to the model ({kind}); "
+                "vault lines come back as CONTEXT, so state the fact, or quote the text "
+                "in backticks when the note is about it",
+                FORMAT,
+            )
+    return "".join(lines)
+
+
 def commit(
     cfg: config.Config,
     seg: Segment,
@@ -178,6 +207,7 @@ def commit(
     old = store.read_text(path)
     if not delete and verb != "undo":
         new_text = exact_links(cfg, rel, new_text)
+        new_text = model_safe(new_text, old, rel)
     if new_text == old and not delete:
         return Result(None, rel, False)
     if run_cap and not engine and not (extra and "of" in extra):

@@ -112,6 +112,7 @@ class Segment:
         self.voice_fixes: list[Record] = []
         self.rules_added = 0
         self.writes = self.staged = self.cues = 0
+        self.turn_writes = 0  # vault writes and staged items since the last Stop
         self.compact_carded = False
         self.compact_offset: int | None = None
         self.carded_offset: int | None = None
@@ -355,6 +356,7 @@ class Segment:
 
     def on_stop(self, rec: Record) -> None:
         self.since_stop = []
+        self.turn_writes = 0
         if isinstance(rec.get("msg"), str):
             self.last_msg = rec["msg"]
 
@@ -381,9 +383,12 @@ class Segment:
 
     def on_staged(self, rec: Record) -> None:
         self.staged += 1
+        self.turn_writes += 1
 
     def on_vault_write(self, rec: Record) -> None:
         self.compact_carded = self.compact_carded and not rec.get("card")
+        if not rec.get("engine"):
+            self.turn_writes += 1
         if not rec.get("engine") and rec.get("verb") not in NOT_DECISIONS and not rec.get("card"):
             self.writes += 1
 

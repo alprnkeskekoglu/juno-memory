@@ -3,7 +3,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import ledgerio, prefseen, status, store
-from juno.core import routing
+from juno.core import routing, savedclaim
 from juno.core.ledger import Segment
 from juno.core.redact import chunks, redact
 from juno.handlers.common import main_session, output
@@ -47,6 +47,12 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
         return None
     seg = ledgerio.fold(cfg, payload.get("session_id"))
     message = payload.get("last_assistant_message")
+    unsaved = (
+        isinstance(message, str)
+        and not (seg.nosave or seg.private or payload.get("stop_hook_active"))
+        and seg.turn_writes == 0
+        and savedclaim.claims_save(message)
+    )
     if isinstance(message, str) and not seg.private:
         limit = cfg.get_int("caps", "last_message_chars")
         excerpt = chunks(redact(message[:limit]))[0]
@@ -55,9 +61,12 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
             prefseen.record(cfg, seg, message)
         except Exception as exc:
             store.log_error(cfg, "pref-seen", exc)
+    if unsaved:
+        ledgerio.record(cfg, seg, {"ev": "unsaved_claim"})
+    claim = savedclaim.NOTE if unsaved else ""
     if cfg.get_str("handoff", "mode") != "reminder" or not should_remind(cfg, seg, payload):
         status.update(cfg, seg)
-        return None
+        return output(cfg, "Stop", claim)
     ledgerio.record(cfg, seg, {"ev": "remind"})
     status.update(cfg, seg, reminded=True)
-    return output(cfg, "Stop", reminder_text(cfg, seg))
+    return output(cfg, "Stop", "\n\n".join(t for t in (claim, reminder_text(cfg, seg)) if t))

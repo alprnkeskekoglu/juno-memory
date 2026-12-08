@@ -227,3 +227,26 @@ def with_field(text: str, name: str, value: str) -> str:
             return join(lines)
     lines.insert(end, f"{name}: {value}")
     return join(lines)
+
+
+def closest(lines: list[str], fragment: str, folded: list[str], n: int = 3) -> str:
+    """Where `--was` is in the file, or the lines most like it: a retry then aims at the right
+    line instead of guessing. `folded` is `lines` folded like `fragment`."""
+    import difflib  # late: only a refused fix pays for it
+
+    exact = [i for i, line in enumerate(folded) if fragment and fragment in line]
+    if exact:
+        return "; --was is on line " + ", ".join(str(i + 1) for i in exact[:n])
+    scored = sorted(
+        (
+            (difflib.SequenceMatcher(None, fragment, line).ratio(), i)
+            for i, line in enumerate(folded)
+            if line.strip()
+        ),
+        reverse=True,
+    )
+    picks = [(i, r) for r, i in scored[:n] if r >= 0.3]
+    if not picks:
+        return ""
+    shown = [f"{i + 1}: {lines[i].strip()[:90]}" for i, _ in picks]
+    return "; closest lines: " + " | ".join(shown)
