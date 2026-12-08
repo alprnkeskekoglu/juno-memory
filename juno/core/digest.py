@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import fold, prompts, ticketdigest, ticketwork
+from juno.core import cmdseq, fold, prompts, ticketdigest, ticketwork
 from juno.core.ledger import Segment
 from juno.core.redact import redact
 
@@ -14,13 +14,14 @@ ASSISTANT_KEEP = 3
 FILES_KEEP = 30
 COMMANDS_KEEP = 12
 COMMAND_CHARS = 200
+RAW_CHARS = 4000
 RESULT_CHARS = 300
 TOOL_CHARS = 600
-MOMENTS_KEEP = 8
+MOMENTS_KEEP = 9
 MOMENT_CHARS = 500
 MOMENTS_CHARS = 5000
 EVENT_CHARS = 6000
-MOMENT_QUOTAS = (("user", 4), ("self", 2), ("fix", 2))
+MOMENT_QUOTAS = (("user", 4), ("self", 2), ("fix", 3))
 BOUNDARY_RE = re.compile(
     r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+(?:commit|push)\b|\bgh\s+pr\s+(?:create|merge)\b"
 )
@@ -39,6 +40,7 @@ class Event:
     text: str
     failed: bool = False
     output: str = ""
+    raw: str = ""  # a Bash command as typed (lines kept, 4,000 chars) for core/cmdseq
 
 
 @dataclass
@@ -49,6 +51,7 @@ class Facts:
     commands: list[str] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
     bash: dict[str, str] = field(default_factory=dict)
+    raw: dict[str, str] = field(default_factory=dict)
     calls: list[tuple[int, str]] = field(default_factory=list)
 
 
@@ -113,14 +116,16 @@ def entry_item(facts: Facts, kind: object, item: dict[str, Any], home: str) -> N
         command = args.get("command")
         if item.get("name") == "Bash" and isinstance(command, str) and item.get("id"):
             facts.bash[str(item["id"])] = " ".join(command.split())[:COMMAND_CHARS]
+            facts.raw[str(item["id"])] = command[:RAW_CHARS]
     elif kind == "user" and item.get("type") == "tool_result":
         text = text_of(item.get("content"))
         for url in PR_URL_RE.findall(text):
             add_once(facts.boundaries, "PR " + url)
         command = facts.bash.pop(str(item.get("tool_use_id")), None)
+        raw = facts.raw.pop(str(item.get("tool_use_id")), "")
         if command:
             failed = bool(item.get("is_error")) or bool(DENIAL_RE.search(text[:300]))
-            facts.events.append(Event("bash", command, failed, text))
+            facts.events.append(Event("bash", command, failed, text, raw))
             mark = " (error)" if item.get("is_error") else ""
             facts.commands.append(f"$ {command}{mark}\n  {result_head(text)}")
             del facts.commands[:-COMMANDS_KEEP]
@@ -194,18 +199,16 @@ def moment_candidates(
     events: list[Event], user_cues: list[str], self_cues: list[str], preset: str
 ) -> dict[str, list[Candidate]]:
     found: dict[str, list[Candidate]] = {"user": [], "self": [], "fix": []}
-    pending: int | None = None
+    bash = [i for i, e in enumerate(events) if e.kind == "bash"]
+    shaped = [(events[i].raw or events[i].text, events[i].failed) for i in bash]
+    for failed, fixed in cmdseq.fix_pairs(shaped):
+        found["fix"].append(fix_moment(events, bash[failed], bash[fixed]))
     for i, event in enumerate(events):
         if event.kind == "user" and fold.has_cue(event.text, user_cues, preset):
             found["user"].append(user_moment(events, i))
         elif event.kind == "assistant" and fold.has_cue(event.text, self_cues, preset):
             said = excerpt(cue_lines(event.text, self_cues, preset), 300)
             found["self"].append((i, {i}, f'assistant admitted: "{said}"'))
-        elif event.kind == "bash" and event.failed:
-            pending = i
-        elif event.kind == "bash" and pending is not None:
-            found["fix"].append(fix_moment(events, pending, i))
-            pending = None
     return found
 
 

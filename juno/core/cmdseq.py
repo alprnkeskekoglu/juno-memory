@@ -1,0 +1,161 @@
+"""Command shapes: when a later command fixes a failed one, and which 3-command flows repeat.
+
+A part is one simple command of a Bash line (split on newlines, `&&`, `||`, `;` and `|`, heredoc
+bodies dropped). Its shape is the executable and the word right after it when that is a plain
+word (`git push`, `make deploy-staging`, `pytest`, `manage.py migrate`), with env assignments,
+`sudo` and paths dropped. A command's shape is its last part that counts: in
+`ruff format . ; ruff check . && mypy x` it is `mypy`, the part a failure most likely came from.
+Look-around parts (`ls`, `cat`, `grep`, `sed`, `git status`, an inline script) never count.
+"""
+
+import hashlib
+import re
+import shlex
+from collections.abc import Sequence
+
+Command = tuple[str, bool]
+WINDOW = 3
+FIX_REACH = 6  # a fix must come within this many counting commands of the failure
+ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+PATHISH_RE = re.compile(r"[/.]\w|\w[/.]")
+SKIP = frozenset({"sudo", "env", "time", "nice", "command", "exec", "uv", "poetry", "npx"})
+NOISE = frozenset(
+    "cd ls pwd cat echo printf head tail grep rg find wc sed awk jq sort uniq cut tr diff xargs "
+    "which test true false sleep mkdir rm cp mv touch chmod open stat file less tee export "
+    "caffeinate source".split()
+)
+NOISE_SHAPES = frozenset({"git status", "git diff", "git log", "git show", "git fetch"})
+HEREDOC_RE = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?^\s*\1\s*$", re.M | re.S)
+OPEN_HEREDOC_RE = re.compile(r"<<-?\s*['\"]?\w+['\"]?[^\n]*\n.*", re.S)
+QUOTE_SAFE_RE = re.compile(r"^['\"][\w./:@+-]*['\"]$")  # a quoted path or word stays
+QUOTED_RE = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", re.S)
+LEADS = frozenset({"do", "then", "else", "!", "time"})  # `do make test`: the command follows
+SHELL_WORDS = frozenset(
+    "for while until if elif fi done esac case in function select return local set "
+    "break continue exit".split()
+)
+SPLIT_RE = re.compile(r"\s*(?:\n|&&|\|\||;|\|)\s*")
+NAME_RE = re.compile(r"^[A-Za-z0-9_][\w.+-]*$")
+INTERPRETER_RE = re.compile(r"^(?:python[\d.]*|node|ruby|perl|bash|sh|zsh|deno|bun)$")
+
+
+def tokens_of(part: str) -> list[str]:
+    try:
+        tokens = shlex.split(part)
+    except ValueError:
+        tokens = part.split()
+    while tokens and (ENV_RE.match(tokens[0]) or tokens[0] in SKIP or tokens[0] in LEADS):
+        tokens = tokens[1:]
+    return tokens
+
+
+def parts(command: str) -> list[list[str]]:
+    text = HEREDOC_RE.sub(" HEREDOC", command.strip())
+    text = OPEN_HEREDOC_RE.sub(" HEREDOC", text)  # clipped before its terminator
+    text = QUOTED_RE.sub(lambda m: m.group(0) if QUOTE_SAFE_RE.match(m.group(0)) else "Q", text)
+    return [t for t in (tokens_of(p) for p in SPLIT_RE.split(text) if p) if t]
+
+
+def name_of(token: str) -> str:
+    name = token.rsplit("/", 1)[-1].casefold()
+    return name if NAME_RE.match(name) and "$(" not in token else ""
+
+
+def part_shape(tokens: list[str]) -> str:
+    """`""` for a part that is no command name (`$(mktemp -td)`, `{`) or an inline script."""
+    name = name_of(tokens[0])
+    if not name or name in SHELL_WORDS:
+        return ""
+    if INTERPRETER_RE.match(name):
+        if len(tokens) > 2 and tokens[1] == "-m":
+            tokens = tokens[2:]  # `python -m pytest` is pytest
+        elif len(tokens) > 1 and not tokens[1].startswith(("-", "<")):
+            tokens = tokens[1:]  # `python manage.py migrate` is `manage.py migrate`
+        else:
+            return ""
+        name = name_of(tokens[0])
+        if not name:
+            return ""
+    sub = tokens[1] if len(tokens) > 1 else ""  # the word right after: `git push`, not `--env X`
+    plain = sub.replace("-", "").replace("_", "").replace(":", "")
+    sub = sub if plain.isascii() and plain.isalpha() and not sub.startswith("-") else ""
+    found = f"{name} {sub.casefold()}".strip()
+    return "" if name in NOISE or found in NOISE_SHAPES else found
+
+
+def shape(command: str) -> str:
+    """The last counting part's shape, `""` when no part counts."""
+    for tokens in reversed(parts(command)):
+        found = part_shape(tokens)
+        if found:
+            return found
+    return ""
+
+
+def counts(command: str) -> bool:
+    """A command that can stand in a flow or fail meaningfully: not only look-around parts."""
+    return bool(shape(command))
+
+
+def paths(command: str) -> set[str]:
+    """Path-like arguments of counting parts (never the executable, never a `cd` target)."""
+    out: set[str] = set()
+    for tokens in parts(command):
+        if part_shape(tokens):
+            out |= {t.rstrip("/,:") for t in tokens[1:] if PATHISH_RE.search(t) and len(t) >= 4}
+    return out
+
+
+def related(failed: str, later: str) -> bool:
+    """True when `later` can be the fix of `failed`: the same shape, or a shared path."""
+    if not (counts(failed) and counts(later)):
+        return False  # an empty grep is no failure; a `cat` of the file is no fix
+    if shape(failed) == shape(later):
+        return True  # `make test` then `make test FOO=1`; not `juno migrate` then `juno uninstall`
+    return bool(paths(failed) & paths(later))
+
+
+def fix_pairs(commands: Sequence[Command]) -> list[tuple[int, int]]:
+    """(failed, fixed) index pairs: the first later related command that passed, within reach."""
+    pairs: list[tuple[int, int]] = []
+    pending: int | None = None
+    reach = 0
+    for i, (text, failed) in enumerate(commands):
+        if not counts(text):
+            continue
+        reach += 1
+        if pending is not None and reach > FIX_REACH:
+            pending = None
+        if failed:
+            if pending is None or related(commands[pending][0], text):
+                pending, reach = i, 0
+            continue
+        if pending is not None and related(commands[pending][0], text):
+            pairs.append((pending, i))
+            pending = None
+    return pairs
+
+
+def flows(commands: Sequence[Command]) -> dict[str, list[int]]:
+    """digest of a 3-shape run of passing, counting commands -> its start indexes."""
+    kept = [(i, shape(text)) for i, (text, failed) in enumerate(commands) if not failed]
+    kept = [(i, s) for i, s in kept if s]
+    out: dict[str, list[int]] = {}
+    for k in range(len(kept) - WINDOW + 1):
+        shapes = [s for _, s in kept[k : k + WINDOW]]
+        if len(set(shapes)) < 2:
+            continue  # `pytest` three times is not a flow
+        key = hashlib.sha256("\n".join(shapes).encode()).hexdigest()[:16]
+        out.setdefault(key, []).append(kept[k][0])
+    return out
+
+
+def span(commands: Sequence[Command], start: int) -> list[str]:
+    """The texts of the 3-command flow that starts at `start`."""
+    out: list[str] = []
+    for text, failed in commands[start:]:
+        if not failed and counts(text):
+            out.append(text)
+        if len(out) == WINDOW:
+            break
+    return out

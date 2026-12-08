@@ -34,7 +34,8 @@ def instructions(ctx: Ctx) -> list[str]:
         "existing procedure files already cover. "
         'Optional: "when" (one line, 20-200 chars: when the flow applies), "pitfalls" (0-5 '
         "lines: a failure this segment hit and the fix that worked), "
-        '"verification" (0-3 lines: how to tell the flow worked).'
+        '"verification" (0-3 lines: how to tell the flow worked). A flow under "Repeated flows" '
+        "ran in other sessions too: write it when it worked here, unless a procedure covers it."
     ]
 
 

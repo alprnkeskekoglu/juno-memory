@@ -12,6 +12,7 @@ from juno.adapters import (
     autolink,
     cardjob,
     cardwrite,
+    cmdseqio,
     fs,
     handoffcompact,
     hubsio,
@@ -110,7 +111,7 @@ def build_with_commands(
     lines = transcript_lines(transcript, seg.carded_offset)
     facts = digest.facts_from_lines(lines, os.path.expanduser("~"))
     commands = [(e.text, e.failed) for e in facts.events if e.kind == "bash"]
-    return digest.build_digest(
+    text = digest.build_digest(
         seg,
         facts,
         cardwrite.existing_card(cfg, targets, seg.sid[:8]),
@@ -118,7 +119,14 @@ def build_with_commands(
         cfg.language_list("user_cues"),
         cfg.language_list("self_cues"),
         cfg.get_int("handoff", "ticket_chars") if learnio.enabled(cfg) else 0,
-    ), commands
+    )
+    try:
+        typed = [(e.raw or e.text, e.failed) for e in facts.events if e.kind == "bash"]
+        repeated = cmdseqio.hint(cfg, seg.sid, typed)
+    except OSError as exc:
+        store.log_error(cfg, "cmdseq", exc)
+        repeated = ""
+    return (text + "\n\n" + repeated if repeated else text), commands
 
 
 def assistant_turns(
