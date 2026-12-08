@@ -85,9 +85,16 @@ def short(command: str) -> str:
 
 def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> str:
     """Judge this segment's runs; return the digest hint for the ones that broke and got fixed."""
-    how = dict.fromkeys(seg.procs_fired, "fired") | dict.fromkeys(seg.procs_used, "skill")
-    if not how:
+    if not seg.procs_fired and not seg.procs_used:
         return ""
+    try:
+        every = {
+            n[:-3] for n in os.listdir(os.path.join(cfg.vault, "procedures")) if n.endswith(".md")
+        }
+    except OSError:
+        every = set()
+    used = {skillfmt.slug_of(s, every) for s in seg.procs_used}
+    how = dict.fromkeys(seg.procs_fired, "fired") | dict.fromkeys(used, "skill")
     runs = load(cfg)
     retired = vaultview.read_retired(cfg.state)
     lines: list[str] = []

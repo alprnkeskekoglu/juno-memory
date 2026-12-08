@@ -28,6 +28,17 @@ class Render(unittest.TestCase):
         self.assertIn("## Steps\n\n1. Run make deploy-staging", text)
         self.assertNotIn("allowed-tools", text)
 
+    def test_when_line_is_followed_by_a_blank_line(self) -> None:
+        text = skillfmt.render("deploy", "procedures/deploy.md", proc("user"), False)
+        self.assertIn("after a merge\n\n## Steps", text)
+
+    def test_no_doubled_prefix(self) -> None:
+        self.assertEqual(skillfmt.skill_name("juno-checks"), "juno-checks")
+        self.assertEqual(skillfmt.skill_name("deploy"), "juno-deploy")
+        self.assertEqual(skillfmt.skill_name("juno-checks", {"checks"}), "juno-juno-checks")
+        self.assertEqual(skillfmt.slug_of("checks", {"juno-checks"}), "juno-checks")
+        self.assertEqual(skillfmt.slug_of("checks", {"checks", "juno-checks"}), "checks")
+
     def test_repo_prefix_and_cut(self) -> None:
         fields = {"title": "T" * 300, "repos": "[billing]"}
         self.assertTrue(skillfmt.description(fields, 200).startswith("In repo billing: "))
@@ -91,6 +102,23 @@ class Sync(Base):
         self.set_config("[skills]\nexport = false\n")
         self.assertEqual(skillsync.reconcile(self.cfg).removed, ["deploy"])
         self.assertFalse(os.path.exists(os.path.dirname(self.skill("deploy"))))
+
+    def test_a_juno_slug_is_not_prefixed_twice_and_an_old_folder_moves(self) -> None:
+        self.put("procedures/juno-checks.md", proc("user"))
+        old = os.path.join(self.cfg.claude_dir, "skills", "juno-juno-checks", "SKILL.md")
+        os.makedirs(os.path.dirname(old))
+        with open(old, "w", encoding="utf-8") as handle:
+            handle.write("old")
+        data = skillsync.load(self.cfg)
+        data["skills"]["juno-checks"] = {"sha": skillfmt.sha("old"), "t": 1.0}  # before the rename
+        skillsync.save(self.cfg, data)
+        skillsync.reconcile(self.cfg)
+        new = os.path.join(self.cfg.claude_dir, "skills", "juno-checks", "SKILL.md")
+        with open(new, encoding="utf-8") as handle:
+            self.assertIn("name: juno-checks\n", handle.read())
+        self.assertFalse(os.path.exists(os.path.dirname(old)))
+        self.assertTrue(skillsync.owns(self.cfg, new))
+        self.assertFalse(skillsync.owns(self.cfg, old))
 
     def test_cap_and_pinned_first(self) -> None:
         self.set_config("[skills]\nmax_exported = 1\n")

@@ -153,6 +153,12 @@ class Tracking(Base):
         self.assertEqual(procrunio.load(self.cfg)["deploy"][0]["outcome"], "repaired")
         self.assertFalse(procrunio.earned(self.cfg, "deploy", proc("user")))
 
+    def test_slash_juno_checks_reaches_the_juno_checks_procedure(self) -> None:
+        self.put("procedures/juno-deploy.md", proc("user"))
+        ledgerio.append(self.cfg, "seg-j-1", {"ev": "proc_used", "slug": "deploy"})  # /juno-deploy
+        procrunio.track(self.cfg, ledgerio.fold(self.cfg, "seg-j-1"), OK)
+        self.assertEqual(procrunio.load(self.cfg)["juno-deploy"][0]["how"], "skill")
+
     def test_two_failures_mark_review(self) -> None:
         self.put("procedures/deploy.md", proc("test"))
         self.run_with(BROKE, "seg-bad-1", "proc_used")

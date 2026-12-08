@@ -84,6 +84,14 @@ def invocable(cfg: config.Config, verified: str, earned: bool, review: bool) -> 
     return verified == "test" or earned  # earned: tested at once, the rest after a clean run
 
 
+def slugs(cfg: config.Config) -> set[str]:
+    try:
+        names = os.listdir(os.path.join(cfg.vault, "procedures"))
+    except OSError:
+        return set()
+    return {n[:-3] for n in names if n.endswith(".md")}
+
+
 def wanted(cfg: config.Config) -> dict[str, str]:
     """slug -> rendered SKILL.md for every procedure that qualifies, pinned first, newest next."""
     if not cfg.get_bool("skills", "export"):
@@ -114,6 +122,7 @@ def wanted(cfg: config.Config) -> dict[str, str]:
     ranked.sort(key=lambda r: (r[0], r[1]), reverse=True)
     out: dict[str, str] = {}
     review = procrunio.reviewing(cfg)
+    every = slugs(cfg)
     for _, _, slug, text in ranked[: cfg.get_int("skills", "max_exported")]:
         fields, _ = vaultfmt.parse_frontmatter(text)
         verified = str(fields.get("verified") or "")
@@ -124,16 +133,17 @@ def wanted(cfg: config.Config) -> dict[str, str]:
             invocable(cfg, verified, procrunio.earned(cfg, slug, text), slug in review),
             cfg.get_int("skills", "description_chars"),
             slug in review,
+            skillfmt.skill_name(slug, every),
         )
     return out
 
 
-def skill_file(cfg: config.Config, slug: str) -> str:
-    return os.path.join(root(cfg), skillfmt.PREFIX + slug, "SKILL.md")
+def skill_file(cfg: config.Config, slug: str, folder: str = "") -> str:
+    return os.path.join(root(cfg), folder or skillfmt.skill_name(slug, slugs(cfg)), "SKILL.md")
 
 
-def remove(cfg: config.Config, slug: str) -> None:
-    path = skill_file(cfg, slug)
+def remove(cfg: config.Config, slug: str, folder: str = "") -> None:
+    path = skill_file(cfg, slug, folder)
     with contextlib.suppress(OSError):
         os.remove(path)
     with contextlib.suppress(OSError):
@@ -152,8 +162,13 @@ def reconcile(cfg: config.Config) -> Report:
     data = load(cfg)
     owned: dict[str, Any] = data["skills"]
     want = wanted(cfg)
+    every = slugs(cfg)
     for slug, content in want.items():
-        path = skill_file(cfg, slug)
+        folder = skillfmt.skill_name(slug, every)
+        old = str(owned.get(slug, {}).get("dir") or skillfmt.PREFIX + slug)
+        if slug in owned and old != folder:  # renamed (no more juno-juno-…): drop the old folder
+            remove(cfg, slug, old)
+        path = skill_file(cfg, slug, folder)
         current = store.read_text(path)
         if slug not in owned and os.path.exists(os.path.dirname(path)):
             report.skipped.append(slug)
@@ -165,13 +180,14 @@ def reconcile(cfg: config.Config) -> Report:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             fs.atomic_write(path, content.encode("utf-8"), 0o644)
             report.written.append(slug)
-        owned[slug] = {"sha": skillfmt.sha(content), "t": round(time.time(), 3)}
+        owned[slug] = {"sha": skillfmt.sha(content), "t": round(time.time(), 3), "dir": folder}
     for slug in [s for s in owned if s not in want]:
-        current = store.read_text(skill_file(cfg, slug))
+        folder = str(owned[slug].get("dir") or skillfmt.PREFIX + slug)
+        current = store.read_text(skill_file(cfg, slug, folder))
         if current and skillfmt.sha(current) != owned[slug].get("sha"):
             backup(cfg, slug, current)
             report.drifted.append(slug)
-        remove(cfg, slug)
+        remove(cfg, slug, folder)
         del owned[slug]
         report.removed.append(slug)
     data["sig"] = signature(cfg)
@@ -196,4 +212,5 @@ def owns(cfg: config.Config, path: str) -> bool:
     folder = real[len(base) + 1 :].split(os.sep, 1)[0]
     if not folder.startswith(skillfmt.PREFIX):
         return False
-    return folder[len(skillfmt.PREFIX) :] in load(cfg)["skills"]
+    owned = load(cfg)["skills"]
+    return any(str(e.get("dir") or skillfmt.PREFIX + s) == folder for s, e in owned.items())
