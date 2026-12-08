@@ -260,4 +260,16 @@ def commit(
     from juno.adapters import indexsync  # late: index imports the vault view
 
     indexsync.note(cfg)
+    if rel.startswith("procedures/"):
+        sync_skills(cfg)
     return Result(wid, rel, True)
+
+
+def sync_skills(cfg: config.Config) -> None:
+    """A procedure write, fix, forget or undo updates its exported skill at once."""
+    from juno.adapters import skillsync  # late: only a procedure write pays for it
+
+    try:
+        skillsync.reconcile(cfg)
+    except OSError as exc:
+        store.log_error(cfg, "skill-sync", exc)

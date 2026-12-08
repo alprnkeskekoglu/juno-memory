@@ -441,7 +441,18 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         out
         + dv.learning_checks(rows, pending, now, writes)
         + doctor_learning.drop_checks(rows, now)
+        + skill_checks(cfg)
         + dv.staged_checks(held, now)
+    )
+
+
+def skill_checks(cfg: config.Config) -> list[Check]:
+    from juno.adapters import skillsync
+
+    data = skillsync.load(cfg)
+    skipped = [str(s) for s in data.get("skipped") or []]
+    return doctor_learning.skill_checks(
+        sorted(data["skills"]), skipped, cfg.get_bool("skills", "export")
     )
 
 

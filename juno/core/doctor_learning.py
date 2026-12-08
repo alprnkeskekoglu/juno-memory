@@ -16,6 +16,23 @@ WINDOW = 7 * 86400
 STALL = 3  # proposals with no write before a kind counts as stalled
 
 
+def skill_checks(owned: Sequence[str], skipped: Sequence[str], export: bool) -> list[Check]:
+    """Skills generated from procedures, and `juno-<slug>` folders Juno found but did not write."""
+    if not export:
+        return [("INFO", "skills", "procedures are not exported as skills ([skills] export off)")]
+    out: list[Check] = [("PASS", "skills", f"{len(owned)} procedures exported as skills")]
+    if skipped:
+        out.append(
+            (
+                "WARN",
+                "skills",
+                "skill folders Juno did not write block these procedures: "
+                + ", ".join(f"juno-{s}" for s in skipped),
+            )
+        )
+    return out
+
+
 def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
     recent = [r for r in rows if now - num(r.get("t")) <= WINDOW]
     drops: dict[str, Counter[str]] = {}

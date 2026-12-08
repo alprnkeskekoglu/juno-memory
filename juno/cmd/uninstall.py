@@ -61,6 +61,19 @@ def remove_shim(info: dict[str, Any], dry: bool) -> None:
             os.unlink(path)
 
 
+def remove_skills(cfg: config.Config, dry: bool) -> None:
+    """The skills Juno generated from procedures (the procedures stay in the vault)."""
+    from juno.adapters import skillsync
+
+    owned = sorted(skillsync.load(cfg)["skills"])
+    for slug in owned:
+        if not dry:
+            skillsync.remove(cfg, slug)
+        say(f"skills: {'would remove' if dry else 'removed'} juno-{slug}")
+    if owned and not dry:
+        skillsync.save(cfg, {"skills": {}, "sig": ""})
+
+
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     dry = bool(args.dry_run)
     cfg = config.load(env)
@@ -82,6 +95,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             return 2
     if "shim" in manifest:
         remove_shim(manifest["shim"], dry)
+    remove_skills(cfg, dry)
     if not dry:
         os.unlink(common.manifest_path(cfg))
     say("vault: untouched")

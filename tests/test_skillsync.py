@@ -1,0 +1,118 @@
+"""Phase 3: procedures become Claude Code skills under <claude_dir>/skills/juno-<slug>/."""
+
+import os
+import unittest
+
+from juno.adapters import ledgerio, skillsync
+from juno.core import procfmt, procverify, skillfmt
+from juno.handlers import pre_tool_use
+from tests.test_writegate_cli import Base
+
+STEPS = ["Run make deploy-staging", "Run ./scripts/smoke.sh against staging"]
+
+
+def proc(verified: str, **extra: object) -> str:
+    return procfmt.procedure_text(
+        "Deploy staging", "2026-12-09", "abcd1234", STEPS, [], [], "session", verified,
+        when="Deploying a service to staging after a merge", **extra,  # type: ignore[arg-type]
+    )  # fmt: skip
+
+
+class Render(unittest.TestCase):
+    def test_front_matter_and_body(self) -> None:
+        text = skillfmt.render("deploy", "procedures/deploy.md", proc("user"), False)
+        self.assertTrue(text.startswith("---\nname: juno-deploy\n"))
+        self.assertIn('description: "Deploy staging. Deploying a service to staging', text)
+        self.assertIn("disable-model-invocation: true", text)
+        self.assertIn(f"juno-sha256: {skillfmt.sha(proc('user'))}", text)
+        self.assertIn("## Steps\n\n1. Run make deploy-staging", text)
+        self.assertNotIn("allowed-tools", text)
+
+    def test_repo_prefix_and_cut(self) -> None:
+        fields = {"title": "T" * 300, "repos": "[billing]"}
+        self.assertTrue(skillfmt.description(fields, 200).startswith("In repo billing: "))
+        self.assertEqual(len(skillfmt.description(fields, 200)), 200)
+
+
+class Tested(unittest.TestCase):
+    def test_only_its_own_check_after_the_last_failure(self) -> None:
+        steps = ["Run make build", "Run pytest tests/unit"]
+        ok = [("pytest tests/unit", True), ("make build", False), ("pytest tests/unit", False)]
+        self.assertTrue(procverify.tested(steps, [], ok))
+        self.assertFalse(procverify.tested(steps, [], [("pytest tests/other", False)]))
+        self.assertFalse(
+            procverify.tested(steps, [], [("pytest tests/unit", False), ("make build", True)])
+        )
+
+
+class Sync(Base):
+    def skill(self, slug: str) -> str:
+        return os.path.join(self.cfg.claude_dir, "skills", f"juno-{slug}", "SKILL.md")
+
+    def test_verified_procedures_are_exported_and_unverified_are_not(self) -> None:
+        self.put("procedures/deploy.md", proc("user"))
+        self.put("procedures/tested.md", proc("test"))
+        self.put("procedures/fromweb.md", proc("none"))
+        report = skillsync.reconcile(self.cfg)
+        self.assertEqual(sorted(report.written), ["deploy", "tested"])
+        with open(self.skill("tested"), encoding="utf-8") as handle:
+            self.assertIn("disable-model-invocation: false", handle.read())
+        self.assertFalse(os.path.exists(self.skill("fromweb")))
+
+    def test_a_learn_write_exports_and_undo_removes(self) -> None:
+        ledgerio.append(self.cfg, self.sid, {"ev": "learn_cmd", "pid": "p1"})
+        out = self.ok(
+            "procedure", "--learn", "--slug", "deploy-staging", "--title", "Deploy staging", *STEPS
+        )
+        self.assertTrue(os.path.exists(self.skill("deploy-staging")))
+        self.ok("undo", self.wid(out))
+        self.assertFalse(os.path.exists(self.skill("deploy-staging")))
+
+    def test_a_folder_juno_did_not_write_is_left_alone(self) -> None:
+        os.makedirs(os.path.dirname(self.skill("deploy")))
+        with open(self.skill("deploy"), "w", encoding="utf-8") as handle:
+            handle.write("mine")
+        self.put("procedures/deploy.md", proc("user"))
+        self.assertEqual(skillsync.reconcile(self.cfg).skipped, ["deploy"])
+        with open(self.skill("deploy"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "mine")
+
+    def test_drift_is_backed_up_and_regenerated(self) -> None:
+        self.put("procedures/deploy.md", proc("user"))
+        skillsync.reconcile(self.cfg)
+        with open(self.skill("deploy"), "a", encoding="utf-8") as handle:
+            handle.write("\nhand edit\n")
+        skillsync.reconcile(self.cfg)  # the sha differs even though the source did not change
+        self.assertTrue(os.listdir(os.path.join(self.cfg.state, "backups", "skills")))
+
+    def test_export_off_removes_owned_skills(self) -> None:
+        self.put("procedures/deploy.md", proc("user"))
+        skillsync.reconcile(self.cfg)
+        self.set_config("[skills]\nexport = false\n")
+        self.assertEqual(skillsync.reconcile(self.cfg).removed, ["deploy"])
+        self.assertFalse(os.path.exists(os.path.dirname(self.skill("deploy"))))
+
+    def test_cap_and_pinned_first(self) -> None:
+        self.set_config("[skills]\nmax_exported = 1\n")
+        self.put("procedures/new.md", proc("user").replace("2026-12-09", "2026-12-10"))
+        self.put(
+            "procedures/old.md",
+            proc("user").replace("verified: user", "verified: user\npinned: true"),
+        )
+        self.assertEqual(skillsync.reconcile(self.cfg).written, ["old"])
+
+    def test_edit_of_a_generated_skill_is_denied(self) -> None:
+        self.put("procedures/deploy.md", proc("user"))
+        skillsync.reconcile(self.cfg)
+        payload = {
+            "tool_name": "Edit",
+            "tool_input": {"file_path": self.skill("deploy")},
+            "cwd": "/",
+        }
+        refusal = pre_tool_use.vault_refusal(self.cfg, payload)
+        self.assertIsNotNone(refusal)
+        self.assertIn("generated from a procedure", str(refusal))
+
+
+if __name__ == "__main__":
+    unittest.main()

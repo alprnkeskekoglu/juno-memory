@@ -104,6 +104,12 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "launch_path": LAUNCH_PATH,
     },
     "procedures": {"min_grounded": 2, "grounded_share": 0.5},
+    "skills": {
+        "export": True,
+        "max_exported": 24,
+        "description_chars": 200,
+        "model_invocation": "earned",
+    },
     "recall": {"auto": True},
     "threads": {
         "scan": True,

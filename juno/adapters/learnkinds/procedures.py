@@ -119,6 +119,7 @@ def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
         checks = [gate.scan_line(cfg, v, "verify", 200) for v in found["checks"]]
         text = procfmt.procedure_text(
             title, today(), ctx.seg.sid[:8], steps, found["triggers"], found["repos"],
+            verified="test" if procverify.tested(steps, checks, ctx.commands) else "none",
             when=when, pitfalls=pitfalls, checks=checks,
         )  # fmt: skip
         writegate.check_length(text, "procedure")

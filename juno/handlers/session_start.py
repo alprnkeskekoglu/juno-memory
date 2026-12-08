@@ -16,6 +16,7 @@ from juno.adapters import (
     reportauto,
     repos,
     selfio,
+    skillsync,
     stalerun,
     status,
     steps,
@@ -109,6 +110,13 @@ def stalefix_line(cfg: config.Config) -> str:
     except OSError as exc:
         store.log_error(cfg, "stale-fixer", exc)
         return ""
+
+
+def sync_skills(cfg: config.Config) -> None:
+    try:
+        skillsync.maybe_reconcile(cfg)
+    except OSError as exc:
+        store.log_error(cfg, "skill-sync", exc)
 
 
 def learn_line(cfg: config.Config) -> str:
@@ -259,6 +267,7 @@ def session_context(
             lines.append(weekly_report_line(cfg))
             lines.append(stalefix_line(cfg))
             lines.append(learn_line(cfg))
+            sync_skills(cfg)
             lines.append(silence_line(cfg, sid))
         with steps.step("autosettle"):
             done = auto_pass(cfg, seg)

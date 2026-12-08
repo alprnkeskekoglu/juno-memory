@@ -62,3 +62,24 @@ def verdict(
 
 def first_ungrounded(steps: Sequence[str], commands: Sequence[Command], digest: str) -> str:
     return next((s for s in steps if not grounded(s, commands, digest)), "")
+
+
+CHECK_RE = re.compile(
+    r"(?:^|[\s/;&|])(?:pytest|tests/run\.py|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?test|"
+    r"make\s+(?:test|check)|cargo\s+test|go\s+test|ruff\b|mypy\b|tsc\b|jest\b|vitest\b|"
+    r"phpunit\b|rspec\b|unittest\b)"
+)
+
+
+def tested(steps: Sequence[str], checks: Sequence[str], commands: Sequence[Command]) -> bool:
+    """`verified: test`: a check command (tests, a type check, a linter) that the procedure itself
+    names, in a step or a verification line, passed after the segment's last failed command.
+    A test that passed for another reason elsewhere in the segment proves nothing here."""
+    last_fail = max((i for i, (_, failed) in enumerate(commands) if failed), default=-1)
+    named = [*steps, *checks]
+    for command, failed in commands[last_fail + 1 :]:
+        if failed or not CHECK_RE.search(command):
+            continue
+        if any(matches(text, command) for text in named):
+            return True
+    return False

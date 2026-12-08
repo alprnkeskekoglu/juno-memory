@@ -2,7 +2,7 @@ import shlex
 from typing import Any
 
 from juno import config
-from juno.adapters import agentcalls, ledgerio, store, topicsio, voiceio
+from juno.adapters import agentcalls, ledgerio, skillsync, store, topicsio, voiceio
 from juno.core import toolrec, vaultfmt, vaultroute
 from juno.handlers.common import main_session, output, payload_cwd, tool_input
 
@@ -36,6 +36,7 @@ def vault_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any]
     if not path:
         return None
     state: list[str] | None = None
+    real = ""
     try:
         real = store.resolve(path, payload_cwd(payload))
         parts = store.vault_rel(cfg, real)
@@ -43,6 +44,11 @@ def vault_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any]
     except ValueError:
         parts = []
     tool = payload["tool_name"]
+    if parts is None and real and skillsync.owns(cfg, real):
+        return deny(
+            f"Juno: refused: {tool} does not change a skill Juno generated from a procedure; "
+            "change the procedure with `juno procedure --slug <slug>` and the skill follows."
+        )
     if state and state[0].casefold().startswith(STATE_GUARDED):
         return deny(
             f"Juno: refused: {tool} does not change Juno's own state ({state[0]}); "
