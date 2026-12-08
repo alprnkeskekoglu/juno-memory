@@ -19,16 +19,19 @@ Arguments: $ARGUMENTS
 
 ## Shape the procedure
 
-1. Search first: `juno search "<flow words>"`. If a procedure on this flow exists, update it: same `--slug`, the whole new step list.
+1. Search first: `juno search "<flow words>"`. If a procedure on this flow exists, update it: same `--slug`, the whole new step list, keeping the pitfalls and checks that still hold.
 2. One goal per procedure. If the flow has two goals, write two.
 3. 2-12 steps, each one line of 5-200 characters, imperative ("Run ...", "Check ..."). Commands and paths exactly as they ran, in backticks only when they are commands.
 4. Placeholders for what changes between runs: `<version>`, `<ticket>`, `<branch>`, never this run's literal value.
-5. No dates, ticket or PR numbers, names or story; no "you"; no secrets. A pitfall that cost time goes into the step it belongs to, as the rule plus a few words of why.
-6. Triggers: 0-5 words or commands that mark when the flow applies (`--triggers "make deploy,staging"`). Repos only when the flow belongs to one repo.
-7. Save it with one plain Bash command, no pipes, redirects, `$(...)`, `;` or `&&`:
-   `juno procedure --learn --slug S --title "T" [--origin notes | --origin "web <url>" | --origin "folder <path>"] [--triggers a,b] [--repos r] "step 1" "step 2" ...`
+5. No dates, ticket or PR numbers, names or story; no "you"; no secrets.
+6. `--when`: one line of 20-200 characters saying when the flow applies ("Deploying a service to staging after a merge"). It becomes the skill's description, so lead with the words the user would say.
+7. `--pitfall` (0-5): a failure that cost time and its fix, as the rule plus a few words of why ("Run the migration before the deploy: the new code reads the new column"). Only what really happened.
+8. `--verify` (0-3): how to tell the flow worked, checkable ("`curl -s <url>/health` returns ok"). The first one is shown with the injected steps.
+9. Triggers: 0-5 words or commands that mark when the flow applies (`--triggers "make deploy,staging"`). Repos only when the flow belongs to one repo.
+10. Save it with one plain Bash command, no pipes, redirects, `$(...)`, `;` or `&&`:
+   `juno procedure --learn --slug S --title "T" --when "W" [--origin notes | --origin "web <url>" | --origin "folder <path>"] [--triggers a,b] [--repos r] [--pitfall "P"]... [--verify "V"]... "step 1" "step 2" ...`
    When the user asked in their own words instead of typing `/juno:learn`, add `--evidence "<their words, verbatim, 20+ characters>"`.
-8. If the command says another procedure is alike, update that one (`--slug` it names). Pass `--new` only when the user confirms they are different flows.
+11. If the command says another procedure is alike, update that one (`--slug` it names). Pass `--new` only when the user confirms they are different flows.
 
 ## Report
 

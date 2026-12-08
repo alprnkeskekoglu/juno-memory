@@ -32,6 +32,15 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--new", action="store_true", help="write even when another procedure is alike"
     )
+    parser.add_argument(
+        "--when", help="one line, 20-200 chars: when the flow applies (a skill's description)"
+    )
+    parser.add_argument(
+        "--pitfall", action="append", default=[], help="a known failure and its fix (repeat, <=5)"
+    )
+    parser.add_argument(
+        "--verify", action="append", default=[], help="how to tell it worked (repeat, <=3)"
+    )
     gateio.evidence_option(
         parser,
         "words you typed or chose this segment, or repo:<name> / ticket:<KEY>; with --learn "
@@ -77,9 +86,11 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         raise Refused("--origin goes with --learn", FORMAT)
     else:
         evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
+    when, pitfalls, checks = extras(cfg, args.when, args.pitfall, args.verify)
     text = procfmt.procedure_text(
-        title, write.today(), seg.sid[:8], steps, triggers, repos, origin, verified
-    )
+        title, write.today(), seg.sid[:8], steps, triggers, repos, origin, verified,
+        when, pitfalls, checks,
+    )  # fmt: skip
     writegate.check_length(text, "procedure")
     rel = f"procedures/{slug}.md"
     with write.locked(cfg):
@@ -96,6 +107,25 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     if warning:
         print(f"Juno: {warning}; saved as verified: none")
     return gateio.report(res, "procedure written to")
+
+
+def extras(
+    cfg: config.Config, when: str | None, pitfalls: list[str], checks: list[str]
+) -> tuple[str, list[str], list[str]]:
+    """The checked `--when`, `--pitfall` and `--verify` values."""
+    low, high = procfmt.WHEN_CHARS
+    line = gate.scan_line(cfg, when, "when", high) if when else ""
+    if line and len(line) < low:
+        raise Refused(f"--when is one line of {low}-{high} characters", LENGTH)
+    if len(pitfalls) > procfmt.MAX_PITFALLS or len(checks) > procfmt.MAX_CHECKS:
+        raise Refused(
+            f"at most {procfmt.MAX_PITFALLS} --pitfall and {procfmt.MAX_CHECKS} --verify", CAP
+        )
+    return (
+        line,
+        [gate.scan_line(cfg, p, "pitfall", 200) for p in pitfalls],
+        [gate.scan_line(cfg, c, "verify", 200) for c in checks],
+    )
 
 
 def others(cfg: config.Config, slug: str) -> dict[str, list[str]]:

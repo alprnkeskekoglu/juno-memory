@@ -1,12 +1,17 @@
-"""The procedure file: front matter and numbered steps.
+"""The procedure file: front matter, numbered steps, and optional Pitfalls and Verification.
 
 `origin` says where it was learned (`session`, `notes`, `web <url>`, `folder <path>`) and
 `verified` how sure Juno is that it works (`test`, `user`, `none`); both stay out of a file the
 card run writes until it knows them. Exported skills (later phases) key off `verified`.
 """
 
+import re
+
 ORIGINS = ("session", "notes", "web", "folder")
 VERIFIED = ("test", "user", "none")
+WHEN_CHARS = (20, 200)
+MAX_PITFALLS, MAX_CHECKS = 5, 3
+HEADING_RE = re.compile(r"^##\s+(\w+)", re.M)
 
 
 def procedure_text(
@@ -18,8 +23,15 @@ def procedure_text(
     repos: list[str],
     origin: str = "",
     verified: str = "",
+    when: str = "",
+    pitfalls: list[str] | None = None,
+    checks: list[str] | None = None,
 ) -> str:
+    """A legacy file (no `when`, pitfalls or checks) keeps its bare numbered list, so a card run
+    that rewrites one changes nothing else."""
     fields = {"title": title, "updated": day, "source": sid8}
+    if when:
+        fields["when"] = when
     if origin:
         fields["origin"] = origin
     if verified:
@@ -29,4 +41,26 @@ def procedure_text(
     if repos:
         fields["repos"] = f"[{', '.join(repos)}]"
     head = "---\n" + "".join(f"{k}: {v}\n" for k, v in fields.items()) + "---\n"
-    return head + "\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1)) + "\n"
+    numbered = "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1))
+    if not (pitfalls or checks):
+        return head + "\n" + numbered + "\n"
+    parts = [head, "## Steps\n\n" + numbered + "\n"]
+    if pitfalls:
+        parts.append("## Pitfalls\n\n" + "".join(f"- {p}\n" for p in pitfalls))
+    if checks:
+        parts.append("## Verification\n\n" + "".join(f"- {c}\n" for c in checks))
+    return "\n".join(parts)
+
+
+def section(body: str, name: str) -> list[str]:
+    """The `- ` bullets under `## <name>`, in order."""
+    out: list[str] = []
+    inside = False
+    for line in body.splitlines():
+        heading = HEADING_RE.match(line)
+        if heading:
+            inside = heading.group(1).casefold() == name.casefold()
+            continue
+        if inside and line.startswith("- "):
+            out.append(line[2:].strip())
+    return out

@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable, Collection
 from typing import Any
 
-from juno.core import fold, vaultfmt
+from juno.core import fold, procfmt, vaultfmt
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
 from juno.core.procfmt import procedure_text as procedure_text
@@ -515,6 +515,9 @@ def procedure_block(view: VaultView, relpath: str) -> str:
             break
         lines.append(step)
         used += len(step) + 1
+    check = next(iter(procfmt.section(body, "Verification")), "")
+    if check and used + len(check) + 8 <= PROCEDURE_BLOCK_CHARS + 120:
+        lines.append("Check: " + neutralize(short(check)))
     return "\n".join(lines)
 
 

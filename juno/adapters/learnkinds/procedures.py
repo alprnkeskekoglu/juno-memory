@@ -2,7 +2,7 @@ from typing import Any
 
 from juno.adapters import gate, store, vaultview
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today
-from juno.core import privacy, procverify, topics, vaultfmt, writegate
+from juno.core import privacy, procfmt, procverify, topics, vaultfmt, writegate
 from juno.core.errors import Refused
 from juno.core.textchecks import SECOND_PERSON_RE, as_list, text_field
 
@@ -31,7 +31,10 @@ def instructions(ctx: Ctx) -> list[str]:
         '"repos"; only a single start or test command belongs in the project profile instead. '
         '"triggers": 0-5 whole words or commands that mark when it applies. "repos": segment '
         "repos it is specific to, or []. No `·`, no secrets, no second person. Skip what the "
-        "existing procedure files already cover."
+        "existing procedure files already cover. "
+        'Optional: "when" (one line, 20-200 chars: when the flow applies), "pitfalls" (0-5 '
+        "lines: a failure this segment hit and the fix that worked), "
+        '"verification" (0-3 lines: how to tell the flow worked).'
     ]
 
 
@@ -80,12 +83,25 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     named = [
         known[str(r).casefold()] for r in as_list(item.get("repos")) if str(r).casefold() in known
     ]
+    when = text_field(item.get("when"))
+    pitfalls = [text_field(v) for v in as_list(item.get("pitfalls"))]
+    checks = [text_field(v) for v in as_list(item.get("verification"))]
+    low, high = procfmt.WHEN_CHARS
+    if (when and not low <= len(when) <= high) or len(pitfalls) > procfmt.MAX_PITFALLS:
+        return "invalid", {}
+    if len(checks) > procfmt.MAX_CHECKS or any(
+        not 5 <= len(v) <= 200 or "·" in v or SECOND_PERSON_RE.search(v) for v in pitfalls + checks
+    ):
+        return "invalid", {}
     return None, {
         "slug": slug,
         "title": title,
         "steps": steps,
         "triggers": triggers,
         "repos": list(dict.fromkeys(named)),
+        "when": when,
+        "pitfalls": pitfalls,
+        "checks": checks,
     }
 
 
@@ -98,9 +114,13 @@ def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
     try:
         title = gate.scan_line(cfg, found["title"], "title")
         steps = [gate.scan_line(cfg, s, "step") for s in found["steps"]]
-        text = topics.procedure_text(
-            title, today(), ctx.seg.sid[:8], steps, found["triggers"], found["repos"]
-        )
+        when = gate.scan_line(cfg, found["when"], "when", 200) if found["when"] else ""
+        pitfalls = [gate.scan_line(cfg, v, "pitfall", 200) for v in found["pitfalls"]]
+        checks = [gate.scan_line(cfg, v, "verify", 200) for v in found["checks"]]
+        text = procfmt.procedure_text(
+            title, today(), ctx.seg.sid[:8], steps, found["triggers"], found["repos"],
+            when=when, pitfalls=pitfalls, checks=checks,
+        )  # fmt: skip
         writegate.check_length(text, "procedure")
     except Refused:
         return None, "private"
