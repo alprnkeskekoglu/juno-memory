@@ -10,10 +10,12 @@ from juno.core.errors import FORMAT, Refused
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
 
-def evidence_option(parser: argparse.ArgumentParser, help_text: str | None = None) -> None:
+def evidence_option(
+    parser: argparse.ArgumentParser, help_text: str | None = None, required: bool = True
+) -> None:
     parser.add_argument(
         "--evidence",
-        required=True,
+        required=required,
         help=help_text or "words you typed or chose this segment, or repo:<name> / ticket:<KEY>",
     )
 

@@ -6,7 +6,7 @@ from juno.core.vaultfmt import parse_frontmatter
 from tests.support import REPO
 from tests.support.banned import local_banned
 
-SKILLS = ("juno", "backlog")
+SKILLS = ("juno", "backlog", "learn")
 BANNED = ("saga", "alarm", "mentee", "/Users/", "/opt/homebrew", *local_banned())
 
 

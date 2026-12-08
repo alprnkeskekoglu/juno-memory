@@ -49,6 +49,17 @@ def strip_pastes(prompt: str | None) -> str:
     return "\n".join(line for line in text.splitlines() if not LOG_LINE_RE.match(line)).strip()
 
 
+LEARN_RE = re.compile(
+    r"^\s*/juno:learn(?![\w-])|<command-name>\s*/?juno:learn\s*</command-name>", re.I
+)
+
+
+def is_learn_command(prompt: object) -> bool:
+    """The user typed `/juno:learn`, raw or in the slash-command wrapper (the wrapper makes the
+    prompt synthetic, so it would never count as a typed prompt)."""
+    return isinstance(prompt, str) and bool(LEARN_RE.search(prompt[:2000]))
+
+
 def user_text(prompt: object) -> str:
     text = prompt if isinstance(prompt, str) else ""
     head = text.lstrip()

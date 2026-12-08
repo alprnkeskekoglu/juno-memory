@@ -1,13 +1,17 @@
 import argparse
+import os
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate, triggervet
+from juno.adapters import cardrun, gate, store, triggervet
 from juno.cmd import gateio, write
-from juno.core import topics, writegate
-from juno.core.errors import CAP, FORMAT, LENGTH, Refused
+from juno.core import digest, procfmt, procmatch, procverify, topics, vaultfmt, writegate
+from juno.core.errors import CAP, CONFLICT, FORMAT, LENGTH, Refused
+from juno.core.ledger import Segment
 
 MIN_STEPS, MAX_STEPS = 2, 12
+# the plugin's own skill names: an exported `juno-<slug>` skill must not read like one of them
+RESERVED = frozenset({"juno", "learn", "audit", "backlog", "research", "voice-import"})
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -15,7 +19,25 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--title", required=True)
     parser.add_argument("--triggers", help="comma-separated words or commands that inject it")
     parser.add_argument("--repos", help="comma-separated repos it is specific to")
-    gateio.evidence_option(parser)
+    parser.add_argument(
+        "--learn",
+        action="store_true",
+        help="written by /juno:learn: evidence is the typed command (or --evidence, the user's "
+        "own words); marks origin and how sure the flow is",
+    )
+    parser.add_argument(
+        "--origin",
+        help="with --learn: session (default), notes, 'web <url>' or 'folder <path>'",
+    )
+    parser.add_argument(
+        "--new", action="store_true", help="write even when another procedure is alike"
+    )
+    gateio.evidence_option(
+        parser,
+        "words you typed or chose this segment, or repo:<name> / ticket:<KEY>; with --learn "
+        "it may be left out when the user typed /juno:learn",
+        required=False,
+    )
     parser.add_argument("steps", nargs="+", help="one argument per step; rewrites an existing file")
 
 
@@ -38,14 +60,71 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     repos = [r.strip() for r in (args.repos or "").split(",") if r.strip()]
     if not all(topics.KNOWLEDGE_RE.match(r + ".md") for r in repos):
         raise Refused("--repos takes repo names, comma-separated", FORMAT)
-    text = topics.procedure_text(title, write.today(), seg.sid[:8], steps, triggers, repos)
+    if slug in RESERVED:
+        raise Refused(f"slug {slug} is reserved for one of Juno's own skills", FORMAT)
+    origin, verified, warning = "", "", ""
+    if args.learn:
+        evidence = gate.learn_evidence(cfg, seg, args.evidence)
+        kind, _, ref = " ".join((args.origin or "session").split()).partition(" ")
+        if kind not in procfmt.ORIGINS or (kind in ("web", "folder")) != bool(ref):
+            raise Refused("--origin is session, notes, 'web <url>' or 'folder <path>'", FORMAT)
+        origin = f"{kind} {gate.scan_line(cfg, ref, 'origin')}" if ref else kind
+        verified = "user" if kind in ("session", "notes") else "none"
+        if origin == "session":
+            warning = failed_step(seg, steps)
+            verified = "none" if warning else verified
+    elif args.origin:
+        raise Refused("--origin goes with --learn", FORMAT)
+    else:
+        evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
+    text = procfmt.procedure_text(
+        title, write.today(), seg.sid[:8], steps, triggers, repos, origin, verified
+    )
     writegate.check_length(text, "procedure")
-    evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
     rel = f"procedures/{slug}.md"
     with write.locked(cfg):
+        if not args.new and not os.path.exists(gate.vault_file(cfg, rel)):
+            near = procmatch.closest([title, *steps], others(cfg, slug))
+            if near:
+                raise Refused(
+                    f"procedures/{near[0]}.md is alike ({near[1]:.2f}): update it with "
+                    f"--slug {near[0]}, or pass --new for a separate procedure",
+                    CONFLICT,
+                )
         res = gate.commit(cfg, seg, "procedure", rel, text, evidence)
     triggervet.report(vetted)
+    if warning:
+        print(f"Juno: {warning}; saved as verified: none")
     return gateio.report(res, "procedure written to")
+
+
+def others(cfg: config.Config, slug: str) -> dict[str, list[str]]:
+    """Title and steps of every other procedure file."""
+    folder = os.path.join(cfg.vault, "procedures")
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".md"))
+    except OSError:
+        return {}
+    out: dict[str, list[str]] = {}
+    for name in names:
+        if name[:-3] == slug:
+            continue
+        fields, body = vaultfmt.parse_frontmatter(store.read_text(os.path.join(folder, name)))
+        steps = [line for line in body.splitlines() if topics.STEP_RE.match(line.strip())]
+        out[name[:-3]] = [str(fields.get("title") or ""), *steps]
+    return out
+
+
+def failed_step(seg: Segment, steps: list[str]) -> str:
+    """A step whose last run in this session failed, as a warning; "" when none did."""
+    lines = cardrun.transcript_lines(seg.transcript)
+    facts = digest.facts_from_lines(lines, os.path.expanduser("~"))
+    ran = [(e.text, e.failed) for e in facts.events if e.kind == "bash"]
+    for step in steps:
+        last = procverify.last_run(step, ran)
+        if last is not None and last[1]:
+            return f"the last run of step '{step[:60]}' failed in this session"
+    return ""
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:

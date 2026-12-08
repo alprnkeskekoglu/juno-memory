@@ -84,6 +84,15 @@ def anchor(
     )
 
 
+def learn_evidence(cfg: config.Config, seg: Segment, evidence: str | None) -> str:
+    """Evidence of a `/juno:learn` write: the user typed the command in this segment, or the
+    request is quoted in their own words. `anchor` never returns a `learn` string, so no verb
+    argument can claim it."""
+    if seg.learn_pid is not None and not evidence:
+        return f"learn {seg.learn_pid}"
+    return anchor(cfg, seg, evidence, user_only=True)
+
+
 def import_evidence(source: str) -> str:
     """Evidence of the native-memory import. Only juno/cmd/import_memory.py calls this; `anchor`
     never accepts an `import:` string, so no verb argument can claim it."""

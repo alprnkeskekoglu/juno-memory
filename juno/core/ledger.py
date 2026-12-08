@@ -113,6 +113,7 @@ class Segment:
         self.rules_added = 0
         self.writes = self.staged = self.cues = 0
         self.turn_writes = 0  # vault writes and staged items since the last Stop
+        self.learn_pid: str | None = None  # the prompt that typed /juno:learn
         self.compact_carded = False
         self.compact_offset: int | None = None
         self.carded_offset: int | None = None
@@ -350,6 +351,9 @@ class Segment:
     def on_topic_fired(self, rec: Record) -> None:
         if isinstance(rec.get("slug"), str) and rec["slug"]:
             self.topics_fired.add(rec["slug"])
+
+    def on_learn_cmd(self, rec: Record) -> None:
+        self.learn_pid = str(rec.get("pid") or "-")[:40]
 
     def on_remind(self, rec: Record) -> None:
         self.last_remind_turn = self.turns

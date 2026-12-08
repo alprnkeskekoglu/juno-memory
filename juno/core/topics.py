@@ -6,6 +6,7 @@ from typing import Any
 from juno.core import fold, vaultfmt
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
+from juno.core.procfmt import procedure_text as procedure_text
 from juno.core.view import VaultView
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
@@ -496,18 +497,6 @@ def knowledge_block(view: VaultView, relpath: str) -> str:
         ]
     head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
     return "\n".join([head] + [neutralize(short(p)) for p in picked])
-
-
-def procedure_text(
-    title: str, day: str, sid8: str, steps: list[str], triggers: list[str], repos: list[str]
-) -> str:
-    fields = {"title": title, "updated": day, "source": sid8}
-    if triggers:
-        fields["triggers"] = f"[{', '.join(triggers)}]"
-    if repos:
-        fields["repos"] = f"[{', '.join(repos)}]"
-    head = "---\n" + "".join(f"{k}: {v}\n" for k, v in fields.items()) + "---\n"
-    return head + "\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1)) + "\n"
 
 
 def procedure_block(view: VaultView, relpath: str) -> str:

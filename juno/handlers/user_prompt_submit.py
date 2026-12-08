@@ -87,6 +87,8 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     view = DiskVault(cfg)
     cap = cfg.get_int("caps", "hook_output_chars")
     pins = pins_for(cfg, seg)
+    if prompts.is_learn_command(prompt):
+        ledgerio.record(cfg, seg, {"ev": "learn_cmd", "pid": payload.get("prompt_id")})
     if prompts.is_synthetic(prompt):
         status.update(cfg, seg)
         return output(cfg, "UserPromptSubmit", pins) if pins else None
