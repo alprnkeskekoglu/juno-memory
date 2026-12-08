@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import fs, procrunio, store, vaultview
+from juno.adapters import fs, proccurator, procrunio, store, vaultview
 from juno.core import skillfmt, vaultfmt
 
 MANIFEST = "skills.json"
@@ -60,6 +60,7 @@ def signature(cfg: config.Config) -> str:
         cfg.get_str("skills", "model_invocation"),
         str(cfg.get_bool("skills", "export")),
         str(cfg.get_int("skills", "max_exported")),
+        time.strftime("%Y-%m-%d"),  # staleness moves with the day
     ]
     with contextlib.suppress(OSError):
         stat = os.stat(procrunio.path(cfg))
@@ -93,6 +94,7 @@ def wanted(cfg: config.Config) -> dict[str, str]:
     except OSError:
         return {}
     retired = vaultview.read_retired(cfg.state)
+    stale = proccurator.stale(cfg)
     ranked: list[tuple[bool, str, str, str]] = []
     for name in names:
         rel = f"procedures/{name}"
@@ -106,6 +108,8 @@ def wanted(cfg: config.Config) -> dict[str, str]:
         if str(fields.get("status") or "") == "archived":
             continue
         pinned = str(fields.get("pinned") or "").casefold() == "true"
+        if name[:-3] in stale and not pinned:
+            continue  # still injected by its triggers, no longer offered as a skill
         ranked.append((pinned, str(fields.get("updated") or ""), name[:-3], text))
     ranked.sort(key=lambda r: (r[0], r[1]), reverse=True)
     out: dict[str, str] = {}

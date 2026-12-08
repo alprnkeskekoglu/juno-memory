@@ -284,7 +284,16 @@ class Switches(Case):
         self.assertTrue(cfg.get_bool("autonomy", "auto"))
         self.assertEqual(
             cfg.get_list("autonomy", "kinds"),
-            ["triggers", "import", "threads", "staged", "prefs", "promote", "backfill"],
+            [
+                "triggers",
+                "import",
+                "threads",
+                "staged",
+                "prefs",
+                "promote",
+                "backfill",
+                "procedures",
+            ],
         )
         self.assertEqual(
             set(autonomy.SETTLED),
@@ -454,7 +463,12 @@ class Evidence(Case):
                             callers.append(os.path.relpath(path, REPO))
         self.assertEqual(
             sorted(callers),
-            ["juno/adapters/autosettle.py", "juno/adapters/gate.py", "juno/adapters/prefsio.py"],
+            [
+                "juno/adapters/autosettle.py",
+                "juno/adapters/gate.py",
+                "juno/adapters/prefsio.py",
+                "juno/adapters/proccurator.py",
+            ],
         )
 
     def test_the_evidence_shape_is_checked(self) -> None:

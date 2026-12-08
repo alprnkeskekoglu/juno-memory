@@ -52,6 +52,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "decision": ("decision", "record a decision"),
     "project": ("project", "add a line to a repo profile section"),
     "procedure": ("procedure", "save a step sequence that worked"),
+    "procedures": ("procedures", "list, pin, unpin, archive, restore, merges and sync procedures"),
     "pitfall": ("pitfall", "record a recurring mistake"),
     "idea": ("idea", "save or update an idea"),
     "capture": ("capture", "put a loose item in the inbox"),

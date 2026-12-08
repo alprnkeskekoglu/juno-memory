@@ -117,9 +117,11 @@ def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any
     return [*kept, row][-KEEP:]
 
 
-def review(runs: Sequence[Mapping[str, Any]], fails: int = 2) -> bool:
-    """The last `fails` judged runs all failed on the same text: nobody patched it between."""
-    judged = [r for r in runs if r.get("outcome") in JUDGED][-fails:]
+def review(runs: Sequence[Mapping[str, Any]], fails: int = 2, sha: str | None = None) -> bool:
+    """The last `fails` judged runs all failed on the same text: nobody patched it between.
+    With `sha`, only runs of that (the current) text count: a patch clears the review."""
+    mine = [r for r in runs if sha is None or r.get("sha") == sha]
+    judged = [r for r in mine if r.get("outcome") in JUDGED][-fails:]
     if len(judged) < fails or any(r["outcome"] != "failed" for r in judged):
         return False
     return len({r.get("sha") for r in judged}) == 1

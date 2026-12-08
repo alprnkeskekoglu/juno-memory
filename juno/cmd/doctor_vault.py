@@ -450,7 +450,10 @@ def runs_checks(cfg: config.Config) -> list[Check]:
 def review_checks(cfg: config.Config) -> list[Check]:
     from juno.adapters import procrunio
 
-    return doctor_learning.review_checks(sorted(procrunio.reviewing(cfg)))
+    missing = procrunio.meta(cfg).get("missing") or {}
+    return doctor_learning.review_checks(
+        sorted(procrunio.reviewing(cfg))
+    ) + doctor_learning.missing_checks({str(k): list(v) for k, v in missing.items()})
 
 
 def skill_checks(cfg: config.Config) -> list[Check]:

@@ -14,7 +14,7 @@ from typing import Any
 
 from juno.core import fold
 
-KINDS = ("triggers", "import", "threads", "staged", "prefs", "promote", "backfill")
+KINDS = ("triggers", "import", "threads", "staged", "prefs", "promote", "backfill", "procedures")
 SETTLED = ("triggers", "import", "threads", "staged", "prefs", "promote")
 ACTOR = "auto"
 RUN_PREFIX = "auto-"

@@ -15,7 +15,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store, vaultview
-from juno.core import procrun, skillfmt, vaultfmt
+from juno.core import proccurate, procrun, skillfmt, vaultfmt
 from juno.core.ledger import Segment
 from juno.core.redact import redact
 
@@ -27,28 +27,52 @@ def path(cfg: config.Config) -> str:
     return os.path.join(cfg.state, FILE)
 
 
-def load(cfg: config.Config) -> dict[str, list[dict[str, Any]]]:
+def read(cfg: config.Config) -> dict[str, Any]:
     try:
         data = json.loads(store.read_text(path(cfg)) or "{}")
     except ValueError:
         return {}
-    runs = data.get("runs") if isinstance(data, dict) else None
-    return (
-        {str(k): v for k, v in runs.items() if isinstance(v, list)}
-        if isinstance(runs, dict)
-        else {}
-    )
+    return data if isinstance(data, dict) else {}
 
 
-def save(cfg: config.Config, runs: dict[str, list[dict[str, Any]]]) -> None:
+def load(cfg: config.Config) -> dict[str, list[dict[str, Any]]]:
+    runs = read(cfg).get("runs")
+    if not isinstance(runs, dict):
+        return {}
+    return {str(k): v for k, v in runs.items() if isinstance(v, list)}
+
+
+def meta(cfg: config.Config) -> dict[str, Any]:
+    """The curator's own fields: `review_since`, `missing`, `curated` (the last pass's day)."""
+    found = read(cfg).get("meta")
+    return found if isinstance(found, dict) else {}
+
+
+def save(
+    cfg: config.Config,
+    runs: dict[str, list[dict[str, Any]]] | None = None,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    data = read(cfg)
+    if runs is not None:
+        data["runs"] = runs
+    if extra is not None:
+        data["meta"] = extra
     fs.ensure_private_dir(cfg.state)
-    data = json.dumps({"runs": runs}, sort_keys=True).encode("utf-8")
-    fs.atomic_write(path(cfg), data, 0o600)
+    fs.atomic_write(path(cfg), json.dumps(data, sort_keys=True).encode("utf-8"), 0o600)
 
 
 def reviewing(cfg: config.Config) -> frozenset[str]:
+    """Failed twice on the same text, or mostly failing over `retire_runs` judged runs."""
     fails = cfg.get_int("procedures", "review_fails")
-    return frozenset(slug for slug, runs in load(cfg).items() if procrun.review(runs, fails))
+    least = cfg.get_int("procedures", "retire_runs")
+    out: set[str] = set()
+    for slug, runs in load(cfg).items():
+        text = store.read_text(os.path.join(cfg.vault, "procedures", f"{slug}.md"))
+        sha = skillfmt.sha(text) if text else None
+        if procrun.review(runs, fails, sha) or proccurate.retiring(runs, least, sha):
+            out.add(slug)
+    return frozenset(out)
 
 
 def earned(cfg: config.Config, slug: str, text: str) -> bool:
@@ -89,7 +113,7 @@ def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> 
             lines.append(
                 f"- {rel} step {number} failed: $ {short(broke)} ; fixed by: $ {short(fixed)}"
             )
-    save(cfg, runs)
+    save(cfg, runs=runs)
     if not lines:
         return ""
     return redact(

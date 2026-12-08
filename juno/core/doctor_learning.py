@@ -33,6 +33,14 @@ def skill_checks(owned: Sequence[str], skipped: Sequence[str], export: bool) -> 
     return out
 
 
+def missing_checks(missing: Mapping[str, Sequence[str]]) -> list[Check]:
+    """Commands a procedure runs that this machine does not have (a hint, never archived)."""
+    if not missing:
+        return []
+    names = "; ".join(f"procedures/{s}.md: {', '.join(m)}" for s, m in sorted(missing.items()))
+    return [("INFO", "procedures", f"commands not found on this machine: {names}")]
+
+
 def review_checks(review: Sequence[str]) -> list[Check]:
     """Procedures whose last runs failed on the same text."""
     if not review:

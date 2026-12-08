@@ -12,6 +12,7 @@ from juno.adapters import (
     learnnotice,
     ledgerio,
     prefsio,
+    proccurator,
     prune,
     reportauto,
     repos,
@@ -110,6 +111,15 @@ def stalefix_line(cfg: config.Config) -> str:
     except OSError as exc:
         store.log_error(cfg, "stale-fixer", exc)
         return ""
+
+
+def curate(cfg: config.Config, seg: Any) -> str:
+    try:
+        line = proccurator.run_pass(cfg, seg)
+    except Exception as exc:
+        store.log_error(cfg, "curator", exc)
+        return ""
+    return inject.trim(inject.neutralize(line), 600, "curator") if line else ""
 
 
 def sync_skills(cfg: config.Config) -> None:
@@ -267,6 +277,7 @@ def session_context(
             lines.append(weekly_report_line(cfg))
             lines.append(stalefix_line(cfg))
             lines.append(learn_line(cfg))
+            lines.append(curate(cfg, seg))
             sync_skills(cfg)
             lines.append(silence_line(cfg, sid))
         with steps.step("autosettle"):

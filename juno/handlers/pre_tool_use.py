@@ -1,8 +1,9 @@
+import os
 import shlex
 from typing import Any
 
 from juno import config
-from juno.adapters import agentcalls, ledgerio, skillsync, store, topicsio, voiceio
+from juno.adapters import agentcalls, ledgerio, store, topicsio, voiceio
 from juno.core import toolrec, vaultfmt, vaultroute
 from juno.handlers.common import main_session, output, payload_cwd, tool_input
 
@@ -31,6 +32,16 @@ def deny(reason: str) -> dict[str, Any]:
     }
 
 
+def generated_skill(cfg: config.Config, real: str) -> bool:
+    """Inside a `juno-*` skill folder Juno wrote; the manifest is read only for such a path."""
+    prefix = os.path.join(os.path.realpath(cfg.claude_dir), "skills", "juno-")
+    if not real.startswith(prefix):
+        return False
+    from juno.adapters import skillsync  # late: most tool calls never get here
+
+    return skillsync.owns(cfg, real)
+
+
 def vault_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any] | None:
     path = toolrec.write_target(tool_input(payload))
     if not path:
@@ -44,7 +55,7 @@ def vault_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any]
     except ValueError:
         parts = []
     tool = payload["tool_name"]
-    if parts is None and real and skillsync.owns(cfg, real):
+    if parts is None and real and generated_skill(cfg, real):
         return deny(
             f"Juno: refused: {tool} does not change a skill Juno generated from a procedure; "
             "change the procedure with `juno procedure --slug <slug>` and the skill follows."

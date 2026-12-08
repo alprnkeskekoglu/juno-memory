@@ -1,0 +1,148 @@
+"""`juno procedures`: list, pin, unpin, archive, restore, merges and sync.
+
+`list`, `merges` and `sync` write nothing to the vault. `pin`, `unpin`, `archive` and `restore`
+change one front matter field through the gate and need the user's own words as evidence.
+"""
+
+import argparse
+import json
+import os
+from collections.abc import Mapping
+from typing import Any
+
+from juno import config
+from juno.adapters import gate, proccurator, procrunio, skillsync, store
+from juno.cmd import gateio, write
+from juno.core import procmatch, procrun, vaultfmt, writegate
+from juno.core.errors import FORMAT, MISSING, Refused
+
+FIELDS = {"pin": ("pinned", "true"), "unpin": ("pinned", "false")}
+FIELDS |= {"archive": ("status", "archived"), "restore": ("status", "active")}
+
+
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="action", required=True)
+    lst = sub.add_parser("list", help="every procedure with its level, state and runs")
+    lst.add_argument("--json", action="store_true")
+    for name in FIELDS:
+        one = sub.add_parser(name, help=f"{name} one procedure")
+        one.add_argument("slug")
+        gateio.evidence_option(one, "your words asking for it (20+ characters)")
+    sub.add_parser("merges", help="pairs of procedures alike enough to merge (read-only)")
+    sub.add_parser("sync", help="bring the exported skills in step with the vault now")
+
+
+def everything(cfg: config.Config) -> list[tuple[str, dict[str, Any], str]]:
+    folder = os.path.join(cfg.vault, "procedures")
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".md"))
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        text = store.read_text(os.path.join(folder, name)) or ""
+        fields, body = vaultfmt.parse_frontmatter(text)
+        out.append((name[:-3], dict(fields), body))
+    return out
+
+
+def rows(cfg: config.Config) -> list[dict[str, Any]]:
+    plan = proccurator.current(cfg)
+    review = procrunio.reviewing(cfg)
+    runs = procrunio.load(cfg)
+    exported = skillsync.load(cfg)["skills"]
+    missing = procrunio.meta(cfg).get("missing") or {}
+    out = []
+    for slug, fields, _ in everything(cfg):
+        mine = runs.get(slug, [])
+        if vaultfmt.is_archived(fields):
+            state = "archived"
+        elif slug in review:
+            state = "review"
+        elif slug in plan.stale:
+            state = "stale"
+        else:
+            state = "active"
+        out.append(
+            {
+                "slug": slug,
+                "state": state,
+                "verified": str(fields.get("verified") or "-"),
+                "pinned": str(fields.get("pinned") or "").casefold() == "true",
+                "skill": slug in exported,
+                "ok": sum(1 for r in mine if r.get("outcome") == "ok"),
+                "failed": sum(1 for r in mine if r.get("outcome") == "failed"),
+                "missing": list(missing.get(slug) or []),
+            }
+        )
+    return out
+
+
+def show(cfg: config.Config, args: argparse.Namespace) -> int:
+    found = rows(cfg)
+    if args.json:
+        print(json.dumps(found, indent=2))
+        return 0
+    if not found:
+        print("no procedures yet: /juno:learn saves one")
+        return 0
+    for r in found:
+        marks = [r["state"], f"verified {r['verified']}", f"runs {r['ok']} ok {r['failed']} failed"]
+        marks += ["pinned"] * r["pinned"] + ["skill"] * r["skill"]
+        if r["missing"]:
+            marks.append("missing here: " + ", ".join(r["missing"]))
+        print(f"procedures/{r['slug']}.md · " + " · ".join(marks))
+    return 0
+
+
+def change(cfg: config.Config, args: argparse.Namespace) -> int:
+    seg = write.guard(cfg)
+    evidence = gate.anchor(cfg, seg, args.evidence, user_only=True)
+    if not args.slug.replace("-", "").isalnum():
+        raise Refused("give a procedure slug: juno procedures list shows them", FORMAT)
+    rel = f"procedures/{args.slug}.md"
+    text = store.read_text(gate.vault_file(cfg, rel))
+    if not text:
+        raise Refused(f"{rel} does not exist", MISSING)
+    name, value = FIELDS[args.action]
+    with write.locked(cfg):
+        res = gate.commit(
+            cfg, seg, "procedure", rel, writegate.set_field(text, name, value), evidence
+        )
+    if args.action == "restore":
+        proccurator.touch(cfg, args.slug)  # a fresh signal: not archived again tomorrow
+    return gateio.report(res, f"{args.action}: ")
+
+
+def merges(cfg: config.Config, args: argparse.Namespace) -> int:
+    live = [(s, [str(f.get("title") or ""), *procrun.steps_of(b)]) for s, f, b in everything(cfg)
+            if not vaultfmt.is_archived(f)]  # fmt: skip
+    pairs = []
+    for i, (one, a) in enumerate(live):
+        for two, b in live[i + 1 :]:
+            score = procmatch.similarity(a, b)
+            if score >= procmatch.SAME:
+                pairs.append((score, one, two))
+    if not pairs:
+        print("no procedures alike enough to merge")
+    for score, one, two in sorted(pairs, reverse=True):
+        print(
+            f"procedures/{one}.md ~ procedures/{two}.md ({score:.2f}): merge with /juno:learn "
+            f"into one slug, then `juno procedures archive` the other"
+        )
+    return 0
+
+
+def sync(cfg: config.Config, args: argparse.Namespace) -> int:
+    report = skillsync.reconcile(cfg)
+    print(
+        f"skills: {len(report.written)} written, {len(report.removed)} removed"
+        + (f", {len(report.skipped)} folders not Juno's" if report.skipped else "")
+    )
+    return 0
+
+
+def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    action = args.action
+    body = {"list": show, "merges": merges, "sync": sync}.get(action, change)
+    return gateio.run_verb(args, env, body)

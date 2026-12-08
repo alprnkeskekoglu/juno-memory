@@ -36,3 +36,5 @@ Arguments: $ARGUMENTS
 ## Report
 
 One or two lines: the file, the write id and `juno undo <id>`, and how sure it is (`verified: user` for this session or notes, `verified: none` for a web page or folder, or when a step's last run failed). A `verified: none` procedure is still injected; it is not offered as a skill until a run proves it.
+
+The user's procedures: `juno procedures list` (state, level, runs), `juno procedures pin|unpin|archive|restore <slug> --evidence "<their words>"` when they ask for it, `juno procedures merges` for near-duplicates.
