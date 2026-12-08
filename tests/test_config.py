@@ -19,6 +19,7 @@ thresholds.hook_error_repeat thresholds.hook_error_window_hours thresholds.fire_
 retention.backup_days retention.shadow_days retention.asks_days retention.usage_days retention.arm_segments_days retention.error_log_bytes privacy.allow_prefixes privacy.names shadow.enabled shadow.budget_ms
 handoff.mode handoff.model handoff.budget_usd handoff.daily_budget_usd handoff.min_run_usd
 handoff.timeout_seconds handoff.digest_chars handoff.ticket_chars handoff.extract handoff.precompact handoff.claude_bin handoff.launch_path
+recall.auto
 threads.scan threads.stale_days threads.keep_days threads.gh threads.gh_owner threads.gh_calls
 threads.gh_timeout_seconds triggers.stoplist triggers.warn_share triggers.refuse_share triggers.min_prompts links.linked_block keys.weight keys.model packs.purpose packs.ranked_trim decay.window_days
 self.max_lines self.max_chars self.stretch_lines self.stretch_chars self.inject autonomy.auto autonomy.kinds autonomy.promote_days autonomy.promote_days_global caps.prefs_lines caps.prefs_chars

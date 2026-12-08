@@ -1,7 +1,7 @@
 from typing import Any
 
 from juno import config, hookcore
-from juno.adapters import ledgerio, repos, shadowio, status, store, topicsio, voiceio
+from juno.adapters import ledgerio, recall, repos, shadowio, status, store, topicsio, voiceio
 from juno.adapters.vaultview import DiskVault
 from juno.core import fold, inject, pinned, prompts
 from juno.core.ledger import Segment
@@ -118,7 +118,9 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
         typed,
     )
     topic_text = topicsio.for_text(cfg, sid, None, typed, budget - len(delivered) - 2, view)
+    left = budget - len(delivered) - len(topic_text) - 4
+    recalled = recall.block(cfg, typed, left) if main_session(payload) else ""
     status.update(cfg, seg)
     shadowio.observe(cfg, seg, view, typed, own, nosave, tickets, before, delivered)
-    text = "\n\n".join(t for t in (pins, notice, cue, voice, delivered, topic_text) if t)
+    text = "\n\n".join(t for t in (pins, notice, cue, voice, delivered, topic_text, recalled) if t)
     return output(cfg, "UserPromptSubmit", inject.trim(text, cap, "the vault"))

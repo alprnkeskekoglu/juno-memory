@@ -103,6 +103,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "claude_bin": "",
         "launch_path": LAUNCH_PATH,
     },
+    "recall": {"auto": True},
     "threads": {
         "scan": True,
         "stale_days": 14,

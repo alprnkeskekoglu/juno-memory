@@ -11,7 +11,7 @@ from juno.core import fold, trstem, vaultfmt
 STRIDE = 10000
 PASSAGE_TARGET = 900
 MAX_PASSAGES_PER_FILE = 200
-SNIPPET_MAX = 300
+SNIPPET_MAX = 450  # a snippet that settles the question saves a Read
 MAX_HEADING_LINE = 500
 MAX_QUERY_TOKENS = 32
 MAX_TOKEN_LEN = 64

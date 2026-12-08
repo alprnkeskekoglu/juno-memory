@@ -11,7 +11,9 @@ from juno.adapters import index, indexquery
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("query")
+    parser.add_argument(
+        "query", nargs="+", help="one or more wordings; results are merged, each passage once"
+    )
     parser.add_argument("--repo")
     parser.add_argument("--ticket")
     parser.add_argument("--limit", type=int, default=5)
@@ -43,6 +45,25 @@ def render(
     if unmatched and hits:
         lines.append("unmatched: " + ", ".join(unmatched))
     return "\n".join(lines) or "no results"
+
+
+MERGED_MAX = 12
+
+
+def merge(per_query: list[list[dict[str, Any]]], limit: int) -> list[dict[str, Any]]:
+    """Each wording's hits taken in turn (its best first), each passage once: a second wording
+    adds what the first missed instead of repeating it. At most `limit` per wording, 12 in all."""
+    cap = limit if len(per_query) == 1 else min(limit * len(per_query), MERGED_MAX)
+    seen: set[tuple[str, str]] = set()
+    out: list[dict[str, Any]] = []
+    for rank in range(max((len(h) for h in per_query), default=0)):
+        for hits in per_query:
+            if rank < len(hits) and len(out) < cap:
+                key = (str(hits[rank]["relpath"]), str(hits[rank].get("heading") or ""))
+                if key not in seen:
+                    seen.add(key)
+                    out.append(hits[rank])
+    return out
 
 
 def bad_day(value: str | None) -> bool:
@@ -85,25 +106,33 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     corrections: dict[str, list[str]] = {}
     stems: dict[str, list[str]] = {}
     unmatched: list[str] = []
-    hits = indexquery.search(
-        db,
-        args.query,
-        repo=args.repo,
-        ticket=args.ticket,
-        limit=args.limit,
-        corrections=corrections,
-        spread=True,
-        archive=args.archive,
-        preset=cfg.get_str("language", "preset"),
-        ticket_files=bool(cfg.get_list("jira", "prefixes")),
-        keys_weight=cfg.get_float("keys", "weight"),
-        since=args.since,
-        until=args.until,
-        stems=stems,
-        unmatched=unmatched,
-    )
+    per_query: list[list[dict[str, Any]]] = []
+    empty: list[str] = []
+    for query in args.query:
+        found = indexquery.search(
+            db,
+            query,
+            repo=args.repo,
+            ticket=args.ticket,
+            limit=args.limit,
+            corrections=corrections,
+            spread=True,
+            archive=args.archive,
+            preset=cfg.get_str("language", "preset"),
+            ticket_files=bool(cfg.get_list("jira", "prefixes")),
+            keys_weight=cfg.get_float("keys", "weight"),
+            since=args.since,
+            until=args.until,
+            stems=stems,
+            unmatched=unmatched if len(args.query) == 1 else [],
+        )
+        per_query.append(found)
+        if not found:
+            empty.append(query)
+    hits = merge(per_query, args.limit)
     if args.json:
-        data: dict[str, Any] = {"query": args.query, "results": hits, "index": stats}
+        queries = args.query[0] if len(args.query) == 1 else args.query
+        data: dict[str, Any] = {"query": queries, "results": hits, "index": stats}
         if corrections:
             data["corrections"] = corrections
         if stems:
@@ -112,5 +141,8 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             data["unmatched"] = unmatched
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
-        print(render(hits, corrections, stems, unmatched))
+        text = render(hits, corrections, stems, unmatched)
+        if hits and empty and len(args.query) > 1:
+            text += "\nno results for: " + ", ".join(f'"{q}"' for q in empty)
+        print(text)
     return 0

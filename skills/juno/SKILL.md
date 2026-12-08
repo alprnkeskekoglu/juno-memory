@@ -16,7 +16,7 @@ Query: $ARGUMENTS
 
 Run one plain Bash command per call, starting with `juno `. Do not chain commands, pipe, redirect, or use `$(...)`, backticks or `;` `&&` `|` in the query. Do not add `--json`; the plain output already has the paths.
 
-- Search, for decisions, gotchas and past work: `juno search "<query>" [--repo R] [--ticket KEY] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--limit N] [--archive]` (default limit 5; `--archive` also searches archived cards)
+- Search, for decisions, gotchas and past work: `juno search "<wording 1>" "<wording 2>" ... [--repo R] [--ticket KEY] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--limit N] [--archive]`. Each quoted wording is searched and the results are merged, each passage once (default 5 per wording, 12 in all; `--archive` also searches archived cards). `no results for:` names the wordings that found nothing.
 - Recap, for "where were we" and recent activity: `juno recap [--week | --days N] [--ticket KEY]`
 - Tasks, for ticket status: `juno tasks [--status S] [--repo R]` (prints "jira not configured" when `[jira]` is empty)
 - Ideas, for parked ideas and their status: `juno ideas [--status S] [--tag T]`
@@ -28,12 +28,13 @@ When the question names a time ("last week", "geçen hafta", "in October"), conv
 
 ## Search flow
 
-Spend at most 6 tool calls on one question, then answer.
+Every tool call is a round trip the user waits for: aim for one or two, at most 4.
 
-1. Run 2-4 searches with different wording: synonyms, the other language when the preset is `tr`, the identifier alone, `--repo` or `--ticket` when the user named one. Use `--archive` last.
-2. Read the top 1-3 files whose snippets do not settle the question, with Read at `<vault>/<relpath>`, `<vault>` being that path.
-3. Grep or Glob the vault for an exact identifier (an error string, a config key, a path). Grep and Glob are for reading the vault only.
-4. Stop when two sources agree, or at the 6th tool call.
+0. If the context already holds a `Juno recall` block (the prompt hook searched before you started) and it settles the question, answer from it now, with no tool call.
+1. Otherwise run ONE search with 2-4 wordings in the same command: synonyms, the other language when the preset is `tr`, the identifier alone; `--repo` or `--ticket` when the user named one.
+2. If the snippets settle the question, answer now.
+3. Otherwise Read the 1-3 files whose snippets do not settle it, all in one turn (parallel Read calls), at `<vault>/<relpath>`, `<vault>` being that path. Grep or Glob the vault for an exact identifier (an error string, a config key, a path) in that same turn when one matters; Grep and Glob are for reading the vault only.
+4. Search again only when the first search found nothing: new wordings, or `--archive`.
 
 ## Reading results
 

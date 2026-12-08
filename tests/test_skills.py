@@ -50,7 +50,8 @@ class SkillFiles(unittest.TestCase):
             self.assertIn(tool, tools)
         for tool in ("Write", "Edit", "NotebookEdit"):
             self.assertNotIn(tool, tools)
-        self.assertIn("at most 6 tool calls", body)
+        self.assertIn("at most 4", body)
+        self.assertIn("ONE search with 2-4 wordings", body)
         self.assertIn("for reading the vault only", body)
 
     def test_every_verb_the_skills_name_exists_or_is_planned(self) -> None:
