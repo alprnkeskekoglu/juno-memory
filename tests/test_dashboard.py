@@ -281,7 +281,7 @@ class Page(DashCase):
                 for x in titles
                 if x in ("Recall over time", "Experiments", "Writes", "Cost", "Health")
             ],
-            ["Recall over time", "Experiments", "Writes", "Cost", "Health"],
+            ["Writes", "Cost", "Health", "Experiments"],  # no recall data: its card is hidden
         )
         self.assertIn("<h1>Juno · memory health</h1>", page)
         self.assertIn("updated 25 Oct 12:00", page)
@@ -459,7 +459,7 @@ class Page(DashCase):
         page = self.page()
         for text in (
             "No writes in the last 30 days.",
-            "no data yet",
+            "No procedures yet: /juno:learn saves one",
             "No spend in the last 30 days.",
         ):
             self.assertIn(text, page)
@@ -506,7 +506,7 @@ class Turkish(DashCase):
         page = self.page()
         self.assertIn('<html lang="tr">', page)
         self.assertIn("<h1>Juno · hafıza sağlığı</h1>", page)
-        for title in ("Deneyler", "Yazılanlar", "Maliyet", "Sağlık", "Zaman içinde hatırlama"):
+        for title in ("Deneyler", "Yazılanlar", "Maliyet", "Sağlık"):
             self.assertRegex(page, f"<h2>{title}[<]")
 
     def test_both_languages_have_the_same_keys(self) -> None:

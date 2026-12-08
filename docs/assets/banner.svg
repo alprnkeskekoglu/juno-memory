@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="t d">
+  <title id="t">Juno</title>
+  <desc id="d">A long-term memory for Claude Code that lives on your own disk.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e1b4b"/>
+      <stop offset="0.55" stop-color="#3b0764"/>
+      <stop offset="1" stop-color="#0c4a6e"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#c4b5fd"/>
+      <stop offset="0.5" stop-color="#f0abfc"/>
+      <stop offset="1" stop-color="#67e8f9"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#f0abfc" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#f0abfc" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2">
+      <stop offset="0" stop-color="#67e8f9" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#67e8f9" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .link { stroke: #a5b4fc; stroke-width: 1.6; stroke-opacity: .55; stroke-dasharray: 6 8; animation: flow 6s linear infinite; }
+    .link.b { stroke: #67e8f9; animation-duration: 8s; }
+    .link.c { stroke: #f0abfc; animation-duration: 5s; animation-direction: reverse; }
+    .node { animation: pulse 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    .n2 { animation-delay: .6s; } .n3 { animation-delay: 1.2s; } .n4 { animation-delay: 1.8s; }
+    .n5 { animation-delay: 2.4s; } .n6 { animation-delay: .3s; } .n7 { animation-delay: 1.5s; }
+    .halo { animation: breathe 4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    .halo.h2 { animation-delay: 2s; }
+    .spark { animation: travel 7s linear infinite; }
+    .spark.s2 { animation-duration: 9s; animation-delay: 2s; }
+    .title { font: 800 108px/1 ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; letter-spacing: -3px; }
+    .tag { font: 500 25px/1 ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e0e7ff; }
+    .chips { font: 600 16px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    @keyframes flow { to { stroke-dashoffset: -140; } }
+    @keyframes pulse { 0%,100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.35); opacity: 1; } }
+    @keyframes breathe { 0%,100% { transform: scale(.85); opacity: .35; } 50% { transform: scale(1.15); opacity: .7; } }
+    @keyframes travel { 0% { offset-distance: 0%; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <rect width="1200" height="320" rx="24" fill="url(#bg)"/>
+
+  <!-- memory graph on the right -->
+  <circle class="halo" cx="930" cy="120" r="120" fill="url(#glow)"/>
+  <circle class="halo h2" cx="1060" cy="230" r="100" fill="url(#glow2)"/>
+  <g fill="none">
+    <path class="link" d="M800 90 L930 120 L1060 70"/>
+    <path class="link b" d="M930 120 L1000 210 L1110 160"/>
+    <path class="link c" d="M800 90 L860 230 L1000 210"/>
+    <path class="link" d="M1060 70 L1110 160"/>
+    <path class="link b" d="M860 230 L930 120"/>
+  </g>
+  <circle class="spark" r="4" fill="#fff" style="offset-path: path('M800 90 L930 120 L1060 70 L1110 160 L1000 210 L860 230')"/>
+  <circle class="spark s2" r="3.5" fill="#67e8f9" style="offset-path: path('M860 230 L930 120 L1000 210 L1110 160')"/>
+  <g>
+    <circle class="node" cx="800" cy="90" r="9" fill="#c4b5fd"/>
+    <circle class="node n2" cx="930" cy="120" r="13" fill="#f0abfc"/>
+    <circle class="node n3" cx="1060" cy="70" r="8" fill="#67e8f9"/>
+    <circle class="node n4" cx="1110" cy="160" r="10" fill="#a5b4fc"/>
+    <circle class="node n5" cx="1000" cy="210" r="11" fill="#5eead4"/>
+    <circle class="node n6" cx="860" cy="230" r="8" fill="#fcd34d"/>
+  </g>
+
+  <!-- wordmark -->
+  <text class="title" x="70" y="160" fill="url(#word)">Juno</text>
+  <text class="tag" x="74" y="208">A long-term memory for Claude Code,</text>
+  <text class="tag" x="74" y="242">on your own disk.</text>
+  <g class="chips">
+    <rect x="72" y="266" width="118" height="30" rx="15" fill="#7c3aed" fill-opacity=".45"/>
+    <text x="131" y="286" text-anchor="middle" fill="#ede9fe">remembers</text>
+    <rect x="200" y="266" width="84" height="30" rx="15" fill="#db2777" fill-opacity=".45"/>
+    <text x="242" y="286" text-anchor="middle" fill="#fce7f3">learns</text>
+    <rect x="294" y="266" width="96" height="30" rx="15" fill="#0891b2" fill-opacity=".45"/>
+    <text x="342" y="286" text-anchor="middle" fill="#cffafe">repeats</text>
+    <rect x="400" y="266" width="132" height="30" rx="15" fill="#059669" fill-opacity=".45"/>
+    <text x="466" y="286" text-anchor="middle" fill="#d1fae5">self-repairs</text>
+  </g>
+</svg>

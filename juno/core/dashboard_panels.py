@@ -53,11 +53,13 @@ HEALTH_TERMS = {
     "queues": "h_queues",
     "stale": "h_stale",
     "index": "h_index",
+    "procedures": "h_procs",
+    "safety": "h_safety",
 }
 GLOSSARY = (
-    "recall pack search atleast evidence writes own_spend cc_usage price_est experiments"
+    "procedures recall pack search atleast evidence writes own_spend cc_usage price_est experiments"
     " arm_linked arm_self arm_next segment min_each ready deadline k_card k_knowledge k_decision"
-    " k_pitfall k_rule k_fix k_other h_runs h_hooks h_queues h_stale h_index"
+    " k_pitfall k_rule k_fix k_other h_runs h_hooks h_queues h_stale h_index h_procs h_safety"
 ).split()
 NA_FIX = {"stale": "juno stale"}
 QUOTA_LENGTH = {"five_hour": 5 * 3600, "seven_day": 7 * DAY}
@@ -103,36 +105,34 @@ def tile(
     label: str,
     figure: str,
     subs: list[str],
-    hero: bool = False,
     title: str = "",
     hints: tuple[Raw, ...] = (),
 ) -> str:
-    cls = "tile hero" if hero else "tile"
     tip = f' title="{esc(title)}"' if title else ""
     lines = "".join(f"<p>{esc(x)}</p>" for x in subs)
     return (
-        f'<article class="{cls}"><h2>{esc(label)}{"".join(hints)}</h2>'
+        f'<article class="tile"><h2>{esc(label)}{"".join(hints)}</h2>'
         f'<div class="fig"{tip}>{esc(figure)}</div><div class="subs">{lines}</div></article>'
     )
 
 
+def has_recall(recall: Data) -> bool:
+    return not is_na(recall) and bool(recall.get("with_evidence"))
+
+
 def recall_tile(recall: Data, t: Text) -> str:
     label, h = t("tile_recall"), (hint("recall", t),)
-    if is_na(recall):
-        return tile(label, "—", [t("unreadable")], True, recall["unavailable"], h)
-    n = recall.get("with_evidence")
-    if not n:
-        return tile(label, "—", [t("tile_nodata")], True, "", h)
+    n = recall["with_evidence"]
     pack = Raw(
         f"{esc(t('recall_pack_lbl'))}{hint('pack', t)} · "
-        f"{esc(t('at_least', percent(recall['pack_wilson_lower'], t)))}{hint('atleast', t)} · "
-        f"{esc(t('of_n', recall['pack_hits'], n))}{hint('evidence', t)}"
+        f"{esc(t('at_least', percent(recall['pack_wilson_lower'], t)))}{hint('atleast', t)}"
     )
+    proof = Raw(f"{esc(t('of_n', recall['pack_hits'], n))}{hint('evidence', t)}")
     plain = Raw(
         f"{esc(t('recall_search_lbl'))}{hint('search', t)} · {esc(percent(recall['recall'], t))}"
         f" · {esc(t('at_least', percent(recall['wilson_lower'], t)))}"
     )
-    return tile(label, percent(recall["pack_recall"], t), [pack, plain], True, "", h)
+    return tile(label, percent(recall["pack_recall"], t), [pack, proof, plain], hints=h)
 
 
 def writes_tile(writes: Data, t: Text) -> str:
@@ -156,15 +156,6 @@ def spend_tile(juno: Data, today: str, t: Text) -> str:
     return tile(label, money(spend.get(today, 0.0), t), subs, hints=h)
 
 
-def tiles(data: Data, t: Text) -> str:
-    cells = (
-        recall_tile(data["experiments"]["recall"], t),
-        writes_tile(data["writes"], t),
-        spend_tile(data["cost"]["juno"], data["today_date"], t),
-    )
-    return f'<section class="tiles">{"".join(cells)}</section>'
-
-
 def card(title: str, sub: str, body: str, hints: tuple[Raw, ...] = ()) -> str:
     return (
         f'<section class="card"><div class="ch"><h2>{esc(title)}{"".join(hints)}</h2>'
@@ -182,13 +173,12 @@ def week_label(start: str, t: Text) -> str:
 
 
 def section_recall(data: Data, t: Text) -> str:
+    """Hidden until a week has data: an empty trend card says nothing."""
     block = data["experiments"]["recall_weekly"]
     title, sub = t("sec_recall"), t("recall_sub")
-    if is_na(block):
-        return card(title, sub, empty(t("unreadable"), block["unavailable"]))
-    shown = [w for w in block["weeks"] if w["n"]]
+    shown = [] if is_na(block) else [w for w in block["weeks"] if w["n"]]
     if not shown:
-        return card(title, sub, empty(t("tile_nodata")))
+        return ""
     weeks = block["weeks"][block["weeks"].index(shown[0]) :]
     series = [
         Series("pack", t("recall_pack_lbl"), "var(--s1)", str(hint("pack", t))),
@@ -308,7 +298,7 @@ def quota_html(block: Data, now: float, t: Text) -> str:
         rows = "".join(
             quota_row(k, block["windows"][k], now, t) for k in QUOTA_LENGTH if k in block["windows"]
         )
-    return rows or f'<p class="muted note">{esc(t("quota_note"))}</p>'
+    return rows
 
 
 def usage_notes(u: Data, t: Text) -> str:
@@ -341,10 +331,9 @@ def section_cost(data: Data, t: Text) -> str:
         parts.append(
             f'<h3>{esc(t("cost_juno"))}{hint("own_spend", t)}</h3><p class="muted note">{esc(sub)}</p>{body}'
         )
+    quota_rows = quota_html(quota, data["generated_epoch"], t)
     if is_na(usage):
-        parts.append(
-            f"<h3>{esc(t('cost_cc'))}{hint('cc_usage', t)}</h3>{empty(t('unreadable'), usage['unavailable'])}"
-        )
+        more = empty(t("unreadable"), usage["unavailable"])
     else:
         spend = {d["day"]: d["cost"] for d in usage["days"]}
         body = (
@@ -356,10 +345,13 @@ def section_cost(data: Data, t: Text) -> str:
             if any(spend.values())
             else empty(t("cost_none"))
         )
-        parts.append(
-            f"<h3>{esc(t('cost_cc'))}{hint('cc_usage', t)}</h3>{body}{usage_notes(usage, t)}"
-        )
-    parts.append(quota_html(quota, data["generated_epoch"], t))
+        more = body + usage_notes(usage, t)
+    if not quota_rows:
+        more += f'<p class="muted note">{esc(t("quota_note"))}</p>'
+    parts.append(
+        f'<details class="more"><summary>{esc(t("cost_cc"))}{hint("cc_usage", t)}</summary>'
+        f"{more}</details>{quota_rows}"
+    )
     return card(t("sec_cost"), "", "".join(parts))
 
 
@@ -411,7 +403,11 @@ def section_experiments(data: Data, t: Text) -> str:
     if is_na(block):
         return card(title, sub, empty(t("unreadable"), block["unavailable"]))
     if not block["items"]:
-        return card(title, sub, empty(t("exp_none")))
+        return card(title, t("exp_none"), "", (hint("experiments", t),))
+    if all(r.get("status") not in ("running", "stopped", "decided") for r in block["items"]):
+        names = ", ".join(str(r["name"]) for r in block["items"])
+        idle = t("exp_idle", len(block["items"]), names)
+        return card(title, idle, "", (hint("experiments", t),))
     rows = "".join(arm_view(r, data["generated_epoch"], t) for r in block["items"])
     return card(title, sub, f'<ul class="arms">{rows}</ul>', (hint("experiments", t),))
 

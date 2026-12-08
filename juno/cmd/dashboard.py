@@ -9,9 +9,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import config, paths
-from juno.adapters import armsio, fs, store
-from juno.cmd import arm
-from juno.core import dashboard
+from juno.adapters import armsio, fs, proccurator, procrunio, store
+from juno.cmd import arm, procedures
+from juno.core import dashboard, proccurate
 from juno.core.dashboard_scan import dashboard_dir
 from juno.core.dashboard_text import Text
 
@@ -79,6 +79,24 @@ def arm_rows(cfg: config.Config) -> list[dict[str, Any]]:
     return [arm_row(cfg, n, planned.get(n, {})) for n in names]
 
 
+def procedure_rows(cfg: config.Config, now: float | None = None) -> list[dict[str, Any]]:
+    """`juno procedures list` without the hidden and private ones, with the idle days of a
+    stale procedure. Archived ones stay: the page shows only their count."""
+    shown = {p.slug: p for p, _ in proccurator.active(cfg)}
+    runs = procrunio.load(cfg)
+    lows = proccurator.floors(cfg, procrunio.meta(cfg), list(shown))
+    out = []
+    for row in procedures.rows(cfg):
+        proc = shown.get(row["slug"])
+        if proc is None and row["state"] != "archived":
+            continue
+        if proc is not None and row["state"] == "stale":
+            last = proccurate.last_signal(proc, runs.get(proc.slug, []), lows.get(proc.slug, 0.0))
+            row["idle_days"] = int(((now or time.time()) - last) // proccurate.DAY)
+        out.append(row)
+    return out
+
+
 def sources(cfg: config.Config) -> dashboard.Sources:
     env = cfg.env
     projects = env.get("JUNO_CLAUDE_PROJECTS") or os.path.join(cfg.claude_dir, "projects")
@@ -92,6 +110,7 @@ def sources(cfg: config.Config) -> dashboard.Sources:
         ticket=dashboard.ticket_pattern(cfg.get_list("jira", "prefixes")),
         daily_budget=budget if budget > 0 else None,
         arm_rows=lambda: arm_rows(cfg),
+        procedures=lambda: procedure_rows(cfg),
     )
 
 

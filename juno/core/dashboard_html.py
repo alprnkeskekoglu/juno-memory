@@ -1,5 +1,6 @@
 from typing import Any
 
+from juno.core import dashboard_learnview as learnview
 from juno.core import dashboard_panels as panels
 from juno.core.dashboard_assets import CSS, JS, THEME_JS
 from juno.core.dashboard_text import Text
@@ -12,12 +13,13 @@ Data = dict[str, Any]
 def render(data: Data, t: Text) -> str:
     body = (
         panels.header(data, t),
-        panels.tiles(data, t),
+        learnview.tiles(data, t),
+        learnview.section_procedures(data, t),
         panels.section_recall(data, t),
-        panels.section_experiments(data, t),
         panels.section_writes(data, t),
         panels.section_cost(data, t),
         panels.section_health(data, t),
+        panels.section_experiments(data, t),
         panels.section_glossary(t),
     )
     return (

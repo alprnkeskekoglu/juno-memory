@@ -11,6 +11,7 @@ from typing import Any
 from juno.adapters import fs, store
 from juno.core import backlog, schedule, stalerow, vaultfmt
 from juno.core import dashboard_grade as grade
+from juno.core import dashboard_learning as learning
 from juno.core import dashboard_parse as parse
 from juno.core import dashboard_scan as scan
 from juno.core import dashboard_usage as usage
@@ -43,6 +44,7 @@ class Sources:
     ticket: re.Pattern[str] | None = None
     daily_budget: float | None = None
     arm_rows: Callable[[], list[dict[str, Any]]] | None = None
+    procedures: Callable[[], list[dict[str, Any]]] | None = None
 
 
 def unavailable(exc: BaseException) -> Block:
@@ -538,6 +540,14 @@ def collect_experiments(src: Sources, now: float) -> Block:
     }
 
 
+def collect_learning(src: Sources, now: float) -> Block:
+    return {
+        "procedures": guarded(learning.procedures, src.procedures),
+        "learned": guarded(lambda: learning.learned(write_records(src.state)[0], now)),
+        "safety": guarded(learning.safety, src.state, now),
+    }
+
+
 def collect(src: Sources, now: float) -> Block:
     data: Block = {
         "generated": time.strftime("%Y-%m-%d %H:%M:%S %z", time.localtime(now)),
@@ -551,6 +561,7 @@ def collect(src: Sources, now: float) -> Block:
         "experiments": collect_experiments(src, now),
         "writes": guarded(collect_writes, src, now),
         "arms": guarded(collect_arms, src),
+        "learning": collect_learning(src, now),
     }
     rows = grade.grade(data, src.t)
     data["health"]["rows"] = rows

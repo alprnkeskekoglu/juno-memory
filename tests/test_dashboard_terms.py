@@ -66,6 +66,8 @@ class Terms(DashCase):
                 ("queues", "green"),
                 ("stale", "yellow"),
                 ("index", "green"),
+                ("procedures", "green"),
+                ("safety", "green"),
             )
         ]
         return data

@@ -99,6 +99,23 @@ def grade_index(block: dict[str, Any], t: Text) -> Row:
     return row("index", t("g_index"), level, detail, 'juno search "index"')
 
 
+def grade_procs(block: dict[str, Any], t: Text) -> Row:
+    live = len(block["items"])
+    active = live - block["review"] - block["stale"]
+    detail = t("g_procs_detail", active, block["review"], block["stale"])
+    missing = sorted({name for names in block["missing"].values() for name in names})
+    if missing:
+        detail += " · " + t("g_procs_missing", ", ".join(missing))
+    level = "yellow" if block["review"] else "green"  # a missing command is only reported
+    return row("procedures", t("g_procs"), level, detail, "juno procedures list")
+
+
+def grade_safety(block: dict[str, Any], t: Text) -> Row:
+    """Counts only: a refused write is the gate working, so the row never turns yellow."""
+    detail = t("g_safety_detail", block["refused"], block["unsaved_claims"])
+    return row("safety", t("g_safety"), "green", detail)
+
+
 Builder = Callable[[dict[str, Any], Text], Row]
 
 
@@ -128,6 +145,12 @@ def grade(data: dict[str, Any], t: Text) -> list[Row]:
             coverage if is_na(coverage) else coverage.get(key, {"unavailable": f"{key} missing"})
         )
         rows.append(grade_one(key, t(label), block, build, t))
+    learning = data.get("learning") or {}
+    procs = learning.get("procedures", {"unavailable": "procedures missing"})
+    if is_na(procs) or procs.get("items") or procs.get("archived"):
+        rows.append(grade_one("procedures", t("g_procs"), procs, grade_procs, t))
+    safety = learning.get("safety", {"unavailable": "safety missing"})
+    rows.append(grade_one("safety", t("g_safety"), safety, grade_safety, t))
     return rows
 
 

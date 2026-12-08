@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from juno.core.dashboard_fmt import Raw, esc
 from juno.core.dashboard_text import Text
 
-WIDTH, HEIGHT = 720, 232
+WIDTH, HEIGHT = 720, 184
 LEFT, RIGHT, TOP, BOTTOM = 46, 12, 22, 28
 BAR_MAX = 24.0
 BAR_GAP = 2.0

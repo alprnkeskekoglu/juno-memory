@@ -47,12 +47,24 @@ ul{margin:0;padding:0;list-style:none}
 .tile{padding:22px 24px;display:flex;flex-direction:column;gap:6px}
 .tile h2{font-size:13px;font-weight:500;color:var(--ink2)}
 .fig{font-size:36px;line-height:1.1;font-weight:600;letter-spacing:-.02em}
-.hero .fig{font-size:56px;letter-spacing:-.03em}
-.hero{grid-column:span 2}
 .subs{display:grid;gap:2px;font-size:13px;color:var(--muted)}
 .card{padding:24px 26px 20px}
 .ch{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .ch .muted{font-size:13px}
+.ch:last-child{margin-bottom:4px}
+.prows{display:grid}
+.prow{display:grid;grid-template-columns:minmax(120px,240px) 1fr auto auto;align-items:baseline;gap:4px 18px;padding:8px 0;border-top:1px solid var(--grid);font-size:14px}
+.prow:first-child{border-top:0}
+.prow b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.prow .muted,.pruns{font-size:13px}
+.pruns{color:var(--ink2);font-variant-numeric:tabular-nums;grid-column:4}
+.pfix{font-size:12px;color:var(--ink2);border:1px solid var(--warn);border-radius:999px;padding:0 9px}
+.prow.stale b{color:var(--ink2);font-weight:500}
+.plearn{display:flex;flex-wrap:wrap;gap:4px 22px}
+.more{margin-top:14px;font-size:13px}
+.more summary{cursor:pointer;color:var(--muted);width:max-content}
+.more summary:hover{color:var(--ink)}
+.more[open] summary{margin-bottom:8px}
 .note{font-size:13px;margin:2px 0 6px}
 .empty{padding:28px 0;text-align:center;color:var(--muted);font-size:14px}
 .chart{margin:0}
@@ -128,7 +140,7 @@ tbody th{color:var(--ink2)}
 .fix .muted{font-size:12px}
 .hline{margin-top:12px;font-size:13px}
 .hline+.hline{margin-top:2px}
-@media (max-width:760px){.gloss dl{grid-template-columns:1fr;gap:2px}.gloss dd{margin-bottom:10px}.hero{grid-column:auto}main{padding:24px 14px 48px}.card{padding:18px 16px 14px}.hero .fig{font-size:46px}.hrow.ok{flex-wrap:wrap}.hrow.ok .muted{margin-left:26px;width:100%}}
+@media (max-width:760px){.gloss dl{grid-template-columns:1fr;gap:2px}.gloss dd{margin-bottom:10px}main{padding:24px 14px 48px}.card{padding:18px 16px 14px}.hrow.ok{flex-wrap:wrap}.hrow.ok .muted{margin-left:26px;width:100%}.prow{grid-template-columns:1fr auto}.prow .muted{grid-column:1/-1;grid-row:2}.pruns{grid-column:2}.pfix{display:none}}
 @media print{.tip{display:none}.info{display:none}}
 """
 )

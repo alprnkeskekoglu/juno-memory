@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" width="900" height="380" role="img" aria-labelledby="t d">
+  <title id="t">Juno in a session</title>
+  <desc id="d">You ask what was done last time and Juno answers from memory; after a deploy works, /juno:learn saves it as a procedure and a /juno-deploy-staging skill.</desc>
+  <style>
+    .mono { font: 15px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre; }
+    .dim { fill: #94a3b8; } .you { fill: #f0abfc; } .juno { fill: #67e8f9; } .ok { fill: #4ade80; } .txt { fill: #e2e8f0; } .warn { fill: #fcd34d; }
+    .l { opacity: 0; animation: show 16s steps(1, end) infinite; }
+    .l1 { animation-name: s1; } .l2 { animation-name: s2; } .l3 { animation-name: s3; } .l4 { animation-name: s4; }
+    .l5 { animation-name: s5; } .l6 { animation-name: s6; } .l7 { animation-name: s7; } .l8 { animation-name: s8; }
+    @keyframes s1 { 0% { opacity: 0; } 4% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes s2 { 0%,12% { opacity: 0; } 13% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes s3 { 0%,20% { opacity: 0; } 21% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes s4 { 0%,26% { opacity: 0; } 27% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes s5 { 0%,42% { opacity: 0; } 43% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes s6 { 0%,54% { opacity: 0; } 55% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes s7 { 0%,62% { opacity: 0; } 63% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes s8 { 0%,74% { opacity: 0; } 75% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+    .cursor { animation: blink 1s steps(1, end) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .l { animation: none; opacity: 1; } .cursor { animation: none; } }
+  </style>
+  <rect width="900" height="380" rx="16" fill="#0f172a"/>
+  <rect width="900" height="38" rx="16" fill="#1e293b"/>
+  <rect y="22" width="900" height="16" fill="#1e293b"/>
+  <circle cx="24" cy="19" r="6" fill="#f87171"/><circle cx="44" cy="19" r="6" fill="#fbbf24"/><circle cx="64" cy="19" r="6" fill="#4ade80"/>
+  <text class="mono dim" x="450" y="24" text-anchor="middle">claude · ~/code/billing</text>
+
+  <g class="mono" xml:space="preserve">
+    <text class="l l1" x="28" y="78"><tspan class="you">› </tspan><tspan class="txt">what did we change in the staging deploy last time?</tspan></text>
+    <text class="l l2" x="28" y="112"><tspan class="juno">◆ Juno recall</tspan><tspan class="dim" dx="14">3 matches · 5 ms · before the model starts</tspan></text>
+    <text class="l l3" x="46" y="146"><tspan class="txt">Smoke test needed FORCE=1 after the config split (card 4 Dec);</tspan></text>
+    <text class="l l4" x="46" y="170"><tspan class="txt">the migration runs before the deploy now (decision, 5 Dec).</tspan></text>
+    <text class="l l5" x="28" y="222"><tspan class="you">› </tspan><tspan class="txt">/juno:learn</tspan></text>
+    <text class="l l6" x="28" y="256"><tspan class="ok">✓ </tspan><tspan class="txt">procedures/deploy-staging.md</tspan><tspan class="dim" dx="14">4 steps · 1 pitfall · verified: test</tspan></text>
+    <text class="l l7" x="28" y="290"><tspan class="ok">✓ </tspan><tspan class="txt">skill</tspan><tspan class="juno" dx="9">/juno-deploy-staging</tspan><tspan class="dim" dx="14">undo: juno undo w-7f3a</tspan></text>
+    <text class="l l8" x="28" y="334"><tspan class="warn">↻ </tspan><tspan class="dim">next time a step breaks, Juno rewrites it from the fix that worked</tspan><tspan class="cursor txt" dx="6">▌</tspan></text>
+  </g>
+</svg>
