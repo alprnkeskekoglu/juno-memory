@@ -22,6 +22,8 @@ from juno.adapters import (
     ledgerio,
     modelcall,
     privacyack,
+    procrunio,
+    skillsync,
     store,
     threadwatch,
 )
@@ -126,7 +128,16 @@ def build_with_commands(
     except OSError as exc:
         store.log_error(cfg, "cmdseq", exc)
         repeated = ""
-    return (text + "\n\n" + repeated if repeated else text), commands
+    try:
+        runs = [(e.raw or e.text, e.text, e.failed) for e in facts.events if e.kind == "bash"]
+        broke = procrunio.track(cfg, seg, runs)
+        if seg.procs_fired or seg.procs_used:
+            skillsync.maybe_reconcile(cfg)  # a clean run earns, two failures take it back
+    except OSError as exc:
+        store.log_error(cfg, "procrun", exc)
+        broke = ""
+    extra = "\n\n".join(t for t in (repeated, broke) if t)
+    return (text + "\n\n" + extra if extra else text), commands
 
 
 def assistant_turns(

@@ -4,7 +4,7 @@ import os
 from typing import Any
 
 from juno import config
-from juno.adapters import firesio, fs, ledgerio, store
+from juno.adapters import firesio, fs, ledgerio, procrunio, store
 from juno.adapters.vaultview import DiskVault
 from juno.core import topicgate, topics
 from juno.core.ledger import safe_id
@@ -133,6 +133,9 @@ def claimer(
             )
             if not agent and name.startswith("topic-") and not name.endswith(".again"):
                 ledgerio.append(cfg, sid, {"ev": "topic_fired", "slug": name[len("topic-") :]})
+            if not agent and name.startswith(topics.PROCEDURE_PREFIX):
+                slug = base[len(topics.PROCEDURE_PREFIX) :]
+                ledgerio.append(cfg, sid, {"ev": "proc_fired", "slug": slug})
         return won
 
     return attempt
@@ -171,9 +174,11 @@ def for_text(
     haystack = topics.search_text(text, preset)
     views = topics.path_views(paths, preset)
     found = {h[0]: fired_by(h, haystack, views, execs) for h in hits}
+    review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
     return topics.render(
-        view, topics.ordered(hits), claimer(cfg, sid, agent, found), budget, 0, again
-    )
+        view, topics.ordered(hits), claimer(cfg, sid, agent, found), budget, 0, again,
+        review or frozenset(),
+    )  # fmt: skip
 
 
 def for_tool(cfg: config.Config, payload: dict[str, Any], budget: int) -> str:

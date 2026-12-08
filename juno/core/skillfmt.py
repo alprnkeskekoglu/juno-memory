@@ -38,7 +38,17 @@ def description(fields: Mapping[str, object], limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def render(slug: str, rel: str, text: str, model_invocable: bool, desc_chars: int = 200) -> str:
+REVIEW = "Needs review: its last runs failed. Check each step before running it."
+
+
+def render(
+    slug: str,
+    rel: str,
+    text: str,
+    model_invocable: bool,
+    desc_chars: int = 200,
+    review: bool = False,
+) -> str:
     fields, body = vaultfmt.parse_frontmatter(text)
     head = [
         "---",
@@ -58,6 +68,8 @@ def render(slug: str, rel: str, text: str, model_invocable: bool, desc_chars: in
     when = str(fields.get("when") or "").strip()
     if when:
         head += [f"When: {when}", ""]
+    if review:
+        head += [REVIEW, ""]
     content = body.strip()
     if not procfmt.HEADING_RE.search(content):
         content = "## Steps\n\n" + content

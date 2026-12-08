@@ -92,6 +92,11 @@ def shape(command: str) -> str:
     return ""
 
 
+def shapes(command: str) -> set[str]:
+    """Every counting part's shape: `cd x && ruff check . && mypy x` is {ruff check, mypy}."""
+    return {s for s in (part_shape(t) for t in parts(command)) if s}
+
+
 def counts(command: str) -> bool:
     """A command that can stand in a flow or fail meaningfully: not only look-around parts."""
     return bool(shape(command))

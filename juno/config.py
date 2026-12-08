@@ -103,7 +103,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "claude_bin": "",
         "launch_path": LAUNCH_PATH,
     },
-    "procedures": {"min_grounded": 2, "grounded_share": 0.5},
+    "procedures": {"min_grounded": 2, "grounded_share": 0.5, "review_fails": 2},
     "skills": {
         "export": True,
         "max_exported": 24,

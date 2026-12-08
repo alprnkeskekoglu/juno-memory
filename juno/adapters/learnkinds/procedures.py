@@ -118,10 +118,12 @@ def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
         when = gate.scan_line(cfg, found["when"], "when", 200) if found["when"] else ""
         pitfalls = [gate.scan_line(cfg, v, "pitfall", 200) for v in found["pitfalls"]]
         checks = [gate.scan_line(cfg, v, "verify", 200) for v in found["checks"]]
+        origin, was, pinned = procfmt.kept(vaultfmt.parse_frontmatter(old)[0] if old else {})
+        now = "test" if procverify.tested(steps, checks, ctx.commands) else "none"
         text = procfmt.procedure_text(
             title, today(), ctx.seg.sid[:8], steps, found["triggers"], found["repos"],
-            verified="test" if procverify.tested(steps, checks, ctx.commands) else "none",
-            when=when, pitfalls=pitfalls, checks=checks,
+            origin=origin, verified=procfmt.rewritten(was, now),
+            when=when, pitfalls=pitfalls, checks=checks, pinned=pinned,
         )  # fmt: skip
         writegate.check_length(text, "procedure")
     except Refused:

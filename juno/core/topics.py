@@ -552,6 +552,7 @@ def render(
     budget: int,
     used: int = 0,
     again: frozenset[str] = frozenset(),
+    review: frozenset[str] = frozenset(),
 ) -> str:
     rules: list[str] = []
     notes: list[str] = []
@@ -565,6 +566,8 @@ def render(
             block = topic_block(view, name, relpath)
         elif name.startswith(PROCEDURE_PREFIX):
             block = procedure_block(view, relpath)
+            if block and name[len(PROCEDURE_PREFIX) :] in review:
+                block = block.replace("] ", "] (needs review: its last runs failed) ", 1)
         elif len(hit) > 3:
             block = pitfall_block(view, hit[3])
         else:

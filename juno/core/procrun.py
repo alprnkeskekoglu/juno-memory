@@ -1,0 +1,134 @@
+"""Did a procedure that fired or was invoked this segment work, and what fixed it if not.
+
+A run is judged on the segment's Bash commands that can run a step (not look-around commands,
+not Juno's own verbs), with the grounding a new procedure gets (`procverify`):
+- `failed`: the last run of a step or check that ran failed;
+- `ok`: the steps that ran meet the write bar and none failed;
+- `unused`: too few ran (it fired, nobody followed it);
+- `repaired`: a step broke and a different command fixed it, so the text is wrong; the run
+  neither earns nor counts for review, and the card run is told the fix.
+A run counts once per segment; a later card of the segment never turns ok or failed into unused.
+"""
+
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from juno.core import cmdseq, procfmt, procverify
+
+Command = tuple[str, bool]
+Run = tuple[str, str, bool]  # (as typed, collapsed text, failed)
+STEP_RE = re.compile(r"^\d+\.\s+(.+)$", re.M)
+STEPS_RE = re.compile(r"^##\s+Steps\s*$(.*?)(?=^##\s|\Z)", re.M | re.S | re.I)
+JUDGED = ("ok", "failed")
+KEEP = 10
+
+
+def steps_of(body: str) -> list[str]:
+    """The numbered steps, under `## Steps` or in a legacy file's bare list."""
+    found = STEPS_RE.search(body)
+    return STEP_RE.findall(found.group(1) if found else body)
+
+
+def ran(commands: Sequence[Run]) -> list[Run]:
+    """Commands that can run a step: not look-around (`cat`, `grep`), not Juno's own verbs,
+    which quote the steps they write."""
+    return [
+        (raw, text, failed)
+        for raw, text, failed in commands
+        if cmdseq.counts(raw) and not cmdseq.shape(raw).startswith("juno")
+    ]
+
+
+CODE_RE = re.compile(r"`([^`]+)`")
+
+
+def wanted(step: str) -> set[str]:
+    return {s for s in (cmdseq.shape(code) for code in CODE_RE.findall(step)) if s}
+
+
+def step_parts(step: str, raw: str) -> set[str]:
+    """The parts of `raw` that run `step`, as typed (the whole command for a plain step)."""
+    shapes = wanted(step)
+    if not shapes:
+        return {" ".join(raw.split())}
+    return {" ".join(t) for t in cmdseq.parts(raw) if cmdseq.part_shape(t) in shapes}
+
+
+def runs_step(step: str, raw: str, text: str) -> bool:
+    """A step naming a command in backticks is run only by a command of that shape; a plain
+    step falls back to the token match new procedures are grounded with."""
+    shapes = wanted(step)
+    if shapes:
+        return bool(shapes & cmdseq.shapes(raw))
+    return procverify.matches(step, text)
+
+
+def last_run(step: str, commands: Sequence[Run]) -> Command | None:
+    for raw, text, failed in reversed(commands):
+        if runs_step(step, raw, text):
+            return text, failed
+    return None
+
+
+def outcome(
+    steps: Sequence[str],
+    checks: Sequence[str],
+    commands: Sequence[Run],
+    min_grounded: int = 2,
+    share: float = 0.5,
+) -> str:
+    """`failed` when a step or check that ran last failed; `ok` when the steps that ran meet the
+    same bar as a new procedure; else `unused`."""
+    counted = ran(commands)
+    step_runs = [last_run(s, counted) for s in steps]
+    runs = [r for r in [*step_runs, *(last_run(c, counted) for c in checks)] if r]
+    if any(failed for _, failed in runs):
+        return "failed"
+    hit = sum(1 for r in step_runs if r)
+    if hit and hit >= min(min_grounded, len(steps)) and hit >= share * len(steps):
+        return "ok"
+    return "unused"
+
+
+def repairs(steps: Sequence[str], commands: Sequence[Run]) -> list[tuple[int, str, str]]:
+    """(step number, failed command, the different command that fixed it) per broken step.
+    The fix must run the step too, with the step's own part changed: the same part rerun after
+    an edit means the code was fixed, not the procedure."""
+    pairs = cmdseq.fix_pairs([(raw, failed) for raw, _, failed in commands])
+    out: list[tuple[int, str, str]] = []
+    for number, step in enumerate(steps, 1):
+        for failed, fixed in pairs:
+            broke, cure = commands[failed], commands[fixed]
+            if not (runs_step(step, *broke[:2]) and runs_step(step, *cure[:2])):
+                continue
+            if not step_parts(step, broke[0]) & step_parts(step, cure[0]):
+                out.append((number, broke[1], cure[1]))
+                break
+    return out
+
+
+def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Add or replace this segment's run, newest last, at most KEEP."""
+    old = next((r for r in runs if r.get("sid") == row["sid"]), None)
+    if old and old.get("outcome") in JUDGED and row["outcome"] == "unused":
+        row = {**row, "outcome": old["outcome"], "sha": old.get("sha")}
+    kept = [r for r in runs if r.get("sid") != row["sid"]]
+    return [*kept, row][-KEEP:]
+
+
+def review(runs: Sequence[Mapping[str, Any]], fails: int = 2) -> bool:
+    """The last `fails` judged runs all failed on the same text: nobody patched it between."""
+    judged = [r for r in runs if r.get("outcome") in JUDGED][-fails:]
+    if len(judged) < fails or any(r["outcome"] != "failed" for r in judged):
+        return False
+    return len({r.get("sha") for r in judged}) == 1
+
+
+def earned(runs: Sequence[Mapping[str, Any]], sha: str) -> bool:
+    """A clean run of the current text: what lets an unverified procedure be model-invoked."""
+    return any(r.get("outcome") == "ok" and r.get("sha") == sha for r in runs)
+
+
+def checks_of(body: str) -> list[str]:
+    return procfmt.section(body, "Verification")

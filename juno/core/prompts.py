@@ -49,6 +49,17 @@ def strip_pastes(prompt: str | None) -> str:
     return "\n".join(line for line in text.splitlines() if not LOG_LINE_RE.match(line)).strip()
 
 
+SKILL_RE = re.compile(
+    r"^\s*/juno-([a-z0-9][a-z0-9-]{0,79})(?![\w-])|<command-name>\s*/?juno-([a-z0-9][a-z0-9-]{0,79})\s*</command-name>"
+)
+
+
+def invoked_skill(prompt: object) -> str:
+    """The slug of a `/juno-<slug>` skill the user typed, or `""`."""
+    found = SKILL_RE.search(prompt[:2000]) if isinstance(prompt, str) else None
+    return (found.group(1) or found.group(2)) if found else ""
+
+
 LEARN_RE = re.compile(
     r"^\s*/juno:learn(?![\w-])|<command-name>\s*/?juno:learn\s*</command-name>", re.I
 )

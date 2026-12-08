@@ -89,6 +89,8 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     pins = pins_for(cfg, seg)
     if prompts.is_learn_command(prompt):
         ledgerio.record(cfg, seg, {"ev": "learn_cmd", "pid": payload.get("prompt_id")})
+    if prompts.invoked_skill(prompt):
+        ledgerio.record(cfg, seg, {"ev": "proc_used", "slug": prompts.invoked_skill(prompt)})
     if prompts.is_synthetic(prompt):
         status.update(cfg, seg)
         return output(cfg, "UserPromptSubmit", pins) if pins else None

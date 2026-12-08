@@ -442,12 +442,19 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         + dv.learning_checks(rows, pending, now, writes)
         + doctor_learning.drop_checks(rows, now)
         + skill_checks(cfg)
+        + review_checks(cfg)
         + dv.staged_checks(held, now)
     )
 
 
+def review_checks(cfg: config.Config) -> list[Check]:
+    from juno.adapters import procrunio
+
+    return doctor_learning.review_checks(sorted(procrunio.reviewing(cfg)))
+
+
 def skill_checks(cfg: config.Config) -> list[Check]:
-    from juno.adapters import skillsync
+    from juno.adapters import skillsync  # late: doctor reads it only here
 
     data = skillsync.load(cfg)
     skipped = [str(s) for s in data.get("skipped") or []]

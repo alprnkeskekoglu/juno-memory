@@ -6,6 +6,7 @@ card run writes until it knows them. Exported skills (later phases) key off `ver
 """
 
 import re
+from collections.abc import Mapping
 
 ORIGINS = ("session", "notes", "web", "folder")
 VERIFIED = ("test", "user", "none")
@@ -26,6 +27,7 @@ def procedure_text(
     when: str = "",
     pitfalls: list[str] | None = None,
     checks: list[str] | None = None,
+    pinned: bool = False,
 ) -> str:
     """A legacy file (no `when`, pitfalls or checks) keeps its bare numbered list, so a card run
     that rewrites one changes nothing else."""
@@ -40,6 +42,8 @@ def procedure_text(
         fields["triggers"] = f"[{', '.join(triggers)}]"
     if repos:
         fields["repos"] = f"[{', '.join(repos)}]"
+    if pinned:
+        fields["pinned"] = "true"
     head = "---\n" + "".join(f"{k}: {v}\n" for k, v in fields.items()) + "---\n"
     numbered = "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1))
     if not (pitfalls or checks):
@@ -64,3 +68,23 @@ def section(body: str, name: str) -> list[str]:
         if inside and line.startswith("- "):
             out.append(line[2:].strip())
     return out
+
+
+def stronger(one: str, two: str) -> str:
+    """The stronger verified level: test > user > none."""
+    order = {"test": 2, "user": 1}
+    return max(one, two, key=lambda v: order.get(v, 0)) if one or two else ""
+
+
+def kept(fields: Mapping[str, object]) -> tuple[str, str, bool]:
+    """What a rewrite keeps from the file it replaces: origin, verified level, pin."""
+    return (
+        str(fields.get("origin") or ""),
+        str(fields.get("verified") or ""),
+        str(fields.get("pinned") or "").casefold() == "true",
+    )
+
+
+def rewritten(was: str, now: str) -> str:
+    """The level of a rewritten text: a user's word carries over, a test only when rerun."""
+    return stronger("user" if was == "test" else was, now)

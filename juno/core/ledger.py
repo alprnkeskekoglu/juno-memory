@@ -91,6 +91,8 @@ class Segment:
         self.last_repo: str | None = None
         self.packs: dict[str, str] = {}
         self.topics_fired: set[str] = set()
+        self.procs_fired: set[str] = set()  # procedure slugs injected by their triggers
+        self.procs_used: set[str] = set()  # procedure slugs invoked as /juno-<slug> skills
         self.full_packs = 0
         self.raw_prompts: dict[str, str] = {}
         self.synthetic: set[str] = set()
@@ -351,6 +353,14 @@ class Segment:
     def on_topic_fired(self, rec: Record) -> None:
         if isinstance(rec.get("slug"), str) and rec["slug"]:
             self.topics_fired.add(rec["slug"])
+
+    def on_proc_fired(self, rec: Record) -> None:
+        if isinstance(rec.get("slug"), str) and rec["slug"]:
+            self.procs_fired.add(rec["slug"][:80])
+
+    def on_proc_used(self, rec: Record) -> None:
+        if isinstance(rec.get("slug"), str) and rec["slug"]:
+            self.procs_used.add(rec["slug"][:80])
 
     def on_learn_cmd(self, rec: Record) -> None:
         self.learn_pid = str(rec.get("pid") or "-")[:40]

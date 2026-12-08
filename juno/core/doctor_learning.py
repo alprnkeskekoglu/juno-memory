@@ -33,6 +33,14 @@ def skill_checks(owned: Sequence[str], skipped: Sequence[str], export: bool) -> 
     return out
 
 
+def review_checks(review: Sequence[str]) -> list[Check]:
+    """Procedures whose last runs failed on the same text."""
+    if not review:
+        return []
+    names = ", ".join(f"procedures/{s}.md" for s in sorted(review))
+    return [("WARN", "procedures", f"last runs failed, fix or archive: {names}")]
+
+
 def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
     recent = [r for r in rows if now - num(r.get("t")) <= WINDOW]
     drops: dict[str, Counter[str]] = {}

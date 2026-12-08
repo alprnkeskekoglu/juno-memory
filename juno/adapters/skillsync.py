@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import fs, store, vaultview
+from juno.adapters import fs, procrunio, store, vaultview
 from juno.core import skillfmt, vaultfmt
 
 MANIFEST = "skills.json"
@@ -61,6 +61,9 @@ def signature(cfg: config.Config) -> str:
         str(cfg.get_bool("skills", "export")),
         str(cfg.get_int("skills", "max_exported")),
     ]
+    with contextlib.suppress(OSError):
+        stat = os.stat(procrunio.path(cfg))
+        parts.append(f"runs:{stat.st_mtime_ns}:{stat.st_size}")
     try:
         for name in sorted(os.listdir(folder)):
             if name.endswith(".md"):
@@ -71,13 +74,13 @@ def signature(cfg: config.Config) -> str:
     return "|".join(parts)
 
 
-def invocable(cfg: config.Config, verified: str) -> bool:
+def invocable(cfg: config.Config, verified: str, earned: bool, review: bool) -> bool:
     mode = cfg.get_str("skills", "model_invocation")
+    if mode == "never" or review:
+        return False
     if mode == "always":
         return True
-    if mode == "never":
-        return False
-    return verified == "test"  # earned: a tested flow at once, the rest after a clean run (later)
+    return verified == "test" or earned  # earned: tested at once, the rest after a clean run
 
 
 def wanted(cfg: config.Config) -> dict[str, str]:
@@ -97,7 +100,8 @@ def wanted(cfg: config.Config) -> dict[str, str]:
         if not text or vaultfmt.hidden_reason(rel, text, retired):
             continue
         fields, _ = vaultfmt.parse_frontmatter(text)
-        if str(fields.get("verified") or "") not in EXPORTED:
+        won = procrunio.earned(cfg, name[:-3], text)
+        if str(fields.get("verified") or "") not in EXPORTED and not won:
             continue
         if str(fields.get("status") or "") == "archived":
             continue
@@ -105,14 +109,17 @@ def wanted(cfg: config.Config) -> dict[str, str]:
         ranked.append((pinned, str(fields.get("updated") or ""), name[:-3], text))
     ranked.sort(key=lambda r: (r[0], r[1]), reverse=True)
     out: dict[str, str] = {}
+    review = procrunio.reviewing(cfg)
     for _, _, slug, text in ranked[: cfg.get_int("skills", "max_exported")]:
         fields, _ = vaultfmt.parse_frontmatter(text)
+        verified = str(fields.get("verified") or "")
         out[slug] = skillfmt.render(
             slug,
             f"procedures/{slug}.md",
             text,
-            invocable(cfg, str(fields.get("verified") or "")),
+            invocable(cfg, verified, procrunio.earned(cfg, slug, text), slug in review),
             cfg.get_int("skills", "description_chars"),
+            slug in review,
         )
     return out
 

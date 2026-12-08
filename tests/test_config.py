@@ -19,7 +19,7 @@ thresholds.hook_error_repeat thresholds.hook_error_window_hours thresholds.fire_
 retention.backup_days retention.shadow_days retention.asks_days retention.usage_days retention.arm_segments_days retention.error_log_bytes privacy.allow_prefixes privacy.names shadow.enabled shadow.budget_ms
 handoff.mode handoff.model handoff.budget_usd handoff.daily_budget_usd handoff.min_run_usd
 handoff.timeout_seconds handoff.digest_chars handoff.ticket_chars handoff.extract handoff.precompact handoff.claude_bin handoff.launch_path
-procedures.min_grounded procedures.grounded_share
+procedures.min_grounded procedures.grounded_share procedures.review_fails
 skills.export skills.max_exported skills.description_chars skills.model_invocation
 recall.auto
 threads.scan threads.stale_days threads.keep_days threads.gh threads.gh_owner threads.gh_calls

@@ -15,7 +15,7 @@ from juno.adapters import (
     voiceio,
 )
 from juno.adapters.vaultview import DiskVault
-from juno.core import packs, rank, toolrec, vaultfmt
+from juno.core import packs, prompts, rank, toolrec, vaultfmt
 from juno.core.ledger import Record, Segment
 from juno.core.redact import chunks
 from juno.handlers import delivery
@@ -137,6 +137,13 @@ def record_answers(cfg: config.Config, seg: Segment, payload: dict[str, Any]) ->
         asklog.append(cfg.state, seg.sid, tid, rows)
 
 
+def skill_slug(tool: object, tool_in: dict[str, Any]) -> str:
+    """The procedure behind a `juno-<slug>` skill the model invoked, or `""`."""
+    name = str(tool_in.get("skill") or tool_in.get("command") or "") if tool == "Skill" else ""
+    name = name.strip().lstrip("/").rsplit(":", 1)[-1]
+    return prompts.invoked_skill("/" + name) if name.startswith("juno-") else ""
+
+
 def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None:
     agentcalls.clear(cfg, payload)
     sid = payload.get("session_id")
@@ -153,6 +160,9 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
     voiceio.collect(cfg, seg, payload, tool, tool_in)
     if payload.get("agent_id"):
         return None
+    slug = skill_slug(tool, tool_in)
+    if slug:
+        ledgerio.record(cfg, seg, {"ev": "proc_used", "slug": slug})
     if tool == toolrec.ASK_TOOL:
         record_answers(cfg, seg, payload)
     view = DiskVault(cfg)
