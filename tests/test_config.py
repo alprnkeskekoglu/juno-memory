@@ -8,7 +8,7 @@ SPEC_KEYS = """
 runtime.python runtime.plugin_root paths.vault paths.state paths.claude_dir
 language.preset language.correction_cues language.decision_cues language.user_cues language.self_cues language.stopwords
 jira.base_url jira.prefixes jira.projects jira.no_ticket_branches repos.roots repos.overview_roots
-repos.exclude caps.hook_output_chars caps.core_chars caps.global_rules_chars caps.global_rule_lines
+repos.exclude repos.ignore_paths caps.hook_output_chars caps.core_chars caps.global_rules_chars caps.global_rule_lines
 caps.scoped_rule_lines caps.overview_chars caps.pack_chars caps.max_full_packs caps.last_message_chars
 caps.stub_excerpt_chars caps.quote_min_chars caps.run_max caps.rule_max_chars caps.overview_cards caps.pack_cards
 caps.pack_threads_chars caps.pack_knowledge_chars caps.subagent_chars caps.subagent_global_rules_chars caps.pinned_rules_chars
@@ -19,8 +19,8 @@ thresholds.hook_error_repeat thresholds.hook_error_window_hours thresholds.fire_
 retention.backup_days retention.shadow_days retention.asks_days retention.usage_days retention.arm_segments_days retention.error_log_bytes privacy.allow_prefixes privacy.names shadow.enabled shadow.budget_ms
 handoff.mode handoff.model handoff.budget_usd handoff.daily_budget_usd handoff.min_run_usd
 handoff.timeout_seconds handoff.digest_chars handoff.ticket_chars handoff.extract handoff.precompact handoff.claude_bin handoff.launch_path
-threads.scan threads.stale_days threads.gh threads.gh_owner threads.gh_calls
-threads.gh_timeout_seconds links.linked_block keys.weight keys.model packs.purpose packs.ranked_trim decay.window_days
+threads.scan threads.stale_days threads.keep_days threads.gh threads.gh_owner threads.gh_calls
+threads.gh_timeout_seconds triggers.stoplist triggers.warn_share triggers.refuse_share triggers.min_prompts links.linked_block keys.weight keys.model packs.purpose packs.ranked_trim decay.window_days
 self.max_lines self.max_chars self.stretch_lines self.stretch_chars self.inject autonomy.auto autonomy.kinds autonomy.promote_days autonomy.promote_days_global caps.prefs_lines caps.prefs_chars
 stale.auto_fix stale.weekday stale.start_hour stale.end_hour stale.model stale.file_budget_usd
 stale.run_budget_usd stale.timeout_seconds stale.max_files stale.max_changes_per_file

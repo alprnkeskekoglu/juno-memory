@@ -60,11 +60,15 @@ AUTH_RE = re.compile(
 URL_CREDENTIALS_RE = re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s/:@\"'`]+:)([^\s/@\"'`]+)(?=@)")
 SAS_RE = re.compile(r"(?i)(?<=[?&])(sig=)([^&\s#<>\"'`)]{16,})")
 BASIC_RE = re.compile(r"\b(Basic\s+)([A-Za-z0-9+/]{12,}={0,2})(?![A-Za-z0-9+/=])")
-TICKET_SHAPE_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,9}-[0-9]+")
+TICKET_SHAPE_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,9}-[0-9]+")  # slug and scope policy
+TICKET_KEY_RE = re.compile(r"[A-Z][A-Z0-9]{1,9}-[0-9]{1,6}")  # a value kept as a ticket key (#62)
 
 
 PLACEHOLDER_RE = re.compile(
-    r"(?i)[x*.#_-]{3,}|change[_-]?me|placeholder|redacted|(?:your|my|example|dummy|fake|sample)[_-].+"
+    r"(?i)[x*.#_-]{3,}|change[_-]?me|placeholder|redacted"
+    # a placeholder word after the prefix, letters only: `my-Zq8v...` is a secret, not a placeholder
+    r"|(?:your|my|example|dummy|fake|sample)[_-][a-z_-]*"
+    r"(?:key|token|secret|pass(?:word)?|here|value)[a-z_-]*"
 )
 ENV_NAME_RE = re.compile(r"[A-Z][A-Z]*(?:_[A-Z]+)+")
 PLACEHOLDER_STARTS = ("$", "<", "{", "%", "(", "[")
@@ -73,13 +77,13 @@ PLACEHOLDER_STARTS = ("$", "<", "{", "%", "(", "[")
 def assign_value_is_secret(value: str) -> bool:
     if (
         value.startswith(PLACEHOLDER_STARTS)
-        or TICKET_SHAPE_RE.fullmatch(value)
+        or TICKET_KEY_RE.fullmatch(value)
         or PLACEHOLDER_RE.fullmatch(value)
         or ENV_NAME_RE.fullmatch(value)
     ):
         return False
     mixed = re.search(r"[0-9]", value) is not None and re.search(r"[A-Za-z]", value) is not None
-    return (len(value) >= 12 and mixed) or len(value) >= 20
+    return (len(value) >= 8 and mixed) or len(value) >= 20  # the key already names a secret (#62)
 
 
 def url_password_is_secret(value: str) -> bool:

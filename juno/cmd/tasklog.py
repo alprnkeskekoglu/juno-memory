@@ -7,7 +7,7 @@ from juno.adapters import checks, gate, taskio, vault
 from juno.cmd import backlog, write
 from juno.cmd.common import say
 from juno.core import taskdigest, writegate
-from juno.core.errors import Refused
+from juno.core.errors import CAP, CONFLICT, EVIDENCE, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
 from juno.core.taskrows import Row
 
@@ -18,7 +18,7 @@ FIELDS = frozenset({"section", "key", "line"})
 
 def clean_row(cfg: config.Config, section: object, key: object, line: object) -> Row:
     if not (isinstance(section, str) and isinstance(key, str) and isinstance(line, str)):
-        raise Refused("section, key and line must be strings")
+        raise Refused("section, key and line must be strings", FORMAT)
     taskdigest.check_section(section)
     taskdigest.check_key(key)
     taskdigest.check_text(line)
@@ -29,20 +29,20 @@ def parse_batch(cfg: config.Config, raw: str) -> list[Row]:
     text = backlog.read_body_text(cfg, raw, "--batch-file", MAX_BYTES)
     lines = text.splitlines()
     if not lines:
-        raise Refused("--batch-file has no rows")
+        raise Refused("--batch-file has no rows", MISSING)
     if len(lines) > MAX_ROWS:
-        raise Refused(f"--batch-file has {len(lines)} rows; at most {MAX_ROWS}")
+        raise Refused(f"--batch-file has {len(lines)} rows; at most {MAX_ROWS}", CAP)
     rows: list[Row] = []
     for number, line in enumerate(lines, 1):
         try:
             if not line.strip():
-                raise Refused("blank line")
+                raise Refused("blank line", FORMAT)
             try:
                 data = json.loads(line)
             except ValueError:
-                raise Refused("not valid JSON") from None
+                raise Refused("not valid JSON", FORMAT) from None
             if not isinstance(data, dict) or set(data) != FIELDS:
-                raise Refused('must be an object with exactly "section", "key" and "line"')
+                raise Refused('must be an object with exactly "section", "key" and "line"', FORMAT)
             rows.append(clean_row(cfg, data["section"], data["key"], data["line"]))
         except Refused as error:
             raise Refused(f"--batch-file row {number}: {error}", error.code, error.kind) from None
@@ -51,7 +51,8 @@ def parse_batch(cfg: config.Config, raw: str) -> list[Row]:
         pair = (row.section, row.key)
         if pair in seen:
             raise Refused(
-                f"--batch-file row {number}: section {row.section!r} key {row.key!r} appears twice"
+                f"--batch-file row {number}: section {row.section!r} key {row.key!r} appears twice",
+                CONFLICT,
             )
         seen.add(pair)
     return rows
@@ -61,10 +62,10 @@ def rows_from(cfg: config.Config, args: argparse.Namespace) -> list[Row]:
     single = [args.section, args.entry, args.text]
     if args.batch_file:
         if any(v is not None for v in single):
-            raise Refused("--batch-file cannot be combined with --section, --key or a line")
+            raise Refused("--batch-file cannot be combined with --section, --key or a line", USAGE)
         return parse_batch(cfg, args.batch_file)
     if any(v is None for v in single):
-        raise Refused("give --section, --key and a line, or --batch-file")
+        raise Refused("give --section, --key and a line, or --batch-file", USAGE)
     return [clean_row(cfg, args.section, args.entry, args.text)]
 
 
@@ -72,14 +73,14 @@ def evidence_for(cfg: config.Config, seg: Segment, key: str, raw: str | None) ->
     kind = gate.anchor(cfg, seg, raw, user_only=False)
     if kind.startswith("user ") or kind == f"ticket {key}":
         return kind
-    raise Refused(f"evidence must be {taskdigest.ALLOWED.format(key=key)}; got {kind}")
+    raise Refused(f"evidence must be {taskdigest.ALLOWED.format(key=key)}; got {kind}", EVIDENCE)
 
 
 def run_log(cfg: config.Config, key: str, args: argparse.Namespace) -> int:
     try:
         seg = write.guard(cfg)
         if vault.status(cfg.vault) != "juno":
-            raise Refused(f"no Juno vault at {cfg.vault}; run juno init")
+            raise Refused(f"no Juno vault at {cfg.vault}; run juno init", MISSING)
         rows = rows_from(cfg, args)
         evidence = evidence_for(cfg, seg, key, args.evidence)
         day = time.strftime("%Y-%m-%d")

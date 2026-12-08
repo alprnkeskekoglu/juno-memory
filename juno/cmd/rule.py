@@ -4,12 +4,12 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, staging, store
+from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, staging, store, triggervet
 from juno.adapters import status as status_io
 from juno.cmd import write
 from juno.cmd.write import Refused
 from juno.core import candidates, fold, nativememory, rulepolicy, staged, topics
-from juno.core.errors import LENGTH
+from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, LENGTH, MISSING, USAGE
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry, rule_entries, rule_scope, set_pinned
 
@@ -103,9 +103,19 @@ def added(cfg: config.Config, seg: Segment, scope: str, rule: str, candidate: st
     status_io.update(cfg, seg, rule={"scope": scope, "text": rule})
 
 
+def vetted_triggers(cfg: config.Config, raw: str | None) -> str | None:
+    """`--triggers` / `--add` with the stoplist words dropped (#67); None stays None."""
+    if raw is None:
+        return None
+    vetted = triggervet.vet(cfg, rulepolicy.clean_triggers(raw, write.preset(cfg)))
+    triggervet.report(vetted)
+    return ", ".join(vetted.kept)
+
+
 def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     scope = rulepolicy.parse_scope(args.scope)
+    args.triggers = vetted_triggers(cfg, args.triggers)
     rule = rule_text(cfg, args.rule)
     quote = write.clean_line(cfg, fold.nfc(args.quote), "quote")
     pid = write.match_quote(cfg, seg, quote, rule)
@@ -222,7 +232,9 @@ def do_pin(cfg: config.Config, args: argparse.Namespace) -> int:
         text = read(cfg, scope.relpath)
         entry = rulepolicy.entry_at(text, scope.relpath, args.index)
         if entry.text is None:
-            raise Refused(f"rule {args.index} in {scope.relpath} is not a well-formed rule line")
+            raise Refused(
+                f"rule {args.index} in {scope.relpath} is not a well-formed rule line", FORMAT
+            )
         write.match_quote(cfg, seg, quote, entry.text)
         if entry.pinned == pin:
             state = "already pinned" if pin else "not pinned"
@@ -236,14 +248,17 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     source = rulepolicy.parse_source(args.source)
     target = rulepolicy.parse_scope(args.target)
     if source.relpath == target.relpath:
-        raise Refused("--from and --to are the same scope")
+        raise Refused("--from and --to are the same scope", CONFLICT)
+    args.triggers = vetted_triggers(cfg, args.triggers)
     quote = write.clean_line(cfg, fold.nfc(args.quote), "quote")
     preset = write.preset(cfg)
     with write.locked(cfg):
         src_text = read(cfg, source.relpath)
         entry = rulepolicy.entry_at(src_text, source.relpath, args.index)
         if entry.text is None:
-            raise Refused(f"rule {args.index} in {source.relpath} is not a well-formed rule line")
+            raise Refused(
+                f"rule {args.index} in {source.relpath} is not a well-formed rule line", FORMAT
+            )
         named = [target.name.split(":", 1)[-1]]
         if args.triggers:
             named += rulepolicy.clean_triggers(args.triggers, preset)
@@ -253,7 +268,8 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         if caps_hit(cfg, target, dst_text, entry.text):
             raise Refused(
                 f"the rule is already present in {target.relpath}; remove it from "
-                f"{source.relpath} with `juno rule remove`"
+                f"{source.relpath} with `juno rule remove`",
+                CONFLICT,
             )
         write_text(
             cfg, target.relpath, rulepolicy.append_line(dst_text, target.name, entry.line, triggers)
@@ -281,7 +297,8 @@ def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     scope = rulepolicy.parse_scope(args.scope)
     if not scope.name.startswith("topic:"):
-        raise Refused("triggers belong to topic:<slug> scopes only")
+        raise Refused("triggers belong to topic:<slug> scopes only", USAGE)
+    args.add = vetted_triggers(cfg, args.add)
     added_triggers = rulepolicy.clean_triggers(args.add, write.preset(cfg))
     quote = write.clean_line(cfg, fold.nfc(args.quote), "quote")
     words = " ".join([*added_triggers, scope.name[len("topic:") :]])
@@ -290,7 +307,8 @@ def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
         if not os.path.exists(vault_path(cfg, scope.relpath)):
             raise Refused(
                 f"{scope.relpath} does not exist; create it with "
-                f"`juno rule add --scope {scope.name} --triggers ...`"
+                f"`juno rule add --scope {scope.name} --triggers ...`",
+                MISSING,
             )
         text = read(cfg, scope.relpath)
         triggers = rulepolicy.topic_triggers(scope.name, text, args.add, write.preset(cfg)) or []
@@ -361,7 +379,7 @@ def accept_one(cfg: config.Config, item: queues.Item) -> Accepted:
     if imported(item):
         source = str(item.get("source") or "")
         if not nativememory.SOURCE_RE.match(source):
-            raise Refused(f"rule candidate {item['id']} has no valid import source")
+            raise Refused(f"rule candidate {item['id']} has no valid import source", MISSING)
         text = read(cfg, scope.relpath)
         line = rulepolicy.import_line(write.today(), rule, source)
         present = caps_hit(cfg, scope, text, rule)
@@ -371,7 +389,7 @@ def accept_one(cfg: config.Config, item: queues.Item) -> Accepted:
     quote = write.clean_line(cfg, fold.nfc(str(item.get("quote") or "")), "quote")
     pid = str(item.get("pid") or "")
     if not pid or len(pid) > 8 or not all(c.isalnum() or c in "_-" for c in pid):
-        raise Refused(f"rule candidate {item['id']} has no source prompt id")
+        raise Refused(f"rule candidate {item['id']} has no source prompt id", EVIDENCE)
     sid = item.get("sid")
     if sid and ledgerio.exists(cfg, sid):
         folded = fold.fold(quote, write.preset(cfg))
@@ -379,7 +397,8 @@ def accept_one(cfg: config.Config, item: queues.Item) -> Accepted:
         if not any(folded in fold.fold(t, write.preset(cfg)) for t in sources):
             raise Refused(
                 f"the quote of rule candidate {item['id']} is no longer a verbatim part of "
-                f"prompt {pid} of segment {item.get('seg8')}"
+                f"prompt {pid} of segment {item.get('seg8')}",
+                EVIDENCE,
             )
     text = read(cfg, scope.relpath)
     raw = (
@@ -400,10 +419,10 @@ def accept_triggers(cfg: config.Config, item: queues.Item) -> str:
     rel = str(item.get("file") or "")
     name = rel[len("knowledge/") :]
     if not rel.startswith("knowledge/") or not topics.KNOWLEDGE_RE.match(name):
-        raise Refused(f"candidate {item['id']} names no knowledge file")
+        raise Refused(f"candidate {item['id']} names no knowledge file", MISSING)
     text = read(cfg, rel)
     if not text:
-        raise Refused(f"{rel} is gone; reject candidate {item['id']}")
+        raise Refused(f"{rel} is gone; reject candidate {item['id']}", MISSING)
     wanted = [t for t in item.get("triggers") or [] if isinstance(t, str)]
     merged = knowledgetriggers.merged_triggers(cfg, text, wanted)
     if merged == knowledgetriggers.merged_triggers(cfg, text, []):
@@ -417,7 +436,7 @@ def select(
 ) -> tuple[list[str], list[queues.Item]]:
     """Ids and items named by ids (`--batch` is settled by `import_settle`)."""
     if not args.ids:
-        raise Refused(f"give candidate ids or --batch {nativememory.BATCH}")
+        raise Refused(f"give candidate ids or --batch {nativememory.BATCH}", USAGE)
     ids = queues.clean_ids(queues.RULES, args.ids)
     return ids, queues.pending_by_id(queue, queues.RULES, ids)
 
@@ -436,7 +455,8 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
         elif not write.chosen(cfg, seg, args.batch):
             raise Refused(
                 f"the user did not choose {args.batch} in this segment: the option label "
-                f"'Accept all {args.batch}' must be an AskUserQuestion answer the user chose"
+                f"'Accept all {args.batch}' must be an AskUserQuestion answer the user chose",
+                EVIDENCE,
             )
         replayed = [i for i in items if candidates.is_staged(i)]
         items = [i for i in items if not candidates.is_staged(i)]
@@ -464,7 +484,7 @@ def settle_batch(cfg: config.Config, args: argparse.Namespace) -> int:
     from juno.cmd import import_settle  # late: import_settle builds on this module
 
     if args.ids:
-        raise Refused("give ids or --batch, not both")
+        raise Refused("give ids or --batch, not both", USAGE)
     return import_settle.do(cfg, argparse.Namespace(action=args.action, ids=[]))
 
 

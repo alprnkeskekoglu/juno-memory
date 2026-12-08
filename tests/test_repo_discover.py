@@ -52,3 +52,68 @@ class AutoDetect(SandboxCase):
     def test_a_recorded_repo_whose_folder_is_gone_resolves_to_nothing(self) -> None:
         knownrepos.record(self.cfg, "ghost", os.path.join(self.sb.home, "ghost"))
         self.assertIsNone(repos.repo_dir(self.cfg, "ghost"))
+
+
+class ScratchRepos(AutoDetect):
+    """#66: scratch clones and worktrees under home are not recorded; gone ones are pruned."""
+
+    def set_ignore(self, *globs: str) -> None:
+        path = self.sb.config
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        line = "ignore_paths = [%s]\n" % ", ".join(f'"{g}"' for g in globs)
+        text = (
+            text.replace("[repos]\n", "[repos]\n" + line, 1)
+            if "[repos]\n" in text
+            else (text + "\n[repos]\n" + line)
+        )
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_ignore_paths_glob_skips_a_worktree_folder(self) -> None:
+        self.set_ignore("**/_worktrees/**")
+        svc = self.repo("x", "_worktrees", "svc")
+        self.assertIsNone(repos.detect_repo(self.cfg, svc))
+        self.assertEqual(knownrepos.read(self.cfg), {})
+
+    def test_ignore_paths_with_a_home_glob(self) -> None:
+        self.set_ignore("~/tools/**")
+        svc = self.repo("tools", "svc")
+        self.assertIsNone(repos.detect_repo(self.cfg, svc))
+        other = self.repo("work", "svc")
+        self.assertEqual(repos.detect_repo(self.cfg, other), ("svc", other))
+
+    def test_a_clone_under_a_dot_folder_in_home_is_scratch(self) -> None:
+        clone = self.repo(".scan-src.ab12", "repo")
+        self.assertIsNone(repos.detect_repo(self.cfg, clone))
+        self.assertEqual(knownrepos.read(self.cfg), {})
+
+    def test_a_real_repo_is_still_recorded(self) -> None:
+        self.set_ignore("**/_worktrees/**")
+        svc = self.repo("projects-x", "svc")
+        self.assertEqual(repos.detect_repo(self.cfg, svc), ("svc", svc))
+        self.assertIn("svc", knownrepos.read(self.cfg))
+
+    def test_prune_drops_a_gone_repo_and_logs_it(self) -> None:
+        import shutil
+
+        a = self.repo("work", "a")
+        b = self.repo("work", "b")
+        repos.detect_repo(self.cfg, a)
+        repos.detect_repo(self.cfg, b)
+        shutil.rmtree(b)
+        self.assertEqual(knownrepos.prune(self.cfg), ["b"])
+        self.assertEqual(sorted(knownrepos.read(self.cfg)), ["a"])
+        self.assertEqual([r["name"] for r in knownrepos.pruned(self.cfg, 0)], ["b"])
+        self.assertEqual(knownrepos.prune(self.cfg), [])
+
+    def test_session_start_prune_clears_the_doctor_warning(self) -> None:
+        from juno.adapters import prune
+        from juno.cmd import doctor_health
+
+        knownrepos.record(self.cfg, "repo", os.path.join(self.sb.home, ".scan-src.x", "repo"))
+        self.assertEqual(doctor_health.repo_root_checks(self.cfg)[0][0], "WARN")
+        prune.prune_state(self.cfg)
+        checks = doctor_health.repo_root_checks(self.cfg)
+        self.assertEqual([c[0] for c in checks], ["INFO"])
+        self.assertIn("1 auto-detected repos dropped", checks[0][2])

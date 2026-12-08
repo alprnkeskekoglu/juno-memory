@@ -5,9 +5,9 @@ import sys
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import stalescan
+from juno.adapters import stalerun, stalescan
 from juno.cmd import stalefix
-from juno.core import stale
+from juno.core import stale, stalerow
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -17,6 +17,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    if args.unsure and not args.fix:
+        rows = stalerow.unsure_runs(stalerun.read_runs(config.load(env)))
+        last = rows[-1] if rows else None
+        if args.json:
+            print(json.dumps((last or {}).get("unsure_lines", []), ensure_ascii=False, indent=2))
+        else:
+            print(stalerow.render_unsure(last))
+        return 0
     if args.fix or stalefix.flag_problem(args):
         return stalefix.run(args, env)
     cfg = config.load(env)

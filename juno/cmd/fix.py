@@ -5,7 +5,7 @@ from juno import config
 from juno.adapters import gate
 from juno.cmd import gateio, write
 from juno.core import fold, writegate
-from juno.core.errors import LENGTH, Refused
+from juno.core.errors import CONFLICT, LENGTH, MISSING, USAGE, Refused
 
 NEW_MAX = 800
 WAS_MIN = 8
@@ -36,13 +36,15 @@ def locate(cfg: config.Config, ref: str, was: str, forget: bool) -> tuple[str, l
     writegate.check_target(rel, forget)
     lines = gate.read(cfg, rel).splitlines()
     if number > len(lines):
-        raise Refused(f"{rel} has {len(lines)} lines")
+        raise Refused(f"{rel} has {len(lines)} lines", MISSING)
     line = lines[number - 1]
     writegate.check_line_fix(line)
     preset = write.preset(cfg)
     fragment = fold.fold(was, preset)
     if len(fragment) < WAS_MIN or fragment not in fold.fold(line, preset):
-        raise Refused(f"line {number} of {rel} does not contain --was (the file changed?)")
+        raise Refused(
+            f"line {number} of {rel} does not contain --was (the file changed?)", CONFLICT
+        )
     return rel, lines, number - 1
 
 
@@ -52,7 +54,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
 
         return fixmerge.do(cfg, args)
     if args.ref is None or args.text is None or len(args.was) != 1:
-        raise Refused("fix takes <file>:<line>, one --was and the corrected line")
+        raise Refused("fix takes <file>:<line>, one --was and the corrected line", USAGE)
     seg = write.guard(cfg)
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
     text = gate.scan_text(cfg, args.text, "line")

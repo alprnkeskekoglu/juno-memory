@@ -51,9 +51,11 @@ class Logged(Rows):
         )
         (row,) = self.rows()
         self.assertEqual(
-            {k: v for k, v in row.items() if k != "t"},
+            {k: v for k, v in row.items() if k not in ("t", "reason")},
             {"sid": self.sid, "verb": "knowledge add", "code": "evidence"},
         )
+        self.assertTrue(str(row["reason"]).startswith("evidence is"))
+        self.assertLessEqual(len(str(row["reason"])), refusallog.REASON_CHARS)
         self.assertIsInstance(row["t"], float)
         self.assertEqual(stat.S_IMODE(os.stat(self.path()).st_mode), 0o600)
 
@@ -141,7 +143,7 @@ class Logged(Rows):
         self.assertEqual(code, 2, out)
         self.assertIn(wid, out)
         (row,) = self.rows()
-        self.assertEqual((row["verb"], row["code"]), ("undo", "other"))
+        self.assertEqual((row["verb"], row["code"]), ("undo", "conflict"))
 
     def test_batch_file_row_keeps_the_inner_code(self) -> None:
         from juno.cmd import tasklog
@@ -215,6 +217,10 @@ class Codes(unittest.TestCase):
             sorted(
                 [
                     "session",
+                    "missing",
+                    "usage",
+                    "conflict",
+                    "io",
                     "privacy",
                     "evidence",
                     "length",
@@ -302,3 +308,75 @@ class Report(Rows):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Typed(Rows):
+    """#68: every refusal in cmd/ carries a typed code; the thread cap is traceable."""
+
+    def fill_threads(self, count: int = 30) -> None:
+        lines = "".join(
+            f"- [t{n}] open question number {n} about things · since 2026-01-01\n"
+            for n in range(count)
+        )
+        with open(os.path.join(self.sb.vault, "threads.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Threads\n\n" + lines)
+
+    def test_a_full_thread_file_logs_cap_file_and_is_not_staged(self) -> None:
+        self.fill_threads()
+        code, out = self.juno("thread", "add", "--tag", "app", "some new open question here")
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("staged", out)
+        (row,) = self.rows()
+        self.assertEqual((row["verb"], row["code"], row["kind"]), ("thread add", "cap", "file"))
+        self.assertIn("30 open threads", str(row["reason"]))
+
+    def test_doctor_warns_that_threads_md_is_full(self) -> None:
+        from juno.cmd import doctor_health
+
+        self.fill_threads()
+        self.juno("thread", "add", "--tag", "app", "some new open question here")
+        checks = doctor_health.refusal_checks(self.cfg)
+        full = [c for c in checks if c[1] == "threads"]
+        self.assertEqual(full[0][0], "WARN")
+        self.assertIn("threads.md is full; 1 threads were not recorded", full[0][2])
+
+    def test_a_reason_the_privacy_scan_flags_is_not_stored(self) -> None:
+        refusallog.record(
+            self.cfg, "note", Refused("bad token ghp_" + "a1B2c3D4e5F6" * 3, "format")
+        )
+        refusallog.record(self.cfg, "note", Refused("plain reason", "privacy", "secret"))
+        refusallog.record(
+            self.cfg, "note", Refused("x" * 75 + " id 12345678 straddles the cut", "format")
+        )
+        first, second, third = self.rows()
+        self.assertNotIn("reason", first)
+        self.assertNotIn("reason", second)
+        self.assertNotIn("reason", third)
+
+    def test_every_refused_in_cmd_has_a_code(self) -> None:
+        import ast
+        import glob
+
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        missing = []
+        for path in sorted(glob.glob(os.path.join(root, "juno", "cmd", "*.py"))):
+            source = open(path, encoding="utf-8").read()
+            if "class Refused" in source:
+                continue  # a module's own local error, not logged to refusals.jsonl
+            for node in ast.walk(ast.parse(source)):
+                func = node.func if isinstance(node, ast.Call) else None
+                name = getattr(func, "id", getattr(func, "attr", None))
+                if name != "Refused":
+                    continue
+                code = (
+                    node.args[1]
+                    if len(node.args) > 1
+                    else next((k.value for k in node.keywords if k.arg == "code"), None)
+                )
+                if (
+                    code is None
+                    or (isinstance(code, ast.Name) and code.id == "OTHER")
+                    or (isinstance(code, ast.Constant) and code.value not in errors.CODES[:-1])
+                ):
+                    missing.append(f"{os.path.relpath(path, root)}:{node.lineno}")
+        self.assertEqual(missing, [])

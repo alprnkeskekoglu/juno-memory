@@ -18,13 +18,35 @@ def repo_root_checks(cfg: config.Config) -> list[Check]:
     whose folder is gone or has become unusable."""
     known = knownrepos.read(cfg)
     gone = sorted(n for n, row in known.items() if not os.path.isdir(str(row["path"])))
+    dropped = sorted(
+        {str(r.get("name")) for r in knownrepos.pruned(cfg, time.time() - WEEK * 86400)}
+    )
+    out: list[Check] = (
+        [
+            (
+                "INFO",
+                "repos",
+                f"{len(dropped)} auto-detected repos dropped in the last 7 days because their "
+                f"folder was gone ({', '.join(dropped[:3])}); session start drops them",
+            )
+        ]
+        if dropped
+        else []
+    )
+    return out + repo_state_checks(cfg, known, gone)
+
+
+def repo_state_checks(
+    cfg: config.Config, known: dict[str, dict[str, object]], gone: list[str]
+) -> list[Check]:
     if gone:
         return [
             (
                 "WARN",
                 "repos",
                 f"{len(gone)} auto-detected repos no longer exist on disk ({', '.join(gone[:3])}); "
-                f"delete their entries in {knownrepos.file_path(cfg)} or restore the folders",
+                "the next session start drops them from "
+                f"{knownrepos.file_path(cfg)}, or restore the folders",
             )
         ]
     if known:
@@ -81,7 +103,22 @@ def refusal_checks(cfg: config.Config, now: float | None = None) -> list[Check]:
         + f"; {writes} writes"
     )
     hot = len(rows) >= cfg.get_int("thresholds", "refusal_warn_7d") and len(rows) > writes
-    return [("WARN" if hot else "INFO", "refusals", text)]
+    out: list[Check] = [("WARN" if hot else "INFO", "refusals", text)]
+    full = sum(
+        1
+        for r in rows
+        if r.get("verb") == "thread add" and r.get("code") == "cap" and r.get("kind") == "file"
+    )
+    if full:
+        out.append(
+            (
+                "WARN",
+                "threads",
+                f"threads.md is full; {full} threads were not recorded in the last {WEEK} days "
+                "(close or settle open threads)",
+            )
+        )
+    return out
 
 
 def signal_checks(cfg: config.Config) -> list[Check]:

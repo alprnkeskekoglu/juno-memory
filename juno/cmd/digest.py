@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import hubsio, learned, ledgerio
 from juno.cmd import write
-from juno.core.errors import Refused
+from juno.core.errors import BUSY, IO, Refused
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -14,7 +14,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def rebuild(cfg: config.Config) -> int:
     count = learned.rebuild(cfg, write.VIEW_LOCK_SECONDS)
     if count < 0:
-        raise Refused("the vault is busy (vault.lock held); retry in a moment")
+        raise Refused("the vault is busy (vault.lock held); retry in a moment", BUSY)
     return count
 
 
@@ -24,7 +24,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         count = rebuild(cfg)
         made = hubsio.rebuild(cfg, write.VIEW_LOCK_SECONDS)
         if made is None:
-            raise Refused("the hubs could not be written; see hook-errors.log and retry")
+            raise Refused("the hubs could not be written; see hook-errors.log and retry", IO)
         ledgerio.record(cfg, seg, {"ev": "digest"})
         write.emit(
             args,

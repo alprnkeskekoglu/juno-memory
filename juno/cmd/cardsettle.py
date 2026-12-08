@@ -9,7 +9,7 @@ from juno import config
 from juno.adapters import cardjob, gate, ledgerio
 from juno.cmd import write
 from juno.core import cardfmt, cardsettle, compact, vaultfmt
-from juno.core.errors import Refused
+from juno.core.errors import BUSY, CONFLICT, FORMAT, MISSING, SESSION, USAGE, Refused
 from juno.core.ledger import Segment
 
 ARCHIVE = "archive/handoffs/{month}.md"
@@ -36,32 +36,38 @@ def handoffs(cfg: config.Config, seg8: str) -> tuple[Found, dict[str, str]]:
 
 def check_segment(cfg: config.Config, seg: Segment, seg8: str) -> None:
     if not cardsettle.SEG8_RE.match(seg8):
-        raise Refused("a segment id is 8 lowercase hex characters, e.g. 3ac07d49")
+        raise Refused("a segment id is 8 lowercase hex characters, e.g. 3ac07d49", FORMAT)
     if seg.sid[:8] == seg8:
-        raise Refused("that is this session's segment: run `juno card` without --segment")
+        raise Refused("that is this session's segment: run `juno card` without --segment", SESSION)
     sids = [s for s in ledgerio.ledger_ids(cfg) if s.startswith(seg8)]
     if len(sids) > 1:
-        raise Refused(f"segment {seg8} matches {len(sids)} sessions")
+        raise Refused(f"segment {seg8} matches {len(sids)} sessions", CONFLICT)
     old = ledgerio.fold(cfg, sids[0]) if sids else None
     if old and (cardjob.job_active(cfg, old.sid) or cardjob.late_transcript(cfg, old)):
-        raise Refused(f"segment {seg8} still has a card job or a late run pending; retry later")
+        raise Refused(
+            f"segment {seg8} still has a card job or a late run pending; retry later", BUSY
+        )
 
 
 def refuse_unsaved(cfg: config.Config, seg8: str) -> None:
     for sid in (s for s in ledgerio.ledger_ids(cfg) if s.startswith(seg8)):
         old = ledgerio.fold(cfg, sid)
         if old.private or old.nosave:
-            raise Refused(f"segment {seg8} is {'private' if old.private else 'nosave'}: no card")
+            raise Refused(
+                f"segment {seg8} is {'private' if old.private else 'nosave'}: no card", SESSION
+            )
 
 
 def stubs_only(cfg: config.Config, seg: Segment, seg8: str) -> tuple[Found, dict[str, str]]:
     check_segment(cfg, seg, seg8)
     found, texts = handoffs(cfg, seg8)
     if not found:
-        raise Refused(f"no card of segment {seg8} in handoffs/")
+        raise Refused(f"no card of segment {seg8} in handoffs/", MISSING)
     real = [rel for rel, hits in found.items() if not all(s.stub for s in hits)]
     if real:
-        raise Refused(f"segment {seg8} has a real card in {', '.join(real)}; only stubs go")
+        raise Refused(
+            f"segment {seg8} has a real card in {', '.join(real)}; only stubs go", CONFLICT
+        )
     return found, texts
 
 
@@ -125,7 +131,7 @@ def replace(
     seg = write.guard(cfg)
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=True)
     if args.tickets or args.repos:
-        raise Refused("--tickets and --repos come from the stub when --segment is given")
+        raise Refused("--tickets and --repos come from the stub when --segment is given", USAGE)
     if dry_run:
         return plan_replace(cfg, seg, args, build)
     with write.locked(cfg):
@@ -139,7 +145,7 @@ def dismiss(cfg: config.Config, args: argparse.Namespace) -> gate.Result:
     seg = write.guard(cfg)
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
     if len(args.lines) != 2:
-        raise Refused("usage: juno card dismiss <segment> --evidence E")
+        raise Refused("usage: juno card dismiss <segment> --evidence E", USAGE)
     seg8 = args.lines[1]
     with write.locked(cfg):
         found, texts = stubs_only(cfg, seg, seg8)
@@ -152,19 +158,23 @@ def merge(cfg: config.Config, args: argparse.Namespace) -> gate.Result:
     seg = write.guard(cfg)
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
     if len(args.lines) != 3:
-        raise Refused("usage: juno card merge <handoff file> <segment> --evidence E")
+        raise Refused("usage: juno card merge <handoff file> <segment> --evidence E", USAGE)
     name = args.lines[1].removeprefix("handoffs/").removesuffix(".md")
     seg8 = args.lines[2]
     if not cardsettle.SEG8_RE.match(seg8):
-        raise Refused("a segment id is 8 lowercase hex characters, e.g. 3ac07d49")
+        raise Refused("a segment id is 8 lowercase hex characters, e.g. 3ac07d49", FORMAT)
     rel = f"handoffs/{name}.md"
     with write.locked(cfg):
         text = gate.read(cfg, rel)
         hits = cardsettle.spans(text, seg8)
         if len(hits) < 2:
-            raise Refused(f"{rel} has {len(hits)} card of segment {seg8}; nothing to merge")
+            raise Refused(
+                f"{rel} has {len(hits)} card of segment {seg8}; nothing to merge", MISSING
+            )
         if any(s.stub for s in hits):
-            raise Refused("a stub is among them: settle it with `juno card dismiss` first")
+            raise Refused(
+                "a stub is among them: settle it with `juno card dismiss` first", CONFLICT
+            )
         merged = cardsettle.merge([s.text for s in hits], seg8, gate.prefixes(cfg))
         first = hits[0]
         tail = "\n" if first.end < len(text) else ""

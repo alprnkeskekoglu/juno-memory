@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from juno import config
 from juno.adapters import gate
 from juno.cmd import write
-from juno.core.errors import Refused
+from juno.core.errors import FORMAT, Refused
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
@@ -25,7 +25,7 @@ def names(raw: str | None, label: str) -> list[str]:
         if not name:
             continue
         if not NAME_RE.match(name):
-            raise Refused(f"{name!r} is not a valid {label} name")
+            raise Refused(f"{name!r} is not a valid {label} name", FORMAT)
         if name not in found:
             found.append(name)
     return found

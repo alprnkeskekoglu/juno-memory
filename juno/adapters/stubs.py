@@ -3,7 +3,7 @@ import os
 import time
 
 from juno import config
-from juno.adapters import cardjob, fs, gate, ledgerio, steps, store
+from juno.adapters import cardjob, fs, gate, handoffcompact, ledgerio, steps, store
 from juno.core import routing, vaultfmt
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
@@ -48,6 +48,7 @@ def write_stub(cfg: config.Config, seg: Segment, now: float) -> list[str]:
             store.log_error(cfg, "stub-card", exc)
             continue
         written.append(path)
+    handoffcompact.after_card(cfg, seg, [store.rel(cfg, p) for p in written])
     return written
 
 

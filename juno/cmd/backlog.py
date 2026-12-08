@@ -10,7 +10,7 @@ from juno.cmd import write
 from juno.cmd.write import Refused
 from juno.core import backlog as bl
 from juno.core import fold
-from juno.core.errors import EVIDENCE
+from juno.core.errors import CONFLICT, EVIDENCE, LENGTH, MISSING, PATH, USAGE
 from juno.core.ledger import Segment
 
 LIST_CAP = 10
@@ -75,14 +75,14 @@ def contained(cfg: config.Config, sub: str, name: str) -> str | None:
 def item_path(cfg: config.Config, slug: str) -> str:
     path = contained(cfg, "backlog", bl.check_slug(slug) + ".md")
     if path is None:
-        raise Refused(f"backlog/{slug}.md is a symlink or outside the vault")
+        raise Refused(f"backlog/{slug}.md is a symlink or outside the vault", PATH)
     return path
 
 
 def read_item(cfg: config.Config, slug: str) -> tuple[str, str]:
     path = item_path(cfg, slug)
     if not os.path.isfile(path):
-        raise Refused(f"no backlog item {slug} (see `juno backlog list --all`)")
+        raise Refused(f"no backlog item {slug} (see `juno backlog list --all`)", MISSING)
     return path, store.read_text(path)
 
 
@@ -120,10 +120,10 @@ def body_roots(cfg: config.Config) -> list[str]:
 def body_path(cfg: config.Config, raw: str, flag: str = "--body-file") -> str:
     path = os.path.abspath(raw)
     if os.path.islink(path) or not os.path.isfile(path):
-        raise Refused(f"{flag} {raw} is not a regular file")
+        raise Refused(f"{flag} {raw} is not a regular file", PATH)
     real = os.path.realpath(path)
     if store.in_vault(cfg, real) or not any(store.is_within(real, r) for r in body_roots(cfg)):
-        raise Refused(f"{flag} must live under /tmp or the Juno state dir")
+        raise Refused(f"{flag} must live under /tmp or the Juno state dir", PATH)
     return real
 
 
@@ -133,7 +133,7 @@ def read_body_text(
     """Read an input file and leave it; consume_body_file removes it after the write."""
     real = body_path(cfg, raw, flag)
     if os.path.getsize(real) > limit:
-        raise Refused(f"{flag} is over {limit} bytes")
+        raise Refused(f"{flag} is over {limit} bytes", LENGTH)
     return store.read_text(real)
 
 
@@ -201,7 +201,8 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
         if same:
             raise Refused(
                 f"an open item has the same title: {same} "
-                "(change it with `juno backlog set` or `log`)"
+                "(change it with `juno backlog set` or `log`)",
+                CONFLICT,
             )
         slug = bl.new_slug(
             str(fields["title"]),
@@ -239,11 +240,12 @@ def do_change(
     add_r = bl.check_repos(getattr(args, "repo", None))
     del_r = bl.check_repos(getattr(args, "untag_repo", None))
     if set(add_t) & set(del_t) or set(add_r) & set(del_r):
-        raise Refused("the same ticket or repo is both linked and unlinked")
+        raise Refused("the same ticket or repo is both linked and unlinked", USAGE)
     if not (status or priority or due or add_t or del_t or add_r or del_r):
         raise Refused(
             "nothing to change; give --status, --priority, --due, --ticket, --untag-ticket, "
-            "--repo or --untag-repo"
+            "--repo or --untag-repo",
+            USAGE,
         )
     with write.locked(cfg):
         path, text = read_item(cfg, slug)
@@ -315,9 +317,9 @@ def do_edit(cfg: config.Config, args: argparse.Namespace) -> int:
     slug = bl.check_slug(args.slug)
     heading = bl.SECTION_KEYS[args.section]
     if (args.replace_file is None) == (not args.delete):
-        raise Refused("give exactly one of --replace-file F or --delete")
+        raise Refused("give exactly one of --replace-file F or --delete", USAGE)
     if args.line < 1:
-        raise Refused("--line must be 1 or more")
+        raise Refused("--line must be 1 or more", USAGE)
     new_lines = (
         bl.parse_addition(read_body_text(cfg, args.replace_file)) if args.replace_file else []
     )

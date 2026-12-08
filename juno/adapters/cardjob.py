@@ -337,8 +337,12 @@ def find_transcript(cfg: config.Config, seg: Segment) -> str | None:
 
 
 def already_ran(cfg: config.Config, seg: Segment) -> bool:
-    stamp = read_job(cfg, seg.sid).get("t")
-    return isinstance(stamp, (int, float)) and stamp >= (seg.last_t or 0)
+    """A job covers the segment when it started, or finished, after the last ledger event: the
+    job's own writes (extraction, a dropped card's knowledge) land in the ledger while it runs and
+    must not make a failed card look like new work to retry."""
+    job = read_job(cfg, seg.sid)
+    stamps = [v for v in (job.get("t"), job.get("finished")) if isinstance(v, (int, float))]
+    return bool(stamps) and max(stamps) >= (seg.last_t or 0)
 
 
 def late_transcript(cfg: config.Config, seg: Segment) -> str | None:

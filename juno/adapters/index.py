@@ -408,6 +408,7 @@ def build_index(
     state_dir: str | None = None,
     preset: str = "none",
     keys_file: str | None = None,
+    lock_seconds: float = LOCK_SECONDS,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     if not os.path.isdir(vault):
@@ -415,7 +416,7 @@ def build_index(
     prepare_db_dir(db, vault)
     old_umask = os.umask(0o077)
     try:
-        with fs.locked(db + ".lock", LOCK_SECONDS):
+        with fs.locked(db + ".lock", lock_seconds):
             result = build_locked(vault, db, t0, preset, keys_file)
     finally:
         os.umask(old_umask)
@@ -454,8 +455,9 @@ def db_path(cfg: config.Config) -> str:
     return os.path.join(cfg.state, "index.sqlite3")
 
 
-def sync(cfg: config.Config) -> tuple[str, dict[str, Any]]:
+def sync(cfg: config.Config, lock_seconds: float = LOCK_SECONDS) -> tuple[str, dict[str, Any]]:
     fs.ensure_private_dir(cfg.state)
     db = db_path(cfg)
     preset = cfg.get_str("language", "preset")
-    return db, build_index(cfg.vault, db, cfg.state, preset, keysio.keys_path(cfg.state))
+    keys = keysio.keys_path(cfg.state)
+    return db, build_index(cfg.vault, db, cfg.state, preset, keys, lock_seconds)

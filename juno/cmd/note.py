@@ -7,7 +7,7 @@ from juno import config
 from juno.adapters import gate, store
 from juno.cmd import gateio, linkargs, write
 from juno.core import fold, linkline, writegate
-from juno.core.errors import LENGTH, Refused
+from juno.core.errors import CONFLICT, LENGTH, Refused
 
 MIN_CHARS = 20
 SCAN_FILES = 50
@@ -70,11 +70,13 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         content = linkline.with_links(content, specs, canon)
     with write.locked(cfg):
         if gate.read(cfg, rel):
-            raise Refused(f"{rel} exists; notes are written once (use another --slug or fix)")
+            raise Refused(
+                f"{rel} exists; notes are written once (use another --slug or fix)", CONFLICT
+            )
         same = todays_duplicate(cfg, day, text)
         if same and specs:
             if any(canon(target) == same for target, _ in specs):
-                raise Refused("a file cannot link to itself")
+                raise Refused("a file cannot link to itself", CONFLICT)
             new = linkline.with_links(gate.read(cfg, same) or "", specs, canon)
             res = gate.commit(cfg, seg, "link", same, new, f"segment {seg.sid[:8]}")
             return gateio.report(res, "already recorded; links written to")

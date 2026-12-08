@@ -97,12 +97,57 @@ def root_dir(cfg: config.Config, name: str) -> str | None:
     return None
 
 
+def hidden_under_home(cfg: config.Config, real: str) -> bool:
+    """A path under a dot-folder below home (`~/.scan-src.ab12/repo`): a tool's scratch clone."""
+    home = os.path.realpath(paths.home(cfg.env))
+    if not store.is_within(real, home) or real == home:
+        return False
+    return any(part.startswith(".") for part in os.path.relpath(real, home).split(os.sep)[:-1])
+
+
+GLOB_CHARS = "*?["
+
+
+def ignore_globs(cfg: config.Config) -> list[str]:
+    """`[repos] ignore_paths` as globs on real paths: `~` is the home folder, a relative glob
+    matches at any depth, and the literal folder before the first wildcard is resolved, so
+    `/var/...` also matches `/private/var/...`."""
+    found: list[str] = []
+    for raw in cfg.get_list("repos", "ignore_paths"):
+        glob = str(raw).strip().rstrip("/")
+        if not glob:
+            continue
+        if glob == "~" or glob.startswith("~/"):
+            glob = paths.home(cfg.env) + glob[1:]
+        if not glob.startswith("/"):
+            found.append("*/" + glob)
+            continue
+        cut = next((i for i, ch in enumerate(glob) if ch in GLOB_CHARS), len(glob))
+        head = glob[:cut] if cut == len(glob) else glob[: glob.rfind("/", 0, cut)]
+        found.append(os.path.realpath(head or "/").rstrip("/") + glob[len(head) :])
+    return found
+
+
+def ignored_path(cfg: config.Config, real: str) -> bool:
+    import fnmatch
+
+    return any(
+        fnmatch.fnmatchcase(real, g) or fnmatch.fnmatchcase(real + "/", g)
+        for g in ignore_globs(cfg)
+    )
+
+
+def scratch(cfg: config.Config, real: str) -> bool:
+    return is_temp(cfg, real) or hidden_under_home(cfg, real) or ignored_path(cfg, real)
+
+
 def auto_name(cfg: config.Config, main: str) -> str | None:
     """The repo name of a git main worktree no root covers, or None when it is not a repo: the
-    home folder, the vault, the state dir, the Claude dir, a scratch folder, an excluded name."""
+    home folder, the vault, the state dir, the Claude dir, a scratch folder (temp dir, a dot-folder
+    under home, `[repos] ignore_paths`), an excluded name."""
     if main == os.path.realpath(paths.home(cfg.env)) or guarded(cfg, main):
         return None
-    if store.is_within(main, os.path.realpath(cfg.claude_dir)) or is_temp(cfg, main):
+    if store.is_within(main, os.path.realpath(cfg.claude_dir)) or scratch(cfg, main):
         return None
     name = tickets_from(cfg).split_dirname(os.path.basename(main))[0]
     if not name or name.startswith(".") or store.norm(name) in excluded(cfg):
@@ -111,6 +156,8 @@ def auto_name(cfg: config.Config, main: str) -> str | None:
 
 
 def auto_repo(cfg: config.Config, main: str, top: str) -> tuple[str, str] | None:
+    if scratch(cfg, os.path.realpath(top)):
+        return None
     name = auto_name(cfg, main)
     if not name or root_dir(cfg, name):
         return None

@@ -6,6 +6,7 @@ from juno import config
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import write
 from juno.core.backlog import as_list
+from juno.core.errors import MISSING
 from juno.core.vaultfmt import parse_frontmatter
 
 STATUS_ORDER = ("in-progress", "planned", "seed", "done", "dropped")
@@ -68,7 +69,7 @@ def render(rows: list[dict[str, object]]) -> str:
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     def body(cfg: config.Config) -> int:
         if not os.path.isdir(cfg.vault):
-            raise write.Refused(f"vault not found at {cfg.vault}")
+            raise write.Refused(f"vault not found at {cfg.vault}", MISSING)
         view = DiskVault(cfg)
         found = [r for r in (row(view, n) for n in view.names("ideas")) if r]
         if args.status:

@@ -10,7 +10,7 @@ from juno.adapters import agentcalls, gate, ledgerio, selftestio
 from juno.adapters import env as envmod
 from juno.cmd import write
 from juno.core import selftest as core
-from juno.core.errors import Refused
+from juno.core.errors import BUSY, CAP, FORMAT, MISSING, SESSION, USAGE, Refused
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -39,14 +39,14 @@ def guard(cfg: config.Config) -> None:
     """`add` and `remove` write the state file. They refuse in a subagent and in a `[nosave]` or
     private segment; with no session ledger (a plain shell) no flag hides anything, so they run."""
     if envmod.agent_context(cfg.env):
-        raise Refused("agent context")
+        raise Refused("agent context", SESSION)
     sid = cfg.env.get("CLAUDE_CODE_SESSION_ID", "")
     if sid and agentcalls.active(cfg, sid):
-        raise Refused("agent context: a subagent tool call is in flight")
+        raise Refused("agent context: a subagent tool call is in flight", SESSION)
     if sid and ledgerio.exists(cfg, sid):
         seg = ledgerio.fold(cfg, sid)
         if seg.nosave or seg.private:
-            raise Refused("[nosave] or private is set in this segment")
+            raise Refused("[nosave] or private is set in this segment", SESSION)
 
 
 def emit(args: argparse.Namespace, data: Any, text: str) -> None:
@@ -79,7 +79,7 @@ def add(cfg: config.Config, args: argparse.Namespace) -> int:
             expect = core.expect_syntax(args.expect, cfg.vault)
             selftestio.vault_file(cfg, expect)
     except core.Invalid as error:
-        raise Refused(str(error)) from None
+        raise Refused(str(error), FORMAT) from None
     question = gate.scan_text(cfg, question, "question")
     if sentence:
         sentence = gate.scan_text(cfg, sentence, "--sentence")
@@ -87,14 +87,14 @@ def add(cfg: config.Config, args: argparse.Namespace) -> int:
         with selftestio.locked(cfg):
             state = selftestio.load(cfg)
             if len(state["questions"]) >= core.MAX_QUESTIONS:
-                raise Refused(f"already {core.MAX_QUESTIONS} questions; remove some first")
+                raise Refused(f"already {core.MAX_QUESTIONS} questions; remove some first", CAP)
             when = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
             row = core.new_row(f"q{state['next']}", question, expect, sentence, when)
             state["next"] += 1
             state["questions"].append(row)
             selftestio.save(cfg, state)
     except TimeoutError:
-        raise Refused("the selftest file is busy; retry in a moment") from None
+        raise Refused("the selftest file is busy; retry in a moment", BUSY) from None
     emit(args, row, "added " + describe(row))
     return 0
 
@@ -112,11 +112,11 @@ def remove(cfg: config.Config, args: argparse.Namespace) -> int:
             state = selftestio.load(cfg)
             keep = [r for r in state["questions"] if r["id"] != args.id]
             if len(keep) == len(state["questions"]):
-                raise Refused(f"no question with id {args.id}")
+                raise Refused(f"no question with id {args.id}", MISSING)
             state["questions"] = keep
             selftestio.save(cfg, state)
     except TimeoutError:
-        raise Refused("the selftest file is busy; retry in a moment") from None
+        raise Refused("the selftest file is busy; retry in a moment", BUSY) from None
     emit(args, {"removed": args.id}, f"removed {args.id}")
     return 0
 
@@ -152,18 +152,18 @@ def run_text(report: Mapping[str, Any]) -> str:
 
 def run_all(cfg: config.Config, args: argparse.Namespace) -> int:
     if args.limit < 1:
-        raise Refused("--limit must be at least 1")
+        raise Refused("--limit must be at least 1", USAGE)
     if args.budget is not None and args.budget < 0:
-        raise Refused("--budget must be 0 or more")
+        raise Refused("--budget must be 0 or more", USAGE)
     if not os.path.isdir(cfg.vault):
-        raise Refused(f"vault not found at {cfg.vault}")
+        raise Refused(f"vault not found at {cfg.vault}", MISSING)
     rows = selftestio.load(cfg)["questions"]
     results: list[dict[str, Any]] = []
     if rows:
         try:
             db = selftestio.synced_db(cfg)
         except TimeoutError:
-            raise Refused("the index is busy; retry in a moment") from None
+            raise Refused("the index is busy; retry in a moment", BUSY) from None
         for row in rows:
             hits = selftestio.search(cfg, db, row["question"], args.limit)
             results.append(core.score(row, hits, args.budget))

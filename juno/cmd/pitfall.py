@@ -2,10 +2,10 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import gate, triggervet
 from juno.cmd import gateio, write
 from juno.core import pitfalldup, topics, writegate
-from juno.core.errors import Refused
+from juno.core.errors import FORMAT, Refused
 
 REL = "pitfalls.md"
 
@@ -25,10 +25,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     for trigger in found:
         problem = topics.trigger_problem(trigger)
         if problem:
-            raise Refused(problem)
-    problem = topics.triggers_problem(found)
-    if problem:
-        raise Refused(problem)
+            raise Refused(problem, FORMAT)
+    vetted = triggervet.vet(cfg, found) if found else triggervet.Vetted([])
+    found = vetted.kept
     shown = ", ".join(found[: topics.MAX_TRIGGERS]) or "-"
     line = f"- {text} · triggers: {shown} · {evidence}; segment {seg.sid[:8]} · {write.today()}"
     with write.locked(cfg):
@@ -43,6 +42,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         else:
             new, _ = writegate.add_item(current, line, write.preset(cfg), base="# Pitfalls\n\n")
         res = gate.commit(cfg, seg, "pitfall", REL, new, evidence)
+    triggervet.report(vetted)
     return gateio.report(res, "pitfall written to")
 
 

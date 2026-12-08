@@ -34,6 +34,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "roots": ["~/projects", "~/code", "~/src"],
         "overview_roots": [],
         "exclude": [],
+        "ignore_paths": [],
     },
     "caps": {
         "hook_output_chars": 9500,
@@ -105,11 +106,13 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "threads": {
         "scan": True,
         "stale_days": 14,
+        "keep_days": 30,
         "gh": "gh",
         "gh_owner": "",
         "gh_calls": 6,
         "gh_timeout_seconds": 10,
     },
+    "triggers": {"stoplist": [], "warn_share": 0.1, "refuse_share": 0.3, "min_prompts": 20},
     "links": {"linked_block": False},
     "packs": {"purpose": False, "ranked_trim": False},
     "decay": {"window_days": 90},

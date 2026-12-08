@@ -1,13 +1,17 @@
 """Repos found by their git main worktree instead of a `[repos] roots` entry: name -> path."""
 
+import contextlib
 import json
 import os
 import time
+from typing import Any
 
 from juno import config
 from juno.adapters import fs, store
 
 FILE = "repos.json"
+PRUNED_FILE = "repos-pruned.jsonl"
+PRUNED_BYTES = 64 * 1024
 REFRESH_SECONDS = 86400
 
 
@@ -54,3 +58,42 @@ def record(cfg: config.Config, name: str, path: str, now: float | None = None) -
         fs.atomic_write(file_path(cfg), (json.dumps(rows, sort_keys=True) + "\n").encode(), 0o600)
     except OSError:
         pass
+
+
+def save(cfg: config.Config, rows: dict[str, dict[str, object]]) -> None:
+    fs.ensure_private_dir(cfg.state)
+    fs.atomic_write(file_path(cfg), (json.dumps(rows, sort_keys=True) + "\n").encode(), 0o600)
+
+
+def prune(cfg: config.Config, now: float | None = None) -> list[str]:
+    """Drop the recorded repos whose folder is gone (a deleted scratch clone or worktree) and log
+    each to `repos-pruned.jsonl`; the repo is recorded again the next time a session works in it."""
+    rows = read(cfg)
+    gone = sorted(n for n, row in rows.items() if not os.path.isdir(str(row["path"])))
+    if not gone:
+        return []
+    stamp = int(time.time() if now is None else now)
+    try:
+        save(cfg, {n: row for n, row in rows.items() if n not in gone})
+    except OSError:
+        return []
+    for name in gone:
+        with contextlib.suppress(OSError):
+            fs.append_log(
+                os.path.join(cfg.state, PRUNED_FILE),
+                json.dumps({"t": stamp, "name": name, "path": rows[name]["path"]}),
+                PRUNED_BYTES,
+            )
+    return gone
+
+
+def pruned(cfg: config.Config, since: float) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for line in store.read_text(os.path.join(cfg.state, PRUNED_FILE)).splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and isinstance(row.get("t"), int | float) and row["t"] >= since:
+            found.append(row)
+    return found

@@ -3,11 +3,11 @@ import os
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate, ledgerio
+from juno.adapters import gate, handoffcompact, ledgerio
 from juno.cmd import cardsettle, gateio, write
 from juno.core import cardfmt, cardtarget, routing, writegate
 from juno.core.cardsettle import spans as cardsettle_spans
-from juno.core.errors import LENGTH, Refused
+from juno.core.errors import FORMAT, LENGTH, PRIVACY, USAGE, Refused
 from juno.core.ledger import Segment
 
 MIN_LINES, MAX_LINES = 2, 5
@@ -57,7 +57,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def build(cfg: config.Config, args: argparse.Namespace, target: routing.Target, seg_id: str) -> str:
     if not MIN_LINES <= len(args.lines) <= MAX_LINES:
-        raise Refused(f"a card has {MIN_LINES}-{MAX_LINES} lines")
+        raise Refused(f"a card has {MIN_LINES}-{MAX_LINES} lines", LENGTH)
     label = gate.scan_text(cfg, args.label, "label")
     if "·" in label or "\n" in label or len(label) > LABEL_MAX:
         raise Refused(
@@ -67,7 +67,8 @@ def build(cfg: config.Config, args: argparse.Namespace, target: routing.Target, 
     if bare:
         raise Refused(
             f"--links entries without a reason: {', '.join(bare)}; write each as "
-            '--links "[[repo]] (why this card relies on it)"'
+            '--links "[[repo]] (why this card relies on it)"',
+            FORMAT,
         )
     body = [gate.scan_text(cfg, x, "card line") for x in args.lines]
     out = [
@@ -88,7 +89,7 @@ def build(cfg: config.Config, args: argparse.Namespace, target: routing.Target, 
             card, seg_id, str(target["key"]), routing.local_stamp(), gate.prefixes(cfg)
         )
     except cardfmt.Failed as exc:
-        raise Refused(str(exc)) from None
+        raise Refused(str(exc), PRIVACY if exc.privacy else FORMAT, exc.privacy) from None
     return cardfmt.fix_links(card)[0].rstrip("\n") + "\n"
 
 
@@ -119,14 +120,14 @@ def preview(cfg: config.Config, seg: Segment, plan: dict[str, tuple[str, str]], 
 def settle(cfg: config.Config, args: argparse.Namespace) -> int | None:
     sub = args.lines[0] if args.learned is None and not args.segment else ""
     if args.dry_run and sub in ("dismiss", "merge"):
-        raise Refused(f"--dry-run previews a card only, not `{sub}`")
+        raise Refused(f"--dry-run previews a card only, not `{sub}`", USAGE)
     if sub == "dismiss":
         return gateio.report(cardsettle.dismiss(cfg, args), "stubs archived from")
     if sub == "merge":
         return gateio.report(cardsettle.merge(cfg, args), "duplicate cards merged in")
     if args.segment:
         if not args.evidence or args.learned is None:
-            raise Refused("--segment needs --learned and --evidence")
+            raise Refused("--segment needs --learned and --evidence", USAGE)
         if args.dry_run:
             seg = write.guard(cfg)
             plan = cardsettle.replace(cfg, args, build, dry_run=True)
@@ -136,7 +137,7 @@ def settle(cfg: config.Config, args: argparse.Namespace) -> int | None:
         assert isinstance(res, gate.Result)
         return gateio.report(res, "card for the older segment written to")
     if args.learned is None:
-        raise Refused("--learned is required (one sentence, or none)")
+        raise Refused("--learned is required (one sentence, or none)", USAGE)
     return None
 
 
@@ -164,6 +165,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         new = cardfmt.place_card(gate.read(cfg, rel) or "", seg.sid[:8], card, name)
         res = gate.commit(cfg, seg, "card", rel, new, f"segment {seg.sid[:8]}", card=True)
+    handoffcompact.after_card(cfg, seg, [rel])
     return gateio.report(res, "card written to")
 
 

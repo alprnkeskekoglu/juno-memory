@@ -218,4 +218,7 @@ def commit(
             status.update(cfg, seg)
     if replaying:
         replaying.wrote.append(wid)
+    from juno.adapters import indexsync  # late: index imports the vault view
+
+    indexsync.note(cfg)
     return Result(wid, rel, True)

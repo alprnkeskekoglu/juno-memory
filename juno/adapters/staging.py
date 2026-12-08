@@ -11,7 +11,7 @@ from juno import config
 from juno.adapters import gate, ledgerio, queues, replay
 from juno.core import candidates, privacy, staged
 from juno.core.digest import clip
-from juno.core.errors import EVIDENCE, PRIVACY, Refused
+from juno.core.errors import CAP, EVIDENCE, PRIVACY, Refused
 from juno.core.ledger import Segment
 
 if TYPE_CHECKING:
@@ -61,6 +61,8 @@ def stage(cfg: config.Config, verb: str, args: argparse.Namespace, error: Refuse
     spec = staged.VERBS.get(verb)
     if spec is None or error.code not in staged.CODES or not eligible(verb, args):
         return ""
+    if error.code == CAP and error.kind in ("file", "tag"):
+        return ""  # a full file or tag: approval alone cannot fix it
     sid = cfg.env.get("CLAUDE_CODE_SESSION_ID", "")
     if not sid or not ledgerio.exists(cfg, sid):
         return ""

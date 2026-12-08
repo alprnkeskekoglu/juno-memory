@@ -6,7 +6,7 @@ from juno.adapters import gate, privacyack, store
 from juno.cmd import gateio, write
 from juno.core import privacyack as ack_core
 from juno.core import writegate
-from juno.core.errors import Refused
+from juno.core.errors import MISSING, Refused
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -27,7 +27,7 @@ def do_ack(cfg: config.Config, args: argparse.Namespace) -> int:
         rel, number = writegate.split_ref(args.ref)
         lines = gate.read(cfg, rel).splitlines()
         if number > len(lines):
-            raise Refused(f"{rel} has {len(lines)} lines")
+            raise Refused(f"{rel} has {len(lines)} lines", MISSING)
         span = ack_core.acknowledgeable(lines[number - 1], args.was, gate.prefixes(cfg))
         rec = ack_core.record(rel, span, number, evidence, write.today())
         old = store.read_text(gate.vault_file(cfg, ack_core.ACK_FILE))

@@ -7,9 +7,9 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import checks, fs, ledgerio, queues, refusallog, replay, staging
+from juno.adapters import checks, fs, indexsync, ledgerio, queues, refusallog, replay, staging
 from juno.core import fold, privacy
-from juno.core.errors import BUSY, EVIDENCE, SESSION
+from juno.core.errors import BUSY, EVIDENCE, FORMAT, SESSION
 from juno.core.errors import Refused as Refused
 from juno.core.ledger import Segment
 
@@ -54,7 +54,7 @@ JOBS = frozenset({"stale-weekly"})
 
 def guard_job(cfg: config.Config, name: str, rid: str) -> Segment:
     if name not in JOBS:
-        raise Refused(f"{name!r} is not a known job")
+        raise Refused(f"{name!r} is not a known job", FORMAT)
     reason = checks.job_refusal(cfg)
     if reason:
         raise Refused(reason, SESSION)
@@ -148,4 +148,5 @@ def execute(
         return REFUSED
     if code == 0 and not getattr(args, "dry_run", False):
         staging.supersede(cfg, verb_of(args), args)
+    indexsync.flush()
     return code

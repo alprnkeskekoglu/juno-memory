@@ -3,7 +3,7 @@ import argparse
 from juno import config
 from juno.adapters import gate, linksio
 from juno.core import linkline, links
-from juno.core.errors import Refused
+from juno.core.errors import MISSING, Refused
 
 
 def add_option(parser: argparse.ArgumentParser) -> None:
@@ -36,6 +36,6 @@ def prepare(
         reason = gate.scan_line(cfg, reason, "link reason")
         linkline.check_reason(reason)
         if canon(target) is None:
-            raise Refused(f"link target {target!r} is not a vault file")
+            raise Refused(f"link target {target!r} is not a vault file", MISSING)
         specs.append((target, reason))
     return specs, canon

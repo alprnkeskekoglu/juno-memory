@@ -71,6 +71,7 @@ def new_row(now: float, opts: Options) -> dict[str, Any]:
         "archived": 0,
         "verified": 0,
         "unsure": 0,
+        "unsure_lines": [],
         "rejected": [],
         "skipped": [],
         "writes": [],
@@ -265,7 +266,18 @@ def process_file(
     for item in rejects:
         reject(row, scan.rel, item.line, item.reason)
     answered = {v.line for v in accepted if v.verdict != "UNSURE"} | {r.line for r in rejects}
-    row["unsure"] += sum(1 for c in scan.candidates if c.line not in answered)
+    unsure = [c for c in scan.candidates if c.line not in answered]
+    row["unsure"] += len(unsure)
+    room_left = UNSURE_KEPT - len(row["unsure_lines"])
+    row["unsure_lines"] += [
+        {
+            "file": scan.rel,
+            "line": c.line,
+            "text": c.text[:UNSURE_TEXT],
+            "id": stalerow.unsure_id(scan.rel, c.text),
+        }
+        for c in unsure[: max(room_left, 0)]
+    ]
     plan = core.plan_file(
         len(scan.candidates),
         accepted,
@@ -395,9 +407,20 @@ def add_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--max-usd", type=float, help="with --fix: stop when this much is spent")
     parser.add_argument("--file", help="with --fix: only this vault file (knowledge/x.md)")
     parser.add_argument("--job", action="store_true", help="with --fix: the scheduled entry")
+    parser.add_argument(
+        "--unsure",
+        action="store_true",
+        help="list the lines the last fixer run could not decide (UNSURE), with file and line",
+    )
+
+
+UNSURE_KEPT = 200
+UNSURE_TEXT = 160
 
 
 def flag_problem(args: argparse.Namespace) -> str | None:
+    if getattr(args, "unsure", False):
+        return "--unsure only lists; it takes no --fix" if args.fix else None
     if not args.fix:
         used = [f for f in ("dry_run", "limit", "max_usd", "file", "job") if getattr(args, f)]
         return f"--{used[0].replace('_', '-')} needs --fix" if used else None

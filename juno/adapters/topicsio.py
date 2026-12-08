@@ -138,6 +138,19 @@ def claimer(
     return attempt
 
 
+def fired_by(
+    hit: topics.Entry, haystack: str, views: list[str], execs: frozenset[str]
+) -> list[str]:
+    """The triggers that fired a topic; never empty, so every fire row names one (#67). A
+    command name (`head` in a Bash call) fires through `execs`, which the text match misses."""
+    return (
+        topics.matched_triggers(hit, haystack, views)
+        or [t for t in hit[2] if t in execs]
+        or [t for t in hit[2] if t.casefold() in haystack.casefold()]
+        or ["?"]
+    )
+
+
 def for_text(
     cfg: config.Config,
     sid: object,
@@ -157,7 +170,7 @@ def for_text(
     again = frozenset(h[0] for h in hits if topics.repeats(h, seen, preset))
     haystack = topics.search_text(text, preset)
     views = topics.path_views(paths, preset)
-    found = {h[0]: topics.matched_triggers(h, haystack, views) for h in hits}
+    found = {h[0]: fired_by(h, haystack, views, execs) for h in hits}
     return topics.render(
         view, topics.ordered(hits), claimer(cfg, sid, agent, found), budget, 0, again
     )

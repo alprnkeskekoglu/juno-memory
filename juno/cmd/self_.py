@@ -5,7 +5,7 @@ from juno import config
 from juno.adapters import gate
 from juno.cmd import fix, gateio, write
 from juno.core import selfguard, selfmodel, writegate
-from juno.core.errors import EVIDENCE, Refused
+from juno.core.errors import EVIDENCE, FORMAT, USAGE, Refused
 
 FILES = ("values", "decisions", "communication", "tensions")
 QUOTE_MAX = 200
@@ -21,12 +21,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def supersede(cfg: config.Config, args: argparse.Namespace, rel: str, today: str) -> str:
     if not args.was:
-        raise Refused("--supersedes needs --was (a fragment of the line as it is now)")
+        raise Refused("--supersedes needs --was (a fragment of the line as it is now)", USAGE)
     target, lines, index = fix.locate(cfg, args.supersedes, args.was, forget=False)
     if target != rel:
-        raise Refused(f"--supersedes must point into {rel} (the --file of the new line)")
+        raise Refused(f"--supersedes must point into {rel} (the --file of the new line)", USAGE)
     if not lines[index].startswith("- ") or selfmodel.parse(lines[index]).superseded:
-        raise Refused("that line is not an active self line")
+        raise Refused("that line is not an active self line", FORMAT)
     lines[index] = selfmodel.mark_superseded(lines[index], today)
     return writegate.join(lines)
 
@@ -38,9 +38,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     quote = gate.scan_evidence(cfg, args.evidence, "evidence")
     problem = selfguard.content_problem(text, quote)
     if problem:
-        raise Refused(f"self line refused ({problem}): record working behaviour only")
+        raise Refused(f"self line refused ({problem}): record working behaviour only", FORMAT)
     if selfmodel.GENDERED_RE.search(text):
-        raise Refused("self line refused (pronoun): never he, him, his, she or her")
+        raise Refused("self line refused (pronoun): never he, him, his, she or her", FORMAT)
     text = selfmodel.tidy(text)
     if len(quote) > QUOTE_MAX or "·" in quote:
         raise Refused(

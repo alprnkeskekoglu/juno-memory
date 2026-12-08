@@ -6,12 +6,11 @@ from collections.abc import Collection
 
 from juno import config
 from juno.adapters import fs, store
-from juno.core import retire, vaultfmt
+from juno.core import retire, stalerow, vaultfmt
 
 RETIRED_FILE = "retired.json"
 STALE_FILE = "stale.json"
 STALE_CACHE_VERSION = 1
-STALE_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 STALE_KEY_RE = re.compile("(?:knowledge|projects)/[^/\x00-\x1f\x7f-\x9f  ]+\\.md")
 SKIP_DIRS = frozenset({".git", ".obsidian", "node_modules"})
 
@@ -125,11 +124,7 @@ class DiskVault:
         entry = files.get(rel) if isinstance(files, dict) else None
         if not isinstance(entry, dict) or entry.get("stale") is not True:
             return None
-        since, sig = entry.get("since"), entry.get("sig")
-        valid_sig = isinstance(sig, list) and len(sig) == 2 and all(type(v) is int for v in sig)
-        if not isinstance(since, str) or not STALE_DATE_RE.fullmatch(since) or not valid_sig:
-            return None
-        return since if sig == store.file_sig(self.path(rel)) else None
+        return stalerow.current_since(entry, store.file_sig(self.path(rel)))
 
     def stale_mark(self, rel: str) -> str:
         since = self.stale_since(rel)

@@ -1,6 +1,6 @@
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from juno.core import fold, vaultfmt
@@ -50,7 +50,8 @@ GLOB_MARKS = re.compile(r"[*?\[\]{}]")
 GENERIC_TRIGGERS = frozenset(
     """git gh status run version update upgrade grep juno tests test commit config branch push
     pull log diff add check build install deploy checkout ref tag format zsh bash shell repo
-    repos scope file files claude knowledge vault ls cd cat sed echo""".split()
+    repos scope file files claude knowledge vault ls cd cat sed echo head tail mcp wc sort uniq
+    xargs mkdir touch which""".split()
 )
 
 Entry = list[Any]
@@ -115,8 +116,13 @@ def plain_triggers_problem(triggers: list[str]) -> str | None:
     )
 
 
-def triggers_problem(triggers: list[str]) -> str | None:
-    if triggers and all(t in GENERIC_TRIGGERS for t in triggers):
+def stoplisted(trigger: str, extra: Collection[str] = ()) -> bool:
+    """A `GENERIC_TRIGGERS` word or a `[triggers] stoplist` entry (#67)."""
+    return trigger in GENERIC_TRIGGERS or trigger in extra
+
+
+def triggers_problem(triggers: list[str], extra: Collection[str] = ()) -> str | None:
+    if triggers and all(stoplisted(t, extra) for t in triggers):
         return (
             "triggers are all generic words (" + ", ".join(triggers) + "); add a specific one "
             "(a flag, a path, a tool or error term) so the pitfall does not fire on every call"

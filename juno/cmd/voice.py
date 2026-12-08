@@ -9,7 +9,7 @@ from juno.adapters import agentcalls, ledgerio, voiceimport, voiceio
 from juno.adapters import env as envmod
 from juno.cmd import write
 from juno.core import voiceimport as core
-from juno.core.errors import Refused
+from juno.core.errors import IO, LENGTH, SESSION, USAGE, Refused
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -32,16 +32,16 @@ def guard(cfg: config.Config) -> None:
     in a subagent and in a `[nosave]` or private segment; with no session ledger (a plain shell)
     no flag hides anything, so they run."""
     if envmod.agent_context(cfg.env):
-        raise Refused("agent context")
+        raise Refused("agent context", SESSION)
     sid = cfg.env.get("CLAUDE_CODE_SESSION_ID", "")
     if sid and agentcalls.active(cfg, sid):
-        raise Refused("agent context: a subagent tool call is in flight")
+        raise Refused("agent context: a subagent tool call is in flight", SESSION)
     if sid and ledgerio.exists(cfg, sid):
         seg = ledgerio.fold(cfg, sid)
         if seg.nosave or seg.private:
-            raise Refused("[nosave] or private is set in this segment")
+            raise Refused("[nosave] or private is set in this segment", SESSION)
     if not voiceio.enabled(cfg):
-        raise Refused("[voice] enabled is false")
+        raise Refused("[voice] enabled is false", USAGE)
 
 
 def read_input(path: str) -> str:
@@ -52,9 +52,9 @@ def read_input(path: str) -> str:
             with open(os.path.expanduser(path), "rb") as handle:
                 data = handle.read(core.MAX_INPUT_BYTES + 1)
     except OSError as error:
-        raise Refused(f"cannot read {path!r}: {error.strerror}") from None
+        raise Refused(f"cannot read {path!r}: {error.strerror}", IO) from None
     if len(data) > core.MAX_INPUT_BYTES:
-        raise Refused("the input is over 20 MB")
+        raise Refused("the input is over 20 MB", LENGTH)
     return data.decode("utf-8", "replace")
 
 

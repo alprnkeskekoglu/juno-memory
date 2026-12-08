@@ -7,7 +7,7 @@ from juno import config
 from juno.adapters import gate, ledgerio, queues
 from juno.cmd import rule, write
 from juno.core import candidates, nativememory, selfguard, selfmodel
-from juno.core.errors import Refused
+from juno.core.errors import EVIDENCE, FORMAT, MISSING, Refused
 from juno.core.ledger import Segment
 
 Pair = tuple[list[queues.Item], list[queues.Item]]
@@ -26,7 +26,7 @@ def pick(args: argparse.Namespace, rules: list[queues.Item], mine: list[queues.I
             [i for i in mine if i.get("status") == "pending" and candidates.in_import_batch(i)],
         )
         if not batch[0] and not batch[1]:
-            raise Refused(f"no pending candidates in batch {nativememory.BATCH}")
+            raise Refused(f"no pending candidates in batch {nativememory.BATCH}", MISSING)
         return batch
     rule_ids = queues.clean_ids(queues.RULES, [i for i in ids if not is_self(i)])
     self_ids = queues.clean_ids(queues.SELF, [i for i in ids if is_self(i)])
@@ -41,11 +41,11 @@ def accept_self(cfg: config.Config, seg: Segment, item: queues.Item) -> tuple[st
     source = gate.import_evidence(str(item.get("source") or ""))
     name = str(item.get("file") or "")
     if name not in selfmodel.FILES:
-        raise Refused(f"self candidate {item['id']} names no self file")
+        raise Refused(f"self candidate {item['id']} names no self file", MISSING)
     text = gate.scan_line(cfg, str(item.get("text") or ""), "self line")
     problem = selfguard.content_problem(text, text)
     if problem:
-        raise Refused(f"self line refused ({problem}): record working behaviour only")
+        raise Refused(f"self line refused ({problem}): record working behaviour only", FORMAT)
     rel, today = f"self/{name}.md", write.today()
     line = selfmodel.import_line(text, today, source)
     old = gate.read(cfg, rel)
@@ -99,7 +99,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                     raise Refused(
                         f"the user did not choose {nativememory.BATCH} in this segment: the "
                         f"option label 'Accept all {nativememory.BATCH}' must be an "
-                        "AskUserQuestion answer the user chose"
+                        "AskUserQuestion answer the user chose",
+                        EVIDENCE,
                     )
                 accept(cfg, seg, rules, mine)
         finally:

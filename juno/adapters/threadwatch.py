@@ -132,6 +132,20 @@ def signals(cfg: config.Config, line: str, now: float, lookup: PrLookup) -> list
     return found + ([age] if age else [])
 
 
+def kept_expired(queue: list[candidates.Item], now: float, days: int) -> set[str]:
+    """Ids of threads the user kept more than `[threads] keep_days` ago: they may be proposed
+    again, so a kept thread does not hold a cap slot forever (#70); 0 turns it off."""
+    if days <= 0:
+        return set()
+    return {
+        str(i["id"])
+        for i in queue
+        if i.get("status") == "kept"
+        and isinstance(i.get("decided_t"), (int, float))
+        and now - float(i["decided_t"]) > days * 86400
+    }
+
+
 def scan(cfg: config.Config, now: float | None = None) -> dict[str, int]:
     out = {"lines": 0, "queued": 0, "gone": 0, "gh_calls": 0}
     threads_file = os.path.join(cfg.vault, "threads.md")
@@ -140,7 +154,9 @@ def scan(cfg: config.Config, now: float | None = None) -> dict[str, int]:
     stamp = now or time.time()
     lines = threadscan.thread_lines(store.read_text(threads_file))
     out["lines"] = len(lines)
-    known = {i["id"] for i in queues.read(cfg, queues.THREADS)}
+    queued = queues.read(cfg, queues.THREADS)
+    expired = kept_expired(queued, stamp, cfg.get_int("threads", "keep_days"))
+    known = {i["id"] for i in queued} - expired
     lookup = PrLookup(cfg, stamp)
     found: dict[str, tuple[str, list[str]]] = {}
     for line in lines:
@@ -154,9 +170,14 @@ def scan(cfg: config.Config, now: float | None = None) -> dict[str, int]:
     current = {candidates.thread_id(line) for line in lines}
 
     def change(queue: list[candidates.Item]) -> None:
-        queue[:] = candidates.prune(queue, stamp, keep_pending=True)
+        queue[:] = [i for i in candidates.prune(queue, stamp, keep_pending=True) if not (
+            i.get("status") == "kept" and i.get("id") in expired and i["id"] in found
+        )]  # fmt: skip
         out["gone"] = candidates.mark_gone(queue, current, stamp)
         out["queued"] = candidates.add_threads(queue, found, stamp)
+        for item in queue:
+            if item.get("status") == "pending" and item.get("id") in expired:
+                item["requeued"] = True
 
     queues.update(cfg, queues.THREADS, change)
     return out

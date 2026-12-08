@@ -14,7 +14,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import env as envmod
-from juno.adapters import fs, gate, prefsio, queues, replay, staging, store
+from juno.adapters import fs, gate, prefsio, queues, replay, staging, store, triggervet
 from juno.core import (
     autonomy,
     candidates,
@@ -118,8 +118,9 @@ def triggers(p: Pass, item: Item) -> str | None:
         return None
     wanted = [t for t in item.get("triggers") or [] if isinstance(t, str)]
     found = rulepolicy.clean_triggers(gate.scan_text(cfg, ",".join(wanted), "triggers"), p.preset)
+    found = triggervet.split_stoplisted(found, triggervet.stoplist(cfg))[0]
     merged = knowledgetriggers.merged_triggers(cfg, text, found)
-    if topics.triggers_problem(merged):
+    if topics.triggers_problem(merged, triggervet.stoplist(cfg)):
         return None
     if merged == knowledgetriggers.merged_triggers(cfg, text, []):
         return PRESENT
@@ -128,6 +129,9 @@ def triggers(p: Pass, item: Item) -> str | None:
 
 
 def thread(p: Pass, item: Item) -> str | None:
+    signals = [str(x) for x in item.get("signals") or []]
+    if item.get("requeued") and all(x.startswith("open for ") for x in signals):
+        return None  # the user kept it once; age alone does not close it without asking
     line = str(item.get("line") or "").rstrip()
     reasons = [line, *map(str, item.get("signals") or []), str(item.get("reason") or "")]
     if privacy.scan("\n".join(reasons), p.cfg.privacy_prefixes()):

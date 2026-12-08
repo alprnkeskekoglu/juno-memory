@@ -9,6 +9,7 @@ from juno.adapters import (
     armsio,
     asklog,
     cardjob,
+    knownrepos,
     ledgerio,
     queues,
     shadowio,
@@ -83,6 +84,8 @@ def prune_state(cfg: config.Config, now: float | None = None, keep: Collection[s
     with contextlib.suppress(OSError):
         usageio.prune(state, cfg.get_int("retention", "usage_days"), now)
     prune_cards(cfg, now)
+    with contextlib.suppress(OSError):
+        knownrepos.prune(cfg, now)
 
 
 def prune_cards(cfg: config.Config, now: float) -> None:

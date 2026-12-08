@@ -50,12 +50,92 @@ def repo_rule(case: WriteCase) -> None:
     )
 
 
+PITFALL_TEXT = "Use the lease flag"
+PITFALL_TAIL = "x; segment abcd1234 · 2026-01-01"
+
+
+def fires(case: WriteCase, name: str, trigger: str, count: int = 301) -> None:
+    import json
+    import os
+    import time
+
+    now = time.time()
+    rows = "".join(
+        json.dumps({"t": now - i, "name": name, "trigger": trigger, "agent": "main", "sid": "s"})
+        + "\n"
+        for i in range(count)
+    )
+    with open(os.path.join(case.sb.state, "topic-fires.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write(rows)
+
+
+def noisy_knowledge(case: WriteCase) -> None:
+    case.put(
+        "knowledge/flags.md",
+        "---\ntitle: Flags\nsources: [x]\ntriggers: [head, flags-x]\n---\n# Flags\n\n"
+        "- The flags-x switch works · src: x · 2026-01-01\n",
+    )
+    fires(case, "knowledge-flags", "head")
+
+
+def noisy_pitfall(case: WriteCase) -> None:
+    from juno.core import topics
+
+    case.put(
+        "pitfalls.md",
+        f"# Pitfalls\n\n- {PITFALL_TEXT} · triggers: dev-pipeline, --force-with-lease · "
+        f"{PITFALL_TAIL}\n",
+    )
+    fires(case, topics.pitfall_name(PITFALL_TEXT), "dev-pipeline")
+
+
 def empty_handoff(case: WriteCase) -> None:
     case.put("handoffs/old-demo.md", "# Handoffs · old-demo\n")
 
 
 FIX = ("fix", "knowledge/dil.md:6", "--was", "bu satır", "--evidence", QUOTE)
+
+
+def index_behind(case: WriteCase) -> None:
+    """An index built, then seven notes added behind its back (no gate write, so no sync)."""
+    case.juno("search", "anything")
+    for n in range(7):
+        case.put(f"notes/lag-{n}.md", f"# Lag {n}\n\nA note the index has not seen.\n")
+
+
 EXTRA_ROWS = (
+    Row(
+        "index behind",
+        "juno search",
+        "index",
+        "files behind the vault",
+        ("search", "anything"),
+        index_behind,
+    ),
+    Row(
+        "noisy knowledge",
+        "juno knowledge triggers",
+        "topics",
+        "narrow it: juno knowledge triggers",
+        ("knowledge", "triggers", "knowledge/flags.md", "--set", "flags-x", "--evidence", QUOTE),
+        noisy_knowledge,
+    ),
+    Row(
+        "noisy pitfall",
+        "juno fix pitfalls.md",
+        "topics",
+        "narrow it: juno fix pitfalls.md",
+        (
+            "fix",
+            "pitfalls.md:3",
+            "--was",
+            PITFALL_TEXT,
+            "--evidence",
+            QUOTE,
+            f"{PITFALL_TEXT} · triggers: --force-with-lease · {PITFALL_TAIL}",
+        ),
+        noisy_pitfall,
+    ),
     Row(
         "empty handoff",
         "juno migrate --cards",

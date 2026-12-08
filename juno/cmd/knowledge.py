@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from juno import config
-from juno.adapters import gate, knowledgetriggers, queues
+from juno.adapters import gate, knowledgetriggers, queues, triggervet
 from juno.cmd import fix, gateio, linkargs, write
 from juno.core import (
     candidates,
@@ -16,7 +16,7 @@ from juno.core import (
     vaultfmt,
     writegate,
 )
-from juno.core.errors import EVIDENCE, Refused
+from juno.core.errors import CAP, CONFLICT, EVIDENCE, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
 
 URL_RE = re.compile(r"^https?://[^\s·]{4,200}$")
@@ -77,11 +77,13 @@ def provenance(cfg: config.Config, seg: Segment, args: argparse.Namespace) -> st
         if not urls or any(
             not URL_RE.match(u) or privacy.scan(u, gate.prefixes(cfg)) for u in urls
         ):
-            raise Refused("--source web needs --url https://... without secrets or personal data")
+            raise Refused(
+                "--source web needs --url https://... without secrets or personal data", USAGE
+            )
         if len(urls) > MAX_URLS:
-            raise Refused(f"at most {MAX_URLS} --url values")
+            raise Refused(f"at most {MAX_URLS} --url values", CAP)
         if len({registrable_domain(u) for u in urls}) < len(urls):
-            raise Refused("two --url values need different registrable domains")
+            raise Refused("two --url values need different registrable domains", USAGE)
         return "web " + ", ".join(urls)
     if not args.evidence:
         raise Refused("--evidence is required for --source session", EVIDENCE)
@@ -113,12 +115,11 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def triggers_check(cfg: config.Config, raw: str) -> list[str]:
-    found = rulepolicy.clean_triggers(raw, write.preset(cfg))
-    problem = topics.triggers_problem(found)
-    if problem:
-        raise Refused(problem)
+    vetted = triggervet.vet(cfg, rulepolicy.clean_triggers(raw, write.preset(cfg)))
+    triggervet.report(vetted)
+    found = vetted.kept
     if len(found) > topics.MAX_TRIGGERS:
-        raise Refused(f"{len(found)} triggers (cap {topics.MAX_TRIGGERS})")
+        raise Refused(f"{len(found)} triggers (cap {topics.MAX_TRIGGERS})", CAP)
     return found
 
 
@@ -127,13 +128,13 @@ def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
     rel = args.file
     head, _, name = rel.partition("/")
     if head != "knowledge" or not topics.KNOWLEDGE_RE.match(name):
-        raise Refused("give a knowledge file as knowledge/<topic>.md")
+        raise Refused("give a knowledge file as knowledge/<topic>.md", USAGE)
     found = triggers_check(cfg, args.set)
     src = gate.anchor(cfg, seg, args.evidence, user_only=False)
     with write.locked(cfg):
         old = gate.read(cfg, rel)
         if not old:
-            raise Refused(f"{rel} does not exist")
+            raise Refused(f"{rel} does not exist", MISSING)
         res = gate.commit(
             cfg, seg, "knowledge", rel, knowledgetriggers.with_triggers(old, found), src
         )
@@ -166,7 +167,7 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     """Gotchas lines out of a profile into a triggered knowledge file: one write, one undo."""
     repo, numbers = consolidate.split_move_ref(args.ref)
     if len(args.was) != len(numbers):
-        raise Refused(f"give one --was per line ({len(numbers)}), in the order of the lines")
+        raise Refused(f"give one --was per line ({len(numbers)}), in the order of the lines", USAGE)
     seg = write.guard(cfg)
     slug = writegate.check_slug(args.topic, "topic")
     found = triggers_check(cfg, args.triggers)
@@ -174,10 +175,10 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     profile = f"projects/{repo}.md"
     rel = f"knowledge/{repo}-{slug}.md"
     if not topics.KNOWLEDGE_RE.match(rel.partition("/")[2]):
-        raise Refused(f"{rel} is not a valid knowledge file name")
+        raise Refused(f"{rel} is not a valid knowledge file name", FORMAT)
     with write.locked(cfg):
         if gate.read(cfg, rel):
-            raise Refused(f"{rel} already exists; pick another --topic")
+            raise Refused(f"{rel} already exists; pick another --topic", CONFLICT)
         moved: list[str] = []
         lines: list[str] = []
         for number, was in zip(numbers, args.was, strict=True):
@@ -188,7 +189,9 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
                 not line.startswith("- ")
                 or consolidate.section_of(lines, number - 1) != "## Gotchas"
             ):
-                raise Refused(f"line {number} of {profile} is not a bullet under ## Gotchas")
+                raise Refused(
+                    f"line {number} of {profile} is not a bullet under ## Gotchas", FORMAT
+                )
             moved.append(line)
         valid_from, verified, sources = moved_provenance(lines, moved, src, write.today())
         head = writegate.frontmatter(

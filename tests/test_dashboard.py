@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from juno import cli, config
+from juno.adapters import store
 from juno.cmd import dashboard as cmd
 from juno.core import dashboard, dashboard_collect, dashboard_grade, dashboard_html, dashboard_text
 from tests.support import PYTHON, REPO, SandboxCase, subproc
@@ -198,24 +199,18 @@ class Collectors(DashCase):
         cov = dashboard_collect.collect_health(self.sources(), self.now)["coverage"]
         self.assertEqual(cov["index"]["indexed"], 2)
         self.assertGreaterEqual(cov["index"]["vault"], 3)
-        self.state_file(
-            "stale.json",
-            json.dumps(
-                {
-                    "v": 1,
-                    "generated": 5,
-                    "files": {
-                        "knowledge/a.md": {"stale": True},
-                        "knowledge/c.md": {"stale": False},
-                        "knowledge/gone.md": {"stale": True},
-                    },
-                }
-            ),
-        )
+        a_md = os.path.join(self.sb.vault, "knowledge", "a.md")
+        flagged = {"stale": True, "since": "2026-01-01", "sig": store.file_sig(a_md)}
+        files = {"knowledge/a.md": flagged, "knowledge/c.md": {"stale": False}}
+        files["knowledge/gone.md"] = flagged
+        self.state_file("stale.json", json.dumps({"v": 1, "generated": 5, "files": files}))
         self.assertEqual(
             dashboard_collect.coverage_stale(self.sources()),
-            {"stale": 1, "total": 3, "generated": 5},
+            {"stale": 1, "total": 3, "scanned": 2, "generated": 5},
         )
+        with open(a_md, "a", encoding="utf-8") as handle:
+            handle.write("edited after the check\n")  # the check no longer describes it (#69)
+        self.assertEqual(dashboard_collect.coverage_stale(self.sources())["stale"], 0)
         self.state_file("stale.json", "{broken")
         with self.assertRaises(ValueError):
             dashboard_collect.coverage_stale(self.sources())

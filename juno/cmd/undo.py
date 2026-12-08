@@ -6,7 +6,7 @@ from juno import config
 from juno.adapters import gate, git, writelog
 from juno.cmd import gateio, write
 from juno.core import writegate
-from juno.core.errors import Refused
+from juno.core.errors import CONFLICT, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
 
 Record = dict[str, object]
@@ -26,7 +26,7 @@ def snapshot_hint(cfg: config.Config) -> str:
 
 
 def refuse(cfg: config.Config, wid: str, why: str) -> Refused:
-    return Refused(f"write {wid} cannot be undone cleanly ({why}); {snapshot_hint(cfg)}")
+    return Refused(f"write {wid} cannot be undone cleanly ({why}); {snapshot_hint(cfg)}", CONFLICT)
 
 
 def net_effects(after: list[Record], rel: str) -> list[Record]:
@@ -91,7 +91,7 @@ def undo_run(cfg: config.Config, args: argparse.Namespace, seg: Segment, rid: st
     with write.locked(cfg):
         ids = run_ids(writelog.read(cfg), rid)
         if not ids:
-            raise Refused(f"no live writes in run {rid}")
+            raise Refused(f"no live writes in run {rid}", MISSING)
         failed: list[str] = []
         for wid in ids:
             records = writelog.read(cfg)
@@ -112,20 +112,20 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     if args.run:
         return undo_run(cfg, args, seg, args.run.strip())
     if not args.id:
-        raise Refused("give a write id or --run <run id>")
+        raise Refused("give a write id or --run <run id>", USAGE)
     wid = args.id.strip()
     if not writegate.WRITE_ID_RE.match(wid):
-        raise Refused("write id must look like w-1a2b3c4d")
+        raise Refused("write id must look like w-1a2b3c4d", FORMAT)
     with write.locked(cfg):
         records = writelog.read(cfg)
         found = next((r for r in records if r.get("id") == wid and r.get("verb") != "undo"), None)
         if found is None:
-            raise Refused(f"no write {wid} in the write log")
+            raise Refused(f"no write {wid} in the write log", MISSING)
         if found.get("link"):
             parent = found["link"]
-            raise Refused(f"write {wid} is part of {parent}; undo {parent}")
+            raise Refused(f"write {wid} is part of {parent}; undo {parent}", CONFLICT)
         if wid in writelog.undone(records):
-            raise Refused(f"write {wid} is already undone")
+            raise Refused(f"write {wid} is already undone", CONFLICT)
         files = ", ".join(revert(cfg, seg, records, found))
     print(f"Juno: write {wid} reverted in {files}" if files else f"Juno: write {wid} left nothing")
     return 0

@@ -6,8 +6,9 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from juno.core import cardcopies, linkcheck, pitfalldup, privacy, threadscan, topics
+from juno.core import cardcopies, doctor_threads, linkcheck, pitfalldup, privacy, threadscan, topics
 from juno.core.doctor_runs import number as num
+from juno.core.doctor_stale import stale_cache_checks as stale_cache_checks
 from juno.core.vaultfmt import (
     CARD_HEAD_RE,
     card_field,
@@ -24,7 +25,6 @@ NOTE_LINES, NOTE_CHARS = 60, 4000
 KNOWLEDGE_CHARS = 8000
 THREAD_LINES, THREAD_LINE_CHARS = 30, 200
 PRIVACY_SHOWN = 5
-STALE_SHOWN = 5
 FAST_PATH_MS = 50.0
 TICKET_FILE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*-[0-9]+$")
 
@@ -356,6 +356,7 @@ def thread_checks(text: str, stale_days: int, pending: int, now: float) -> list[
         out.append(
             ("WARN", "threads", f"threads.md has {len(lines)} open lines (over {THREAD_LINES})")
         )
+    out += doctor_threads.near_cap(len(lines), THREAD_LINES)
     cutoff = now - stale_days * 86400
     for number, line in lines:
         if len(line) > THREAD_LINE_CHARS:
@@ -465,23 +466,6 @@ def stale_item_checks(
     return out
 
 
-def stale_cache_checks(stale: Sequence[str] | None, checked: str | None) -> list[Check]:
-    if stale is None:
-        return [("INFO", "stale cache", "no stale-memory check yet (juno stale)")]
-    if not stale:
-        return [
-            ("PASS", "stale cache", f"no knowledge/profile file flagged stale (checked {checked})")
-        ]
-    more = f" and {len(stale) - STALE_SHOWN} more" if len(stale) > STALE_SHOWN else ""
-    return [
-        (
-            "WARN",
-            "stale cache",
-            f"{len(stale)} files may be stale: {', '.join(sorted(stale)[:STALE_SHOWN])}{more}",
-        )
-    ]
-
-
 def link_checks(files: Mapping[str, str]) -> list[Check]:
     return linkcheck.link_checks(files)
 
@@ -536,7 +520,10 @@ def error_checks(count: int, last: Mapping[str, str] | None, repeated: int) -> l
 
 
 def learning_checks(
-    rows: Sequence[Mapping[str, Any]], pending: Mapping[str, int], now: float
+    rows: Sequence[Mapping[str, Any]],
+    pending: Mapping[str, int],
+    now: float,
+    writes: Sequence[Mapping[str, Any]] = (),
 ) -> list[Check]:
     recent = [r for r in rows if now - num(r.get("t")) <= 7 * 86400]
 
@@ -550,12 +537,14 @@ def learning_checks(
     closed = sum(
         len(r["threads"].get("closed") or []) for r in recent if isinstance(r.get("threads"), dict)
     )
+    auto, user = doctor_threads.thread_closes(writes, now)
     text = (
         f"session-end learning (7 days): rule candidates {total('rules', 'queued')} queued, "
         f"{total('rules', 'unverified')} unverified, {total('rules', 'duplicate')} duplicate, "
         f"{total('rules', 'invalid')} invalid; pending rules {pending['rules']}, threads "
         f"{pending['threads']}, backlog {pending['backlog']}; {knowledge} knowledge writes; "
-        f"threads {opened} opened, {closed} closed"
+        f"threads {opened} opened, {closed + auto + user} closed "
+        f"({closed + auto} auto, {user} user)"
     )
     out: list[Check] = [("PASS", "learning", text)]
     for row in [r for r in recent if r.get("status") == "ok" and r.get("extract_error")][-2:]:

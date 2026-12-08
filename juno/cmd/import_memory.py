@@ -9,7 +9,7 @@ from juno.adapters import cardjob, gate, ledgerio, nativescan, queues
 from juno.adapters import env as envmod
 from juno.cmd import gateio, import_settle, project, write
 from juno.core import candidates, fold, nativememory, selfguard, selfmodel, writegate
-from juno.core.errors import Refused
+from juno.core.errors import FORMAT, SESSION, USAGE, Refused
 from juno.core.ledger import Segment
 
 JOB = "memory-import"
@@ -103,7 +103,7 @@ def self_item(cfg: config.Config, item: nativescan.Found) -> queues.Item:
     text = fact_line(cfg, item, min(selfmodel.TEXT_CHARS[1], nativememory.TEXT_MAX))
     problem = selfguard.content_problem(text, text)
     if problem:
-        raise Refused(f"user note refused ({problem}); not queued")
+        raise Refused(f"user note refused ({problem}); not queued", FORMAT)
     return {
         "id": candidates.digest_id("s", "import", item.source, fold.fold(text, write.preset(cfg))),
         "target": "self",
@@ -218,9 +218,9 @@ def describe(report: Report, dry: bool) -> list[str]:
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     reason = refusal(cfg)
     if reason:
-        raise Refused(reason)
+        raise Refused(reason, SESSION)
     if args.ids:
-        raise Refused("ids need accept or reject")
+        raise Refused("ids need accept or reject", USAGE)
     found = nativescan.scan(cfg)
     if not found:
         print("Juno: no importable Claude memory notes found")

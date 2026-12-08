@@ -20,6 +20,7 @@ from juno.adapters import (
     repos,
     selfio,
     store,
+    writelog,
 )
 from juno.adapters import status as status_io
 from juno.adapters.vaultview import DiskVault, scan_metas
@@ -46,6 +47,7 @@ from juno.core import (
     packs,
     retire,
     selfmodel,
+    stalerow,
     topics,
     vaultfmt,
 )
@@ -251,6 +253,31 @@ def gotchas_cuts(
     return found
 
 
+INDEX_LAG = 5
+
+
+def lag_checks(cfg: config.Config) -> list[Check]:
+    """The index trails the vault: writes since the last sync are missing from search (#71).
+    Counted the way the dashboard counts them, so the two never disagree."""
+    from juno.core import dashboard_collect
+
+    try:
+        block = dashboard_collect.index_counts(cfg.state, cfg.vault)
+    except OSError, sqlite3.Error:
+        return []
+    behind = int(block["vault"]) - int(block["indexed"])
+    if behind <= INDEX_LAG:
+        return []
+    return [
+        (
+            "WARN",
+            "index",
+            f"search index is {behind} files behind the vault ({block['indexed']} of "
+            f"{block['vault']}); juno search syncs it",
+        )
+    ]
+
+
 def index_checks(cfg: config.Config) -> list[Check]:
     db = os.path.join(cfg.state, "index.sqlite3")
     if not os.path.exists(db):
@@ -270,7 +297,7 @@ def index_checks(cfg: config.Config) -> list[Check]:
             )
         ]
     if found and found[0] == "ok":
-        return [("PASS", "index", "search index readable")]
+        return lag_checks(cfg) or [("PASS", "index", "search index readable")]
     return [("WARN", "index", "search index failed its integrity check; juno search rebuilds it")]
 
 
@@ -312,7 +339,10 @@ def content_checks(
     )
     out += doctor_topics.most_fired(firesio.top(cfg))
     limit = cfg.get_int("thresholds", "fire_warn_7d")
-    out += doctor_topics.noisy(firesio.noisy(cfg, limit), limit)
+    preset = cfg.get_str("language", "preset")
+    loud = doctor_topics.still_noisy(firesio.noisy(cfg, limit), view.read, preset)
+    commands = {n: doctor_topics.narrow_command(n, t, view.read, preset) for n, _, t in loud}
+    out += doctor_topics.noisy(loud, limit, commands)
     out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
     pending_threads = len(queues.pending(cfg, queues.THREADS))
     out += dv.thread_checks(
@@ -368,7 +398,28 @@ def stale_cache_checks(cfg: config.Config) -> list[Check]:
     stamp = (
         time.strftime("%Y-%m-%d", time.localtime(generated)) if isinstance(generated, int) else "-"
     )
-    return dv.stale_cache_checks([r for r in files if view.stale_since(r)], stamp)
+    age = int((time.time() - generated) // 86400) if isinstance(generated, int) else None
+    out = dv.stale_cache_checks([r for r in files if view.stale_since(r)], stamp, age)
+    return out + unsure_checks(cfg)
+
+
+def unsure_checks(cfg: config.Config) -> list[Check]:
+    """Lines the weekly fixer was unsure about in its last two runs: paid for twice (#69)."""
+    from juno.adapters import stalerun
+
+    repeated = stalerow.repeated_unsure(stalerun.read_runs(cfg))
+    if not repeated:
+        return []
+    shown = ", ".join(f"{x.get('file')}:{x.get('line')}" for x in repeated[:3])
+    more = f" and {len(repeated) - 3} more" if len(repeated) > 3 else ""
+    return [
+        (
+            "INFO",
+            "stale fixer",
+            f"{len(repeated)} lines unsure in the last two fixer runs ({shown}{more}); "
+            "juno stale --unsure lists them; fix or confirm them by hand",
+        )
+    ]
 
 
 def runs_checks(cfg: config.Config) -> list[Check]:
@@ -382,7 +433,10 @@ def runs_checks(cfg: config.Config) -> list[Check]:
     }
     out = doctor_runs.card_run_checks(rows, cfg.get_str("handoff", "mode"), now)
     held = [i for i in rules if candidates.is_staged(i)]
-    return out + dv.learning_checks(rows, pending, now) + dv.staged_checks(held, now)
+    records = writelog.read(cfg)
+    gone = writelog.undone(records)
+    writes = [w for w in records if w.get("id") not in gone]
+    return out + dv.learning_checks(rows, pending, now, writes) + dv.staged_checks(held, now)
 
 
 def shadow_checks(cfg: config.Config) -> list[Check]:

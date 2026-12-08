@@ -9,7 +9,7 @@ from juno.adapters import fs, gate, ledgerio, queues, store
 from juno.cmd import fix, gateio, write
 from juno.cmd.write import Refused
 from juno.core import fold, threadscan, writegate
-from juno.core.errors import LENGTH
+from juno.core.errors import CAP, FORMAT, LENGTH, PATH, USAGE
 from juno.core.vaultfmt import THREAD_RE
 
 TEXT_CHARS = (10, 160)
@@ -49,7 +49,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def threads_path(cfg: config.Config) -> str:
     path = os.path.join(cfg.vault, "threads.md")
     if os.path.islink(path):
-        raise Refused("threads.md is a symlink")
+        raise Refused("threads.md is a symlink", PATH)
     return path
 
 
@@ -68,7 +68,7 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
     for raw in args.tag:
         tag = raw.strip()
         if not TAG_RE.match(tag):
-            raise Refused(f"{raw!r} is not a thread tag (a repo or ticket name)")
+            raise Refused(f"{raw!r} is not a thread tag (a repo or ticket name)", FORMAT)
         if tag not in tags:
             tags.append(tag)
     text = write.clean_line(cfg, fold.nfc(args.text), "thread text")
@@ -76,7 +76,7 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
     if not low <= len(text) <= high:
         raise Refused(f"thread text must be {low}-{high} characters", LENGTH)
     if "[" in text:
-        raise Refused("thread text must not contain '['")
+        raise Refused("thread text must not contain '['", FORMAT)
     path = threads_path(cfg)
     line = f"- [{', '.join(tags)}] {text} · since {write.today()}"
     with write.locked(cfg):
@@ -101,11 +101,17 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
             return 0
         if len(open_lines) >= MAX_LINES:
             raise Refused(
-                f"threads.md already has {len(open_lines)} open threads (cap {MAX_LINES})"
+                f"threads.md already has {len(open_lines)} open threads (cap {MAX_LINES})",
+                CAP,
+                kind="file",
             )
         for tag in tags:
             if sum(1 for x in open_lines if tag.casefold() in tags_of(x)) >= MAX_PER_TAG:
-                raise Refused(f"{tag} already has {MAX_PER_TAG} open threads; close one first")
+                raise Refused(
+                    f"{tag} already has {MAX_PER_TAG} open threads; close one first",
+                    CAP,
+                    kind="tag",
+                )
         body = current if current.strip() else "# Threads\n\n"
         text_out = body.rstrip("\n") + "\n" + line + "\n"
         gate.commit(cfg, seg, "thread", "threads.md", text_out, f"segment {seg.sid[:8]}")
@@ -156,15 +162,15 @@ def remove_lines(cfg: config.Config, path: str, items: list[queues.Item]) -> set
 def close_line(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     if args.ids:
-        raise Refused("give candidate ids or --line, not both")
+        raise Refused("give candidate ids or --line, not both", USAGE)
     if args.line is None or not args.was or not args.evidence:
-        raise Refused("the direct form needs --line, --was and --evidence together")
+        raise Refused("the direct form needs --line, --was and --evidence together", USAGE)
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=True)
     with write.locked(cfg):
         rel, lines, index = fix.locate(cfg, f"threads.md:{args.line}", args.was, forget=False)
         gone = lines[index]
         if not THREAD_RE.match(gone.rstrip()):
-            raise Refused(f"line {args.line} of threads.md is not a thread line")
+            raise Refused(f"line {args.line} of threads.md is not a thread line", FORMAT)
         del lines[index]
         res = gate.commit(
             cfg, seg, "thread-close", rel, writegate.join(lines), evidence, run_cap=False
@@ -190,7 +196,7 @@ def do_close(cfg: config.Config, args: argparse.Namespace) -> int:
     if args.line is not None or args.was or args.evidence:
         return close_line(cfg, args)
     if not args.ids:
-        raise Refused("give candidate ids, or --line N --was TEXT --evidence YOUR_WORDS")
+        raise Refused("give candidate ids, or --line N --was TEXT --evidence YOUR_WORDS", USAGE)
     seg = write.guard(cfg)
     ids = queues.clean_ids(queues.THREADS, args.ids)
     with queues.locked(cfg, queues.THREADS):

@@ -1,7 +1,9 @@
 import shlex
+import time
 from collections.abc import Callable
 from typing import Any
 
+from juno.core import stalerow
 from juno.core.dashboard_fmt import is_na
 from juno.core.dashboard_text import Text
 
@@ -63,6 +65,12 @@ def grade_queues(block: dict[str, Any], t: Text) -> Row:
 def grade_stale(block: dict[str, Any], t: Text) -> Row:
     detail = t("g_stale_detail", block["stale"], block["total"])
     level = "yellow" if block["stale"] else "green"
+    generated = block.get("generated")
+    if isinstance(generated, (int, float)):
+        day = time.strftime("%Y-%m-%d", time.localtime(generated))
+        detail += " · " + t("g_stale_checked", day, block.get("scanned", 0), block["total"])
+        if time.time() - generated > stalerow.CACHE_OLD_DAYS * 86400:
+            level = "yellow"
     fixer = block.get("fixer")
     last = fixer.get("last") if isinstance(fixer, dict) else None
     if isinstance(last, dict):

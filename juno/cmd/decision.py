@@ -6,7 +6,7 @@ from juno.adapters import gate, repos
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import gateio, linkargs, write
 from juno.core import linkline, owners, taskfile, vaultfmt, writegate
-from juno.core.errors import Refused
+from juno.core.errors import CONFLICT, FORMAT, MISSING, USAGE, Refused
 
 CURRENT, DECISIONS = "Current", "Decisions"
 
@@ -32,11 +32,11 @@ def base(topic: str, day: str) -> str:
 def take_line(text: str, section: str, number: int) -> tuple[str, str]:
     """Remove line `number` (1-based over the `- ` lines) of `## section`; return text and line."""
     if number < 1:
-        raise Refused(f"--supersedes {number}: lines are numbered from 1")
+        raise Refused(f"--supersedes {number}: lines are numbered from 1", FORMAT)
     lines = text.splitlines()
     start = owners.heading_index(lines, section)
     if start is None:
-        raise Refused(f"no ## {section} section to supersede from")
+        raise Refused(f"no ## {section} section to supersede from", MISSING)
     mask = vaultfmt.fence_mask(lines)
     end = next(
         (i for i in range(start + 1, len(lines)) if not mask[i] and lines[i].startswith("## ")),
@@ -44,7 +44,7 @@ def take_line(text: str, section: str, number: int) -> tuple[str, str]:
     )
     items = [i for i in range(start + 1, end) if lines[i].startswith("- ")]
     if number > len(items):
-        raise Refused(f"--supersedes {number}: ## {section} has {len(items)} lines")
+        raise Refused(f"--supersedes {number}: ## {section} has {len(items)} lines", MISSING)
     old = lines.pop(items[number - 1])
     return writegate.join(lines), old
 
@@ -60,7 +60,8 @@ def refuse_unmigrated(cfg: config.Config, owner: owners.Owner) -> None:
         if "- " in vaultfmt.decision_current(gate.read(cfg, rel)):
             raise Refused(
                 f"--supersedes: {rel} still holds decisions for {owner.rel}; "
-                "run juno migrate --decisions first"
+                "run juno migrate --decisions first",
+                CONFLICT,
             )
 
 
@@ -86,11 +87,12 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     owner = owners.decision_owner(args.topic, visible_profiles(view), repos.tickets_from(cfg))
     if args.link and owner.kind == "profile":
         raise Refused(
-            f"--link: {owner.rel} is a repo profile; use juno project links --repo {owner.topic}"
+            f"--link: {owner.rel} is a repo profile; use juno project links --repo {owner.topic}",
+            USAGE,
         )
     specs, canon = linkargs.prepare(cfg, args.link)
     if any(canon(target) == owner.rel for target, _ in specs):
-        raise Refused("a file cannot link to itself")
+        raise Refused("a file cannot link to itself", CONFLICT)
     text = gate.scan_line(cfg, args.text, "decision")
     pid = gate.anchor(cfg, seg, args.evidence, user_only=True).split()[-1]
     day = write.today()

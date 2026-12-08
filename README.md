@@ -352,7 +352,7 @@ flowchart LR
 ```
 
 - `juno migrate` brings an older vault to the current schema (backup first; `--to N` stops at schema N); `--cards`, `--decisions`, `--links`, `--notes`, `--protocol` and `--style` run single clean-ups.
-- `juno compact` archives the oldest cards of a handoff file over 20 cards; `juno digest` rebuilds `learned.md`, hubs and maps.
+- `juno compact` archives the oldest cards of a handoff file over 20 cards (a new card does this on its own for the file it lands in; `juno undo <id>` reverts it); `juno digest` rebuilds `learned.md`, hubs and maps.
 - `juno consolidate <file> --section S` lists near-duplicate lines (read-only); `juno fix --merge` replaces them with one; `juno knowledge move` moves profile gotchas into a triggered knowledge file, keeping their dates and sources.
 - `juno link`, `juno knowledge triggers` and `juno stale` keep links, triggers and code references current. A link to a name several files share (a repo's profile and its handoff file both carry the repo name) is written as a path, `[[projects/<repo>|<repo>]]`, so every reader of the vault opens the same file Juno means.
 
@@ -382,7 +382,7 @@ Settings live in `juno.toml`. Every key has a default and nothing is required; t
 | `[paths] state` | platform default | logs, index, ledgers |
 | `[jira] prefixes` | `[]` | ticket key prefixes such as `["DEF"]`; empty means Jira is off |
 | `[jira] base_url` | `""` | used only to build ticket links |
-| `[repos] roots` | `["~/projects", "~/code", "~/src"]` (optional) | folders whose subfolders are repos. Without it any git repo a session works in counts, except your home folder, the vault, scratch folders and `[repos] exclude` |
+| `[repos] roots` | `["~/projects", "~/code", "~/src"]` (optional) | folders whose subfolders are repos. Without it any git repo a session works in counts, except your home folder, the vault, scratch folders (temp dirs, dot-folders under home, `[repos] ignore_paths` globs such as `"**/_worktrees/**"`) and `[repos] exclude` |
 | `[language] preset` | `multi` | `multi` hears every supported language at once (English and Turkish cues, Turkish folding); `none` is English only, `tr` Turkish-first |
 | `[handoff] mode` | `end` | `end` writes the card at session end; `reminder` only reminds the assistant |
 | `[caps] run_max` | `100` | vault writes allowed per session |

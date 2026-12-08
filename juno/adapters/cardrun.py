@@ -13,7 +13,9 @@ from juno.adapters import (
     cardjob,
     cardwrite,
     fs,
+    handoffcompact,
     hubsio,
+    indexsync,
     learnio,
     learnkinds,
     ledgerio,
@@ -22,7 +24,7 @@ from juno.adapters import (
     store,
     threadwatch,
 )
-from juno.core import cardfmt, digest, extract, routing, selfmodel, vaultfmt
+from juno.core import cardfmt, digest, extract, privacy, routing, selfmodel, vaultfmt
 from juno.core.ledger import Segment
 
 TRANSCRIPT_BYTES = 8 * 1024 * 1024
@@ -183,11 +185,39 @@ def write_valid_card(
         out["file_choice"] = chosen
     paths = cardwrite.write_card(cfg, seg, targets, body)
     rels = [store.rel(cfg, p) for p in paths]
+    compacted = handoffcompact.after_card(cfg, seg, rels)
+    if compacted["moved"]:
+        out["compacted"] = compacted["moved"]
     card: dict[str, Any] = {"ev": "card", "path": ",".join(rels), "job": True}
     if reason == "compact":
         card["reason"] = reason
     ledgerio.append(cfg, seg.sid, card)
     return rels
+
+
+def rejected_draft(cfg: config.Config, card_text: str) -> str:
+    """The head of a rejected draft for `juno doctor`, or "" when it holds private text."""
+    head = " ".join(card_text.split())[: cardfmt.REJECTED_CHARS]
+    return "" if privacy.scan(head, cfg.privacy_prefixes(), privacyack.hashes(cfg)) else head
+
+
+def repair(
+    cfg: config.Config, call: Call, card_text: str, budget: float, spent: float, out: dict[str, Any]
+) -> tuple[str, float]:
+    """One more model call on the rejected card alone; the first answer's extraction is kept."""
+    out["repair"] = True
+    left = round(budget - spent, 2)
+    if left < cfg.get_float("handoff", "min_run_usd"):
+        raise cardfmt.Failed(cardfmt.SECOND_PERSON)
+    try:
+        answer, more = call(
+            cfg, cardfmt.repair_prompt(card_text, "data-" + os.urandom(6).hex()), left
+        )
+    except cardfmt.Failed as exc:
+        out["cost_usd"] = round(spent + exc.cost, 4)
+        raise cardfmt.Failed(cardfmt.SECOND_PERSON) from None
+    out["cost_usd"] = round(spent + more, 4)
+    return extract.split_extract(answer)[0], spent + more
 
 
 def make_card(
@@ -210,14 +240,25 @@ def make_card(
     text = build(cfg, seg, targets, job.get("transcript"))
     turns = assistant_turns(cfg, job.get("transcript"), seg.carded_offset) if extracting else None
     prompt = prompt_for(cfg, seg, targets, text, stamp, naming, extracting, turns)
-    answer, cost = call(cfg, prompt, cardfmt.number(job.get("max_budget_usd"), 0.0))
+    budget = cardfmt.number(job.get("max_budget_usd"), 0.0)
+    answer, cost = call(cfg, prompt, budget)
     card_text, raw = extract.split_extract(answer) if extracting else (answer, None)
     out: dict[str, Any] = {"status": "ok", "cost_usd": round(cost, 4), "files": [], "error": None}
     sections = none_sections()
     try:
-        out["files"] = write_valid_card(
-            cfg, seg, targets, card_text, stamp, naming, out, job.get("reason")
-        )
+        try:
+            out["files"] = write_valid_card(
+                cfg, seg, targets, card_text, stamp, naming, out, job.get("reason")
+            )
+        except cardfmt.Failed as exc:
+            if str(exc) != cardfmt.SECOND_PERSON:
+                raise
+            out["rejected"] = rejected_draft(cfg, card_text)
+            card_text, cost = repair(cfg, call, card_text, budget, cost, out)
+            out["files"] = write_valid_card(
+                cfg, seg, targets, card_text, stamp, naming, out, job.get("reason")
+            )
+            out.pop("rejected", None)
         sections["card"] = "ok"
     except cardfmt.Failed as exc:
         out.update(status="failed", error=str(exc)[:300])
@@ -261,7 +302,9 @@ def run_locked(
         store.log_error(cfg, "card-run", exc)
     if row["status"] != "skipped":
         hubsio.rebuild(cfg)
+        indexsync.note(cfg)  # hub files change outside the gate
     row["thread_scan"] = scan_threads(cfg)
+    indexsync.flush()
     row["seconds"] = round(time.time() - start, 1)
     append_run(cfg, row)
     try:

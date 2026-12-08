@@ -269,6 +269,29 @@ class ThreadScan(CardCase):
         )
         self.assertEqual(self.gh_seen(), ["pr view 7 -R acme/billing-api --json state,title"])
 
+    def kept_for(self, days: float) -> str:
+        line = "- [billing-api] Ancient question · since 2020-01-01"
+        self.threads(line)
+        self.scan()
+        items = queues.read(self.cfg(), queues.THREADS)
+        for item in items:
+            item.update(status="kept", decided_t=time.time() - days * 86400)
+        queues.write(self.cfg(), queues.THREADS, items)
+        self.scan()
+        return str(queues.read(self.cfg(), queues.THREADS)[0]["status"])
+
+    def test_a_thread_kept_past_keep_days_is_proposed_again(self) -> None:
+        self.assertEqual(self.kept_for(31), "pending")
+        (item,) = queues.read(self.cfg(), queues.THREADS)
+        self.assertTrue(item["requeued"])
+
+    def test_a_recently_kept_thread_stays_kept(self) -> None:
+        self.assertEqual(self.kept_for(10), "kept")
+
+    def test_keep_days_zero_keeps_forever(self) -> None:
+        self.threads_cfg(extra="keep_days = 0\n")
+        self.assertEqual(self.kept_for(100), "kept")
+
     def test_open_or_unmatched_pr_gives_no_signal(self) -> None:
         self.write("tasks/ABC-111111.md", "---\nstatus: doing\nrepos: [billing-api]\n---\n")
         self.gh_states(

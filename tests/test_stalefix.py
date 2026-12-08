@@ -231,6 +231,17 @@ class Validation(StaleCase):
         self.assertEqual((out.row["fixed"], out.row["archived"], out.row["verified"]), (0, 0, 0))
         self.assertEqual(out.row["unsure"], 4)
         self.assertNotIn("verified: " + day(0), self.get(REL))
+        lines = out.row["unsure_lines"]
+        self.assertEqual(len(lines), 4)
+        self.assertEqual({x["file"] for x in lines}, {REL})
+        self.assertIn(RETRY_LINE[2:40], " ".join(x["text"] for x in lines))
+        listed = io.StringIO()
+        with contextlib.redirect_stdout(listed):
+            from juno import cli
+
+            cli.main(["stale", "--unsure"], dict(self.sb.env))
+        self.assertIn("4 unsure lines", listed.getvalue())
+        self.assertIn(f"{REL}:8", listed.getvalue())
 
     def test_more_than_half_changed_writes_nothing(self) -> None:
         self.put(REL, knowledge_text(full=False))

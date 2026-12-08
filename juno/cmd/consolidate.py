@@ -9,7 +9,7 @@ from juno.adapters import gate, repos, stalefix, treefacts
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import write
 from juno.core import consolidate, packfit, stale, vaultfmt
-from juno.core.errors import Refused
+from juno.core.errors import MISSING, USAGE, Refused
 from juno.core.packs import Caps
 
 
@@ -126,10 +126,10 @@ def cut_report(
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     rel = args.file.strip().replace("\\", "/").lstrip("/")
     if not rel.endswith(".md") or ".." in rel.split("/"):
-        raise Refused("give a vault-relative .md file, e.g. projects/<repo>.md")
+        raise Refused("give a vault-relative .md file, e.g. projects/<repo>.md", USAGE)
     text = gate.read(cfg, rel)
     if not text:
-        raise Refused(f"{rel} is empty or does not exist")
+        raise Refused(f"{rel} is empty or does not exist", MISSING)
     lines = text.splitlines()
     start, end = consolidate.section_bounds(lines, args.section)
     items = [(n, lines[n - 1]) for n in range(start + 1, end + 1) if lines[n - 1].startswith("- ")]

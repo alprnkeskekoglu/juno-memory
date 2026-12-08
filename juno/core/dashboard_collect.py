@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from juno.adapters import fs
+from juno.adapters import fs, store
 from juno.core import backlog, schedule, stalerow, vaultfmt
 from juno.core import dashboard_grade as grade
 from juno.core import dashboard_parse as parse
@@ -329,9 +329,14 @@ def vault_markdown(vault: str) -> int:
 
 
 def coverage_index(src: Sources) -> Block:
+    return index_counts(src.state, src.vault)
+
+
+def index_counts(state: str, vault: str) -> Block:
+    """Indexed live files against the vault's markdown files; doctor reads the same counts."""
     import sqlite3
 
-    db = os.path.join(src.state, "index.sqlite3")
+    db = os.path.join(state, "index.sqlite3")
     if not os.path.isfile(db):
         raise FileNotFoundError("index.sqlite3 not found (built by juno search)")
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -342,7 +347,7 @@ def coverage_index(src: Sources) -> Block:
             indexed = conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
     finally:
         conn.close()
-    return {"indexed": indexed, "vault": vault_markdown(src.vault)}
+    return {"indexed": indexed, "vault": vault_markdown(vault)}
 
 
 def coverage_stale(src: Sources) -> Block:
@@ -365,9 +370,15 @@ def coverage_stale(src: Sources) -> Block:
     flagged = [
         k
         for k, v in cache["files"].items()
-        if k in names and isinstance(v, dict) and v.get("stale")
+        if k in names
+        and stalerow.current_since(v, store.file_sig(os.path.join(src.vault, *k.split("/"))))
     ]
-    return {"stale": len(flagged), "total": len(names), "generated": cache.get("generated")}
+    return {
+        "stale": len(flagged),
+        "total": len(names),
+        "scanned": len(names & set(cache["files"])),
+        "generated": cache.get("generated"),
+    }
 
 
 def schedule_installed(src: Sources) -> bool:

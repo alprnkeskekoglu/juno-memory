@@ -11,6 +11,7 @@ from juno.adapters import armseg, armsio, asklog, cardjob, evalio, fs, shadowio
 from juno.cmd import backlog, write
 from juno.cmd.write import Refused
 from juno.core import armmetrics, arms, fold
+from juno.core.errors import CAP, CONFLICT, FORMAT, MISSING
 
 LOG_BYTES = 1 << 20
 
@@ -36,14 +37,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def check_name(name: str) -> None:
     if not arms.NAME_RE.match(name):
-        raise Refused(f"{name!r} is not an arm name (^[a-z][a-z0-9-]{{1,30}}$)")
+        raise Refused(f"{name!r} is not an arm name (^[a-z][a-z0-9-]{{1,30}}$)", FORMAT)
 
 
 def load_arm(cfg: config.Config, name: str) -> dict[str, Any]:
     check_name(name)
     data = armsio.read_arm(armsio.arm_path(cfg, name))
     if data is None:
-        raise Refused(f"no arm named {name}")
+        raise Refused(f"no arm named {name}", MISSING)
     return data
 
 
@@ -111,23 +112,27 @@ def do_start(cfg: config.Config, args: argparse.Namespace) -> int:
     try:
         prereg = json.loads(backlog.read_body_text(cfg, args.prereg))
     except ValueError as error:
-        raise Refused(f"--prereg is not valid JSON: {error}") from None
+        raise Refused(f"--prereg is not valid JSON: {error}", FORMAT) from None
     problems = arms.validate(prereg, armmetrics.METRICS)
     if problems:
-        raise Refused("pre-registration refused: " + "; ".join(problems))
+        raise Refused("pre-registration refused: " + "; ".join(problems), FORMAT)
     feature = args.feature or args.name
     if args.feature and args.feature not in arms.FEATURES:
-        raise Refused(f"unknown feature {args.feature!r} (known: {', '.join(arms.FEATURES)})")
+        raise Refused(
+            f"unknown feature {args.feature!r} (known: {', '.join(arms.FEATURES)})", FORMAT
+        )
     fs.ensure_private_dir(armsio.arms_dir(cfg))
     with fs.locked(os.path.join(armsio.arms_dir(cfg), "arms.lock")):
         if os.path.exists(armsio.arm_path(cfg, args.name)):
-            raise Refused(f"arm {args.name} already exists; names are never reused")
+            raise Refused(f"arm {args.name} already exists; names are never reused", CONFLICT)
         same = [n for n in running_names(cfg) if armsio.feature_of(cfg, n) == feature]
         if same and feature in arms.FEATURES:
-            raise Refused(f"arm {same[0]} already runs feature {feature}")
+            raise Refused(f"arm {same[0]} already runs feature {feature}", CONFLICT)
         live = running_names(cfg)
         if len(live) >= arms.MAX_RUNNING:
-            raise Refused(f"{len(live)} arms already running ({', '.join(live)}); the limit is 2")
+            raise Refused(
+                f"{len(live)} arms already running ({', '.join(live)}); the limit is 2", CAP
+            )
         data = {
             "name": args.name,
             "feature": feature,
@@ -151,7 +156,7 @@ def do_stop(cfg: config.Config, args: argparse.Namespace) -> int:
     with fs.locked(os.path.join(armsio.arms_dir(cfg), "arms.lock")):
         data = load_arm(cfg, args.name)
         if data.get("status") != "running":
-            raise Refused(f"arm {args.name} is {data.get('status')}, not running")
+            raise Refused(f"arm {args.name} is {data.get('status')}, not running", CONFLICT)
         data.update(status="stopped", stopped=int(time.time()), reason=reason)
         save(cfg, data)
         log(cfg, "stop", args.name, reason=reason)
@@ -163,15 +168,17 @@ def do_decide(cfg: config.Config, args: argparse.Namespace) -> int:
     with fs.locked(os.path.join(armsio.arms_dir(cfg), "arms.lock")):
         data = load_arm(cfg, args.name)
         if data.get("status") != "running":
-            raise Refused(f"arm {args.name} is {data.get('status')}, not running")
+            raise Refused(f"arm {args.name} is {data.get('status')}, not running", CONFLICT)
         prereg = data["prereg"]
         if arms.body_hash(prereg) != data.get("sha256"):
-            raise Refused(f"arm {args.name}: the pre-registration changed after start (sha256)")
+            raise Refused(
+                f"arm {args.name}: the pre-registration changed after start (sha256)", CONFLICT
+            )
         outcome = measure(cfg, args.name)
         now = time.time()
         reason = arms.decide_refusal(prereg, data["started"], now, outcome)
         if reason:
-            raise Refused(f"arm {args.name}: {reason}")
+            raise Refused(f"arm {args.name}: {reason}", CONFLICT)
         data.update(status="decided", result={"decided": int(now), **outcome})
         save(cfg, data)
         log(cfg, "decide", args.name)

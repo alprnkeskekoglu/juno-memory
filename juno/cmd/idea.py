@@ -5,7 +5,7 @@ from juno import config
 from juno.adapters import gate
 from juno.cmd import gateio, write
 from juno.core import writegate
-from juno.core.errors import Refused
+from juno.core.errors import CONFLICT, USAGE, Refused
 
 STATUSES = ("planned", "in-progress", "done", "dropped")
 SKELETON = "\n## Why\n\n## Notes\n\n## Links\n\n## Outcome\n"
@@ -22,7 +22,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def create(cfg: config.Config, seg_id: str, args: argparse.Namespace, day: str) -> str:
     if not args.text:
-        raise Refused("a new idea needs its one-line text")
+        raise Refused("a new idea needs its one-line text", USAGE)
     text = gate.scan_line(cfg, args.text, "idea")
     head = writegate.frontmatter(
         {
@@ -48,7 +48,7 @@ def update(cfg: config.Config, old: str, args: argparse.Namespace, day: str) -> 
         line = f"- {gate.scan_line(cfg, args.outcome, 'outcome')} · {day}"
         new, _ = writegate.add_item(new, line, preset, section="Outcome")
     if new == old:
-        raise Refused("idea exists; give --status, --note or --outcome")
+        raise Refused("idea exists; give --status, --note or --outcome", CONFLICT)
     return writegate.set_field(new, "updated", day)
 
 

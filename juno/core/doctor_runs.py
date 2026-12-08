@@ -30,7 +30,8 @@ def card_run_checks(rows: Sequence[Mapping[str, Any]], mode: str, now: float) ->
             (
                 "WARN",
                 "card runs",
-                f"card run {str(row.get('sid'))[:8]} failed at {stamp}: {row.get('error') or '-'}",
+                f"card run {str(row.get('sid'))[:8]} failed at {stamp}: {row.get('error') or '-'}"
+                + (f'; rejected draft: "{row["rejected"]}"' if row.get("rejected") else ""),
             )
         )
     return out

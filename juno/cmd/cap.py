@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate, ledgerio, status, writelog
 from juno.cmd import gateio, write
-from juno.core.errors import Refused
+from juno.core.errors import USAGE, Refused
 
 MAX_RAISE = 100
 
@@ -33,7 +33,7 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
 def raise_cap(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     if not 1 <= args.by <= MAX_RAISE:
-        raise Refused(f"--by must be between 1 and {MAX_RAISE}")
+        raise Refused(f"--by must be between 1 and {MAX_RAISE}", USAGE)
     gate.anchor(cfg, seg, args.evidence, user_only=True)
     ledgerio.record(cfg, seg, {"ev": "cap_raise", "by": args.by})
     with contextlib.suppress(OSError):
