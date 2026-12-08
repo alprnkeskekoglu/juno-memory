@@ -75,6 +75,13 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     except TimeoutError:
         sys.stderr.write("Juno: the index is busy; retry in a moment\n")
         return 2
+    blocked = stats.get("unreadable") or []
+    if blocked:
+        shown = ", ".join(p or "the vault root" for p in blocked[:3])
+        more = f" and {len(blocked) - 3} more" if len(blocked) > 3 else ""
+        sys.stderr.write(
+            f"Juno: could not read {shown}{more}; results there come from the last index\n"
+        )
     corrections: dict[str, list[str]] = {}
     stems: dict[str, list[str]] = {}
     unmatched: list[str] = []

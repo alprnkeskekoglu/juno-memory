@@ -158,13 +158,17 @@ def open_readonly(db: str) -> sqlite3.Connection:
 Walked = tuple[str, str, tuple[int, int, int], int]
 
 
-def walk(vault: str) -> Iterator[Walked]:
+def walk(vault: str, unreadable: list[str] | None = None) -> Iterator[Walked]:
+    """The vault's indexable files. A folder that cannot be listed adds its prefix (`notes/x/`)
+    to `unreadable`: its notes are unknown, not deleted."""
     stack = [("", vault)]
     while stack:
         prefix, directory = stack.pop()
         try:
             entries = sorted(os.scandir(directory), key=lambda e: e.name)
         except OSError:
+            if unreadable is not None:
+                unreadable.append(prefix)
             continue
         for entry in entries:
             name = entry.name
@@ -308,6 +312,7 @@ def build_locked(
     keys_sig = keysio.signature(keys_file) if keys_file else "none"
     keymap = keysio.load(keys_file) if keys_file else {}
     scanned = reindexed = deleted = errors = 0
+    unreadable: list[str] = []
     changed = False
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -327,7 +332,7 @@ def build_locked(
                 )
             }
             seen: set[str] = set()
-            for rel, path, sig, dev in walk(vault):
+            for rel, path, sig, dev in walk(vault, unreadable):
                 scanned += 1
                 seen.add(rel)
                 prev = known.get(rel)
@@ -368,7 +373,7 @@ def build_locked(
                     conn.execute("RELEASE f")
                     errors += 1
             for rel, (file_id, _) in known.items():
-                if rel not in seen:
+                if rel not in seen and not rel.startswith(tuple(unreadable)):
                     clear_file(conn, file_id)
                     conn.execute("DELETE FROM files WHERE id=?", (file_id,))
                     deleted += 1
@@ -390,6 +395,7 @@ def build_locked(
         "reindexed": reindexed,
         "deleted": deleted,
         "errors": errors,
+        "unreadable": unreadable,
         "ms": round((time.perf_counter() - t0) * 1000, 1),
     }
 

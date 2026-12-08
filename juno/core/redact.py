@@ -25,6 +25,12 @@ SECRET_PATTERNS = [
     ("gitlab", r"\bglpat-[A-Za-z0-9_-]{20,}"),
     ("planetscale", r"\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_=.-]{32,64}"),
     ("huggingface", r"\bhf_[A-Za-z0-9]{30,}"),
+    ("groq", r"\bgsk_[A-Za-z0-9]{40,}"),
+    ("xai", r"\bxai-[A-Za-z0-9]{40,}"),
+    ("replicate", r"\br8_[A-Za-z0-9]{30,}"),
+    ("nvidia", r"\bnvapi-[A-Za-z0-9_-]{40,}"),
+    ("dockerhub", r"\bdckr_pat_[A-Za-z0-9_-]{20,}"),
+    ("supabase", r"\bsbp_[a-f0-9]{40}\b"),
     ("sk", r"\bsk-[A-Za-z0-9_-]{20,}"),
 ]
 SECRET_RES = [(kind, re.compile(pattern)) for kind, pattern in SECRET_PATTERNS]
@@ -56,6 +62,10 @@ FLAG_RE = re.compile(
 AUTH_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9])(authorization[\"']?\s*[:=]\s*[\"']?(?:api[_-]?key|token|key)\s+[\"'`]?)"
     + VALUE
+)
+# `curl -u user:pass` / `--user user:pass`, only after curl: `git push -u origin:main` is no secret
+CURL_USER_RE = re.compile(
+    r"(\bcurl\b[^\n|;&]*?\s(?:-u|--user)(?:\s+|=)[\"']?[^\s:\"'@]{1,64}:)([^\s\"'@]+)"
 )
 URL_CREDENTIALS_RE = re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^\s/:@\"'`]+:)([^\s/@\"'`]+)(?=@)")
 SAS_RE = re.compile(r"(?i)(?<=[?&])(sig=)([^&\s#<>\"'`)]{16,})")
@@ -108,6 +118,7 @@ ASSIGN_KINDS = (
     ("key=value", FLAG_RE, assign_value_is_secret),
     ("key=value", AUTH_RE, assign_value_is_secret),
     ("url-credentials", URL_CREDENTIALS_RE, url_password_is_secret),
+    ("curl-user", CURL_USER_RE, url_password_is_secret),
     ("sas-signature", SAS_RE, signature_is_secret),
     ("basic-auth", BASIC_RE, basic_value_is_secret),
 )
