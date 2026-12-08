@@ -23,6 +23,7 @@ class Ctx:
     turns: list[tuple[int, str]] | None = None
     turns_total: int = 0
     run: str = ""
+    commands: list[tuple[str, bool]] = field(default_factory=list)  # (Bash command, failed)
 
     def extra(self) -> dict[str, object]:
         return {"actor": ACTOR, "run": self.run}

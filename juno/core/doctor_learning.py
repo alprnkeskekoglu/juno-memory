@@ -1,0 +1,66 @@
+"""Why session-end learning dropped what the model proposed: Juno sees its own learning stall.
+
+The local vault and a 512-note work vault both held zero procedures, and the only trace of why
+was a `dropped:unanchored` buried in `cards/runs.jsonl`. This check counts the drop reasons per
+kind over 7 days and warns when a kind keeps proposing and never writes.
+"""
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from juno.core.doctor_runs import number as num
+
+Check = tuple[str, str, str]
+WINDOW = 7 * 86400
+STALL = 3  # proposals with no write before a kind counts as stalled
+
+
+def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
+    recent = [r for r in rows if now - num(r.get("t")) <= WINDOW]
+    drops: dict[str, Counter[str]] = {}
+    proposed: Counter[str] = Counter()
+    written: Counter[str] = Counter()
+    for row in recent:
+        sections = row.get("sections")
+        if not isinstance(sections, dict):
+            continue
+        counts = row.get("proposed") if isinstance(row.get("proposed"), dict) else {}
+        for kind, status in sections.items():
+            if kind == "card" or not isinstance(status, str):
+                continue
+            proposed[kind] += int(num(counts.get(kind))) if counts else 0
+            if status == "ok":
+                written[kind] += 1
+            elif status.startswith("dropped:"):
+                drops.setdefault(kind, Counter())[status.split(":", 1)[1]] += 1
+    if not drops:
+        return [("PASS", "learning drops", "nothing proposed at session end was dropped (7 days)")]
+    parts = [
+        f"{kind} " + ", ".join(f"{n} {why}" for why, n in reasons.most_common())
+        for kind, reasons in sorted(drops.items())
+    ]
+    out: list[Check] = [
+        ("INFO", "learning drops", "dropped at session end (7 days): " + "; ".join(parts))
+    ]
+    for kind in sorted(drops):
+        if proposed[kind] >= STALL and not written[kind]:
+            out.append(
+                (
+                    "WARN",
+                    "learning drops",
+                    f"{kind}: {proposed[kind]} proposed in 7 days and none written "
+                    f"(top reason: {drops[kind].most_common(1)[0][0]})",
+                )
+            )
+    head = next(
+        (
+            str(r["procedure_dropped_head"])
+            for r in reversed(recent)
+            if r.get("procedure_dropped_head")
+        ),
+        "",
+    )
+    if head:
+        out.append(("INFO", "learning drops", f"last dropped procedure: {head}"))
+    return out

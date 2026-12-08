@@ -40,10 +40,32 @@ class Extraction(CardCase):
         self.learn(item(), item(slug="other-one"))
         self.assertFalse(os.path.exists(self.vp("procedures/other-one.md")))
 
-    def test_unanchored_step_is_dropped(self) -> None:
+    def test_one_plain_step_no_longer_drops_the_procedure(self) -> None:
         steps = [*STEPS, "Restart the invented service"]
+        self.assertEqual(self.learn(item(steps=steps))["procedures"], "ok")
+        self.assertIn("4. Restart the invented service", self.read("procedures/release-tag.md"))
+
+    def test_mostly_plain_steps_are_dropped(self) -> None:
+        steps = [STEPS[0], "Restart the service", "Check the dashboard", "Tell the team"]
         self.assertEqual(self.learn(item(steps=steps))["procedures"], "dropped:unanchored")
         self.assertFalse(os.path.exists(self.vp("procedures/release-tag.md")))
+
+    def test_a_step_that_ran_counts_even_when_the_digest_clipped_it(self) -> None:
+        self.dirty()
+        steps = ["Run make deploy-staging", "Run ./scripts/smoke.sh", "Watch the logs"]
+        raw = json.dumps({"procedures": [item(steps=steps)]})
+        ran = [("make deploy-staging", False), ("./scripts/smoke.sh --fast", False)]
+        sections = learnio.apply(self.cfg(), self.seg(), raw, DIGEST, [], commands=ran)[1]
+        self.assertEqual(sections["procedures"], "ok")
+
+    def test_a_flow_whose_last_run_failed_is_dropped(self) -> None:
+        self.dirty()
+        raw = json.dumps({"procedures": [item()]})
+        ran = [("git tag v1.2.0", False), ("git push origin v1.2.0", True)]
+        result, sections = learnio.apply(self.cfg(), self.seg(), raw, DIGEST, [], commands=ran)
+        self.assertEqual(sections["procedures"], "dropped:failed")
+        self.assertTrue(str(result["run"]).startswith("card-"))
+        self.assertIn("Tag and ship a release", str(result["procedure_dropped_head"]))
 
     def test_step_count_bounds(self) -> None:
         for steps in (STEPS[:1], [STEPS[0]] * 13):

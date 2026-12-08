@@ -35,6 +35,7 @@ from juno.core import (
     doctor_handoffs,
     doctor_hubs,
     doctor_language,
+    doctor_learning,
     doctor_links,
     doctor_pinned,
     doctor_profiles,
@@ -436,7 +437,12 @@ def runs_checks(cfg: config.Config) -> list[Check]:
     records = writelog.read(cfg)
     gone = writelog.undone(records)
     writes = [w for w in records if w.get("id") not in gone]
-    return out + dv.learning_checks(rows, pending, now, writes) + dv.staged_checks(held, now)
+    return (
+        out
+        + dv.learning_checks(rows, pending, now, writes)
+        + doctor_learning.drop_checks(rows, now)
+        + dv.staged_checks(held, now)
+    )
 
 
 def shadow_checks(cfg: config.Config) -> list[Check]:

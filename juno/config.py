@@ -103,6 +103,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "claude_bin": "",
         "launch_path": LAUNCH_PATH,
     },
+    "procedures": {"min_grounded": 2, "grounded_share": 0.5},
     "recall": {"auto": True},
     "threads": {
         "scan": True,

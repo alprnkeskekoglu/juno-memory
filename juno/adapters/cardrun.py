@@ -99,8 +99,17 @@ def transcript_lines(path: object, start: int | None = None) -> list[str]:
 def build(
     cfg: config.Config, seg: Segment, targets: list[routing.Target], transcript: object
 ) -> str:
+    return build_with_commands(cfg, seg, targets, transcript)[0]
+
+
+def build_with_commands(
+    cfg: config.Config, seg: Segment, targets: list[routing.Target], transcript: object
+) -> tuple[str, list[tuple[str, bool]]]:
+    """The digest, and every main-chain Bash command of the segment with whether it failed:
+    procedures are grounded on what ran, not on the clipped digest."""
     lines = transcript_lines(transcript, seg.carded_offset)
     facts = digest.facts_from_lines(lines, os.path.expanduser("~"))
+    commands = [(e.text, e.failed) for e in facts.events if e.kind == "bash"]
     return digest.build_digest(
         seg,
         facts,
@@ -109,7 +118,7 @@ def build(
         cfg.language_list("user_cues"),
         cfg.language_list("self_cues"),
         cfg.get_int("handoff", "ticket_chars") if learnio.enabled(cfg) else 0,
-    )
+    ), commands
 
 
 def assistant_turns(
@@ -237,7 +246,7 @@ def make_card(
     naming = not seg.card_files and [t["path"] for t in targets] == ["handoffs/misc.md"]
     stamp = routing.local_stamp()
     extracting = learnio.enabled(cfg)
-    text = build(cfg, seg, targets, job.get("transcript"))
+    text, commands = build_with_commands(cfg, seg, targets, job.get("transcript"))
     turns = assistant_turns(cfg, job.get("transcript"), seg.carded_offset) if extracting else None
     prompt = prompt_for(cfg, seg, targets, text, stamp, naming, extracting, turns)
     budget = cardfmt.number(job.get("max_budget_usd"), 0.0)
@@ -265,7 +274,7 @@ def make_card(
         sections["card"] = f"dropped:{str(exc)[:80]}"
     if extracting:
         result, extracted = learnio.apply(
-            cfg, seg, raw, text, out["files"] or seg.card_files, turns=turns
+            cfg, seg, raw, text, out["files"] or seg.card_files, turns=turns, commands=commands
         )
         out.update(result)
         sections.update(extracted)

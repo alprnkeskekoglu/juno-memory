@@ -2,9 +2,9 @@ from typing import Any
 
 from juno.adapters import gate, store, vaultview
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today
-from juno.core import topics, vaultfmt, writegate
+from juno.core import privacy, procverify, topics, vaultfmt, writegate
 from juno.core.errors import Refused
-from juno.core.textchecks import SECOND_PERSON_RE, anchored, as_list, text_field
+from juno.core.textchecks import SECOND_PERSON_RE, as_list, text_field
 
 KEY = "procedures"
 SHAPE = list
@@ -23,9 +23,11 @@ def instructions(ctx: Ctx) -> list[str]:
         "pipeline, a release, a deploy check, a migration). A multi-step flow this segment built "
         "and verified working counts as repeatable unless the user said it is one-off. "
         '"slug": lowercase words joined by `-`. "title": 5-80 chars. "steps": 2-12 strings of '
-        "5-200 chars; each step is either copied from a digest line, or contains a command, file "
-        "name or path (a token with a digit or one of `/ . _ -`) that appears verbatim in the "
-        "digest. A flow of one repo counts (a QA round, a deploy, a re-seed): name the repo in "
+        "5-200 chars. At least 2 steps, and at least half of them, name a command, file name or "
+        "path (a token with a digit or one of `/ . _ -`) that this segment ran or that appears "
+        "verbatim in the digest; plain steps between them are fine. Only a flow whose commands "
+        "ended working: a step whose last run failed drops the procedure. "
+        "A flow of one repo counts (a QA round, a deploy, a re-seed): name the repo in "
         '"repos"; only a single start or test command belongs in the project profile instead. '
         '"triggers": 0-5 whole words or commands that mark when it applies. "repos": segment '
         "repos it is specific to, or []. No `·`, no secrets, no second person. Skip what the "
@@ -53,8 +55,18 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
             return "invalid", {}
     if any(not STEP_CHARS[0] <= len(s) <= STEP_CHARS[1] for s in steps):
         return "invalid", {}
-    if not all(anchored(s, ctx.digest or "") for s in steps):
-        return "unanchored", {}
+    problem = procverify.verdict(
+        steps,
+        ctx.commands,
+        ctx.digest or "",
+        ctx.cfg.get_int("procedures", "min_grounded"),
+        ctx.cfg.get_float("procedures", "grounded_share"),
+    )
+    if problem:
+        head = f"{title} | {procverify.first_ungrounded(steps, ctx.commands, ctx.digest or '')}"
+        if privacy.scan(head) is None:
+            ctx.result["procedure_dropped_head"] = head[:200]
+        return problem, {}
     given = item.get("triggers")
     if given is not None and not (
         isinstance(given, list) and all(isinstance(v, str) for v in given)

@@ -87,6 +87,7 @@ def apply(
     now: float | None = None,
     turns: tuple[list[tuple[int, str]], int] | None = None,
     run: str | None = None,
+    commands: list[tuple[str, bool]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     ctx = Ctx(
         cfg,
@@ -97,7 +98,9 @@ def apply(
         turns=turns[0] if turns else None,
         turns_total=turns[1] if turns else 0,
         run=run or "card-" + secrets.token_hex(4),
+        commands=commands or [],
     )
+    ctx.result["run"] = ctx.run
     sections = dict.fromkeys(learnkinds.KEYS, "none")
     ctx.result["extract_error"] = None
     try:

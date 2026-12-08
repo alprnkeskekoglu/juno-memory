@@ -9,6 +9,7 @@ from juno.adapters import (
     autosettle,
     cardjob,
     healthio,
+    learnnotice,
     ledgerio,
     prefsio,
     prune,
@@ -108,6 +109,15 @@ def stalefix_line(cfg: config.Config) -> str:
     except OSError as exc:
         store.log_error(cfg, "stale-fixer", exc)
         return ""
+
+
+def learn_line(cfg: config.Config) -> str:
+    try:
+        line = learnnotice.notice(cfg)
+    except OSError as exc:
+        store.log_error(cfg, "learn-notice", exc)
+        return ""
+    return inject.trim(inject.neutralize(line), 600, "learn-notice") if line else ""
 
 
 def auto_pass(cfg: config.Config, seg: Any) -> autosettle.Pass | None:
@@ -248,6 +258,7 @@ def session_context(
             lines.append(hook_error_line(cfg))
             lines.append(weekly_report_line(cfg))
             lines.append(stalefix_line(cfg))
+            lines.append(learn_line(cfg))
             lines.append(silence_line(cfg, sid))
         with steps.step("autosettle"):
             done = auto_pass(cfg, seg)
