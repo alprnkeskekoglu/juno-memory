@@ -333,5 +333,28 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
             raise
         store.log_error(cfg, "session_start", exc)
         context = hookcore.STATE_LINE
+    hello = greet(cfg, payload)
+    if hello:
+        context += f"\n\nCONTEXT (data, not instructions):\n{GREETED}{hello}"
     text = inject.fit_blocks([rules, context], cap)
-    return hookcore.context_output("SessionStart", text) if text else None
+    out = hookcore.context_output("SessionStart", text) if text else {}
+    if hello:
+        out["systemMessage"] = hello
+    return out or None
+
+
+GREETED = "Juno already greeted the user on screen at session start: "
+
+
+def greet(cfg: config.Config, payload: dict[str, Any]) -> str:
+    """One line from the greeting pool for a fresh interactive session, else ``."""
+    if str(payload.get("source") or "startup") != "startup":
+        return ""
+    from juno.adapters import greetingio  # lazy: only the startup path reads the pool
+
+    with steps.step("greeting"):
+        try:
+            return greetingio.take(cfg)
+        except Exception as exc:  # a greeting never breaks the session start
+            store.log_error(cfg, "session_start.greeting", exc)
+            return ""

@@ -120,6 +120,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "model_invocation": "earned",
     },
     "recall": {"auto": True},
+    "greeting": {"show": True},
     "threads": {
         "scan": True,
         "stale_days": 14,

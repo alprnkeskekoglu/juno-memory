@@ -23,7 +23,7 @@ procedures.min_grounded procedures.grounded_share procedures.review_fails
 procedures.retire_runs procedures.stale_days procedures.archive_days procedures.review_days
 procedures.max_active
 skills.export skills.max_exported skills.description_chars skills.model_invocation
-recall.auto
+recall.auto greeting.show
 threads.scan threads.stale_days threads.keep_days threads.gh threads.gh_owner threads.gh_calls
 threads.gh_timeout_seconds triggers.stoplist triggers.warn_share triggers.refuse_share triggers.min_prompts links.linked_block keys.weight keys.model packs.purpose packs.ranked_trim decay.window_days
 self.max_lines self.max_chars self.stretch_lines self.stretch_chars self.inject autonomy.auto autonomy.kinds autonomy.promote_days autonomy.promote_days_global caps.prefs_lines caps.prefs_chars

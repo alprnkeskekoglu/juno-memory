@@ -65,11 +65,13 @@ def remove_skills(cfg: config.Config, dry: bool) -> None:
     """The skills Juno generated from procedures (the procedures stay in the vault)."""
     from juno.adapters import skillsync
 
-    owned = sorted(skillsync.load(cfg)["skills"])
+    skills = skillsync.load(cfg)["skills"]
+    owned = sorted(skills)
     for slug in owned:
+        folder = str(skills[slug].get("dir") or f"juno-{slug}")
         if not dry:
-            skillsync.remove(cfg, slug)
-        say(f"skills: {'would remove' if dry else 'removed'} juno-{slug}")
+            skillsync.remove(cfg, slug, folder)
+        say(f"skills: {'would remove' if dry else 'removed'} {folder}")
     if owned and not dry:
         skillsync.save(cfg, {"skills": {}, "sig": ""})
 
