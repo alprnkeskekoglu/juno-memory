@@ -338,9 +338,18 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
         context += f"\n\nCONTEXT (data, not instructions):\n{GREETED}{hello}"
     text = inject.fit_blocks([rules, context], cap)
     out = hookcore.context_output("SessionStart", text) if text else {}
-    if hello:
-        out["systemMessage"] = hello
+    if hello and not on_band(cfg, str(payload.get("session_id") or ""), hello):
+        out["systemMessage"] = hello  # shown as `SessionStart:startup says: …` without the band
     return out or None
+
+
+def on_band(cfg: config.Config, sid: str, hello: str) -> bool:
+    from juno.adapters import greetingio
+
+    try:
+        return greetingio.band_on(cfg) and status.set_greeting(cfg, sid, hello)
+    except OSError:
+        return False
 
 
 GREETED = "Juno already greeted the user on screen at session start: "

@@ -319,6 +319,9 @@ export function line2Items(status, o = {}) {
   const g = glyphs(o)
   const w = WORDS[o.lang === 'tr' ? 'tr' : 'en']
   const items = []
+  if (!o.hideWrites && typeof status?.greeting === 'string' && status.greeting) {
+    items.push(seg(status.greeting, { c: 'cyan' })) // the session start greeting, gone at the first prompt
+  }
   if (status?.errors_24h > 0) {
     items.push(seg(`${g.warn} ${w.errors(status.errors_24h)}`, { c: 'red', press: 'doctor' }))
   }

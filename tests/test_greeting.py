@@ -6,7 +6,7 @@ import unittest
 from typing import Any
 
 from juno import config
-from juno.adapters import greetingio
+from juno.adapters import greetingio, status
 from juno.adapters.learnkinds import greetings
 from juno.adapters.learnkinds.base import Ctx
 from juno.core import greeting
@@ -98,6 +98,23 @@ class Hook(HookCase):
         self.assertTrue(self.start().get("systemMessage"))
         self.set_config("[greeting]\nshow = false\n")
         self.assertNotIn("systemMessage", self.start())
+
+    def test_with_the_band_the_greeting_goes_to_the_status_record(self) -> None:
+        self.style("juno:juno-playful")
+        path = os.path.join(self.cfg().claude_dir, "settings.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["enabledPlugins"] = {"juno-ui@juno-local": True}
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        greetingio.add(self.cfg(), ["band line for you"], "seg-1")
+        out = self.start()
+        self.assertNotIn("systemMessage", out)
+        record = status.read_status(self.cfg().state, self.payload("SessionStart")["session_id"])
+        self.assertEqual(record.get("greeting"), "band line for you")
+        self.hook("user_prompt_submit", self.payload("UserPromptSubmit", prompt="hello there"))
+        record = status.read_status(self.cfg().state, self.payload("SessionStart")["session_id"])
+        self.assertNotIn("greeting", record)
 
     def test_headless_runs_take_nothing(self) -> None:
         self.style("juno:juno-playful")

@@ -65,6 +65,17 @@ def read_status(state_dir: str, sid: str | None = None) -> dict[str, Any]:
     return dict(data) if data.get("segment_id") == sid else {}
 
 
+def set_greeting(cfg: config.Config, sid: str, text: str) -> bool:
+    """Put the session start greeting on this session's record for the juno-ui band (line 2).
+    The next status update, at the first prompt, builds a record without it."""
+    status = read_status(cfg.state, sid)
+    if status.get("segment_id") != sid:
+        return False
+    status["greeting"] = text
+    write_status(cfg.state, status)
+    return True
+
+
 def write_status(state_dir: str, status: dict[str, Any]) -> None:
     text = (json.dumps(status, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
     own = core_status.session_status_path(state_dir, status.get("segment_id"))

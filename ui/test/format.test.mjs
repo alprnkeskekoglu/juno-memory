@@ -332,3 +332,8 @@ assert.deepEqual((await readStatus(fakeFs({ [macFile]: theirs, [xdgFile]: ours }
 // line 2 does not show what Juno settled itself (status.auto); the start notice already says it
 assert.equal(plain(formatLine2(m({ status: { ...status, auto: { n: 3 } } }), { cols: 140 })), '')
 console.log('ok')
+
+// the session start greeting: first on line 2, own session only
+assert.equal(line2Items({ greeting: 'selam, kahve hazır mı? ☕' }, {})[0].t, 'selam, kahve hazır mı? ☕')
+assert.deepEqual(line2Items({ greeting: 'selam' }, { hideWrites: true }), [])
+assert.deepEqual(line2Items({ greeting: 'selam', errors_24h: 2 }, {}).map((s) => s.c), ['cyan', 'red'])

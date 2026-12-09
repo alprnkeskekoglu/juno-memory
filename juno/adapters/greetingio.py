@@ -36,6 +36,15 @@ def style(cfg: config.Config) -> str:
     return str(data.get("outputStyle") or "")
 
 
+def band_on(cfg: config.Config) -> bool:
+    """The juno-ui band is enabled, so the greeting shows there with no `says:` prefix."""
+    data = store.read_json_dict(os.path.join(cfg.claude_dir, "settings.json"))
+    plugins = data.get("enabledPlugins")
+    return isinstance(plugins, dict) and any(
+        str(k).startswith("juno-ui@") and v is True for k, v in plugins.items()
+    )
+
+
 def voice(cfg: config.Config) -> tuple[str, str]:
     """(lang, dose); dose is `` when greetings are off or no Juno output style is active."""
     if not cfg.get_bool("greeting", "show"):
