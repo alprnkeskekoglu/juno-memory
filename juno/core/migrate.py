@@ -20,6 +20,15 @@ PRIVACY_NEW = (
     " `repo:<name>@<sha>:<path>:<line>`; each change is undoable with `juno undo`."
 )
 
+# The Iris learning job (`juno job write --job iris-learn`): the user approved this exact sentence
+# on 2026-12-10; `juno job setup iris-learn` adds it when the mode leaves `off`.
+IRIS_MARK = "Iris learning job"
+IRIS_SENTENCE = (
+    "A second exception, only while `[iris] learn` is not `off`: the Iris learning job may add or"
+    " archive lines in private `knowledge/channel-*` and `knowledge/iris-*` files, citing"
+    " `iris:<job id>`; each run is undoable with `juno undo --run <id>`."
+)
+
 RULES_BLOCK_RE = re.compile(
     r"(<!-- juno:invariant -->\n## Rules\n)(.*?)(\n<!-- /juno:invariant -->)", re.S
 )
@@ -120,6 +129,27 @@ def add_stale_exception(core_text: str) -> str:
     if not match or PRIVACY_MARK in match.group(2) or PRIVACY_OLD not in match.group(2):
         return core_text
     body = match.group(2).replace(PRIVACY_OLD, PRIVACY_NEW, 1)
+    return (
+        core_text[: match.start()]
+        + match.group(1)
+        + body
+        + match.group(3)
+        + core_text[match.end() :]
+    )
+
+
+def iris_has_exception(core_text: str) -> bool:
+    match = PRIVACY_BLOCK_RE.search(core_text)
+    return match is not None and IRIS_MARK in match.group(2)
+
+
+def add_iris_exception(core_text: str) -> str:
+    """The Privacy block with the Iris sentence appended; unchanged when it is there already or
+    the block is missing (doctor reports both)."""
+    match = PRIVACY_BLOCK_RE.search(core_text)
+    if not match or IRIS_MARK in match.group(2):
+        return core_text
+    body = match.group(2).rstrip() + " " + IRIS_SENTENCE
     return (
         core_text[: match.start()]
         + match.group(1)

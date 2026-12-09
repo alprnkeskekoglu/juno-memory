@@ -103,7 +103,19 @@ def index_behind(case: WriteCase) -> None:
         case.put(f"notes/lag-{n}.md", f"# Lag {n}\n\nA note the index has not seen.\n")
 
 
+def iris_without_sentence(case: WriteCase) -> None:
+    case.set_config('[iris]\nlearn = "daily"')
+
+
 EXTRA_ROWS = (
+    Row(
+        "iris sentence",
+        "juno job",
+        "iris",
+        "no Iris learning job exception",
+        ("job", "setup", "iris-learn", "--mode", "daily"),
+        iris_without_sentence,
+    ),
     Row(
         "index behind",
         "juno search",

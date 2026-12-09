@@ -11,7 +11,7 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import fs, interpreter, nativescan, schedule, vault
-from juno.cmd import common, import_memory, initui
+from juno.cmd import common, import_memory, initui, job
 from juno.cmd.initui import say
 from juno.core import interp, migrate, settings_merge, shim, tomlio
 from juno.core.errors import Refused
@@ -581,6 +581,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         offer_output_style(config.load(env), settings)
         offer_jira(config.load(env))
         offer_stale_fix(config.load(env), env)
+        job.offer(config.load(env), interactive())
         offer_memory_import(config.load(env))
         pending = offer_plugin_install(args, config.load(env), settings, band)
         if initui.fancy():

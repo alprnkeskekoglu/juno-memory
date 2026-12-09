@@ -77,6 +77,7 @@ files = ["juno"]
   "juno.cmd.decay",
   "juno.cmd.report",
   "juno.cmd.schedule",
+  "juno.cmd.job",
   "juno.cmd.privacy",
   "juno.cmd.link",
 ]

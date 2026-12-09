@@ -26,8 +26,18 @@ def write_refusal(cfg: config.Config, env: Mapping[str, str] | None = None) -> s
     return None
 
 
-def enabled_refusal(cfg: config.Config) -> str | None:
-    if not cfg.get_bool("stale", "auto_fix"):
+IRIS_JOB = "iris-learn"
+IRIS_ON = ("weekly", "daily")
+
+
+def enabled_refusal(cfg: config.Config, job: str = "stale-weekly") -> str | None:
+    if job == IRIS_JOB:
+        mode = cfg.get_str("iris", "learn")
+        if mode not in IRIS_ON:
+            return (
+                f"[iris] learn is {mode!r}; the iris-learn job runs only when it is weekly or daily"
+            )
+    elif not cfg.get_bool("stale", "auto_fix"):
         return "[stale] auto_fix is off"
     schema = vault.schema_version(cfg.vault)
     if schema is None or schema < JOB_MIN_SCHEMA:
@@ -35,9 +45,11 @@ def enabled_refusal(cfg: config.Config) -> str | None:
     return None
 
 
-def job_refusal(cfg: config.Config, env: Mapping[str, str] | None = None) -> str | None:
+def job_refusal(
+    cfg: config.Config, env: Mapping[str, str] | None = None, job: str = "stale-weekly"
+) -> str | None:
     env = cfg.env if env is None else env
-    off = enabled_refusal(cfg)
+    off = enabled_refusal(cfg, job)
     if off:
         return off
     if env.get("JUNO_DISABLE") == "1":

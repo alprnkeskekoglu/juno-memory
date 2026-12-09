@@ -68,6 +68,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "cap": ("cap", "show or (user-approved) raise this session's write cap"),
     "decay": ("decay", "list vault files with no recorded use (read-only)"),
     "report": ("report", "write the weekly report to _generated/reports (no model call)"),
+    "job": ("job", "the Iris learning job: write a batch (no session) or choose its mode"),
     "schedule": ("schedule", "install, remove or show the weekly stale fixer schedule"),
 }
 

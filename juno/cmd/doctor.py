@@ -87,6 +87,25 @@ def check_stale(cfg: config.Config) -> list[Check]:
     ]
 
 
+def check_iris(cfg: config.Config) -> list[Check]:
+    mode = cfg.get_str("iris", "learn")
+    if mode == "off":
+        return []
+    if mode not in ("weekly", "daily"):
+        return [("WARN", "iris", f"[iris] learn is {mode!r}; use off, weekly or daily")]
+    core = store.read_text(os.path.join(cfg.vault, "core.md"))
+    if not migrate.iris_has_exception(core):
+        return [
+            (
+                "WARN",
+                "iris",
+                f"[iris] learn is {mode} but core.md Privacy has no Iris learning job exception; "
+                "run juno job setup iris-learn",
+            )
+        ]
+    return [("OK", "iris", f"Iris learning job: {mode}")]
+
+
 def check_paths(cfg: config.Config) -> list[Check]:
     out: list[Check] = []
     if cfg.warnings:
@@ -342,6 +361,7 @@ def collect(args: argparse.Namespace, cfg: config.Config) -> list[Check]:
     if vault.status(cfg.vault) == "juno":
         out += doctor_vault.collect(cfg, run_probe=not args.json) + check_keys(cfg)
         out += check_stale(cfg)
+        out += check_iris(cfg)
         out += voiceimport.doctor_line(cfg)
     return out
 

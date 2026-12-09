@@ -49,13 +49,13 @@ def guard(cfg: config.Config) -> Segment:
     return ledgerio.fold(cfg, cfg.env["CLAUDE_CODE_SESSION_ID"])
 
 
-JOBS = frozenset({"stale-weekly"})
+JOBS = frozenset({"stale-weekly", "iris-learn"})
 
 
 def guard_job(cfg: config.Config, name: str, rid: str) -> Segment:
     if name not in JOBS:
         raise Refused(f"{name!r} is not a known job", FORMAT)
-    reason = checks.job_refusal(cfg)
+    reason = checks.job_refusal(cfg, job=name)
     if reason:
         raise Refused(reason, SESSION)
     return ledgerio.fold(cfg, f"{checks.JOB_PREFIX}{name}-{rid}")

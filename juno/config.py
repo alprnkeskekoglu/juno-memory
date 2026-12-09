@@ -174,6 +174,12 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "fetch": True,
         "busy_minutes": 20,
     },
+    "iris": {
+        "learn": "off",
+        "verify_cmd": ["iris", "verify"],
+        "verify_timeout_seconds": 10,
+        "max_changes_per_run": 20,
+    },
     "voice": {
         "enabled": True,
         "outward_tools": [
