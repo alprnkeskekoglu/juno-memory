@@ -215,11 +215,15 @@ INVOCABLE = "disable-model-invocation: false"
 
 
 def invocable_skills(
-    cfg: config.Config, view: DiskVault, hits: list[topics.Entry], agent: object
+    cfg: config.Config,
+    view: DiskVault,
+    hits: list[topics.Entry],
+    agent: object,
+    review: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """slug -> skill name, for each fired procedure whose exported skill the model may call and
     holds the procedure's current text (#72). Only the main session gets a pointer: a subagent
-    keeps the steps."""
+    keeps the steps, and so does a procedure in review (its skill may predate the review)."""
     procs = [h for h in hits if h[0].startswith(topics.PROCEDURE_PREFIX)]
     if agent or not procs:
         return {}
@@ -230,7 +234,7 @@ def invocable_skills(
     for hit in procs:
         slug = hit[0][len(topics.PROCEDURE_PREFIX) :]
         entry = owned.get(slug)
-        if not isinstance(entry, dict):
+        if slug in review or not isinstance(entry, dict):
             continue
         folder = str(entry.get("dir") or skillfmt.PREFIX + slug)
         skill = store.read_text(skillsync.skill_file(cfg, slug, folder))
@@ -269,7 +273,7 @@ def for_text(
     review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
     return topics.render(
         view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd), budget, 0, again,
-        review or frozenset(), invocable_skills(cfg, view, hits, agent),
+        review or frozenset(), invocable_skills(cfg, view, hits, agent, review or frozenset()),
     )  # fmt: skip
 
 

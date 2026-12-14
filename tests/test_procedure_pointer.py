@@ -5,7 +5,7 @@ import re
 
 from juno import config
 from juno.adapters import ledgerio, procrunio, skillsync
-from juno.core import procfmt
+from juno.core import procfmt, skillfmt
 from tests.support.hooks import HookCase
 from tests.test_writegate_cli import Base
 
@@ -64,6 +64,17 @@ class Pointer(HookCase):
         self.write("procedures/deploy.md", proc("test", "Deploy staging now"))  # not synced yet
         block = self.fire()
         self.assertIn("1. Run `make deploy-staging`", block)
+
+    def test_a_procedure_in_review_keeps_the_steps(self) -> None:
+        self.exported("test")  # the skill on disk still says the model may call it
+        cfg = self.cfg()
+        sha = skillfmt.sha(proc("test"))
+        bad = [{"sid": s, "t": 1.0, "outcome": "failed", "sha": sha} for s in "ab"]
+        procrunio.save(cfg, runs={"deploy": bad})
+        block = self.fire()
+        self.assertIn("(needs review: its last runs failed)", block)
+        self.assertIn("1. Run `make deploy-staging`", block)
+        self.assertNotIn("Skill tool", block)
 
     def test_a_missing_skill_folder_keeps_the_steps(self) -> None:
         self.exported("test")
