@@ -25,6 +25,7 @@ from juno.core import (
     selfmodel,
     threadscan,
     topics,
+    triggerprop,
     vaultfmt,
     writegate,
 )
@@ -120,6 +121,10 @@ def triggers(p: Pass, item: Item) -> str | None:
     wanted = [t for t in item.get("triggers") or [] if isinstance(t, str)]
     found = rulepolicy.clean_triggers(gate.scan_text(cfg, ",".join(wanted), "triggers"), p.preset)
     found = triggervet.split_stoplisted(found, triggervet.stoplist(cfg))[0]
+    fields, body = vaultfmt.parse_frontmatter(text)
+    found = triggerprop.carried(found, f"{fields.get('title') or ''}\n{body}", p.preset)
+    if not found:
+        return None
     merged = knowledgetriggers.merged_triggers(cfg, text, found)
     if topics.triggers_problem(merged, triggervet.stoplist(cfg)):
         return None

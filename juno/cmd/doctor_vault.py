@@ -342,7 +342,10 @@ def content_checks(
     limit = cfg.get_int("thresholds", "fire_warn_7d")
     preset = cfg.get_str("language", "preset")
     loud = doctor_topics.still_noisy(firesio.noisy(cfg, limit), view.read, preset)
-    commands = {n: doctor_topics.narrow_command(n, t, view.read, preset) for n, _, t in loud}
+    commands = {
+        n: doctor_topics.narrow_command(n, t, view.read, preset, firesio.weak_triggers(cfg, n))
+        for n, _, t in loud
+    }
     out += doctor_topics.noisy(loud, limit, commands)
     out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
     pending_threads = len(queues.pending(cfg, queues.THREADS))

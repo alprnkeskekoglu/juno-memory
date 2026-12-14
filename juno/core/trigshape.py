@@ -1,4 +1,7 @@
-"""The shape of a trigger: a plain word says little alone (#36, #73)."""
+"""The shape of a trigger: a plain word says little alone (#36, #73, #80)."""
+
+PROCEDURE_PREFIX = "procedure-"
+KNOWLEDGE_PREFIX = "knowledge-"
 
 
 def plain(trigger: str) -> bool:
@@ -7,15 +10,33 @@ def plain(trigger: str) -> bool:
     return trigger.isalpha()
 
 
+def generic(trigger: str) -> bool:
+    """Plain, or as generic in meaning: a bare directory (`prompts/`) or a hyphenated name of
+    letters only (`disk-cleanup`). The relevance gate holds a knowledge item to this (#80); a
+    file name with an extension, a path of two segments, a flag, a dotted or digit term and a
+    phrase stay specific. Only the gate uses it: a hyphenated name is still the specific trigger
+    a procedure should carry."""
+    core = trigger.strip("/")
+    return bool(core) and "/" not in core and all(p.isalpha() for p in core.split("-"))
+
+
+def vague(name: str, trigger: str) -> bool:
+    """Too generic to fire `name` (a topic, knowledge or procedure entry) without the judge."""
+    return generic(trigger) if name.startswith(KNOWLEDGE_PREFIX) else plain(trigger)
+
+
 def weak(found: list[str]) -> bool:
     """One plain word matched: the fire says little about what the session is doing."""
     return len(found) == 1 and plain(found[0])
 
 
-def path_proof(procedure: bool, found: list[str]) -> list[str]:
-    """The matched triggers whose whole-path-segment match skips the relevance judge: all of
-    them, but for a procedure only those that are not a plain word."""
-    return [t for t in found if not plain(t)] if procedure else found
+def path_proof(name: str, found: list[str]) -> list[str]:
+    """The matched triggers whose whole-path-segment match skips the relevance judge: all of a
+    topic rule's, but a procedure's or knowledge item's only when not `vague` (a directory named
+    `worktrees` says nothing about worktrees)."""
+    if name.startswith((PROCEDURE_PREFIX, KNOWLEDGE_PREFIX)):
+        return [t for t in found if not vague(name, t)]
+    return found
 
 
 def plain_only_problem(triggers: list[str]) -> str | None:

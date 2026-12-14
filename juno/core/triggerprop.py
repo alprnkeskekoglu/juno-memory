@@ -174,17 +174,30 @@ def propose(
     return kept[:MAX_PROPOSED]
 
 
+def item_words(item: str, preset: str) -> set[str]:
+    return set(re.findall(r"\w+", fold.fold(item, preset)))
+
+
+def carried(triggers: list[str], item: str, preset: str) -> list[str]:
+    """The triggers the item's text carries: a plain word must occur in it (#80). Both proposal
+    paths take their words from the item now, so a queued word that is not there came from the
+    older user-word rule and is dropped before an automatic accept."""
+    words = item_words(item, preset)
+    return [t for t in triggers if not t.isalpha() or fold.fold(t, preset) in words]
+
+
 def user_forms(
     said: str, item: str, existing: Iterable[str], preset: str, stopwords: Iterable[str]
 ) -> list[str]:
-    """Words the user typed (longest first) that neither the item nor its triggers carry. Only
-    with a language preset: without one the user's language is not known."""
+    """Words the user typed (longest first) that the item's text also carries and its triggers
+    do not. Only with a language preset. A typed word the item does not carry ("approve", "do
+    not") says nothing about the item and only widens its fires (#80)."""
     if fold.stem_preset(said, preset) == "none":
         return []
     skip = {fold.fold(w, preset) for w in stopwords} | set(existing) | topics.GENERIC_TRIGGERS
-    skip |= set(re.findall(r"\w+", fold.fold(item, preset)))
+    carried = item_words(item, preset)
     found: dict[str, None] = {}
     for word in LETTERS_RE.findall(fold.fold(said, preset)):
-        if word not in skip and topics.trigger_problem(word) is None:
+        if word in carried and word not in skip and topics.trigger_problem(word) is None:
             found[word] = None
     return sorted(found, key=lambda w: -len(w))[:MAX_USER_FORMS]

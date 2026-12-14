@@ -1,7 +1,7 @@
 """Doctor checks for trigger matching (#36): files that are never found, items fired most."""
 
 import shlex
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 
 from juno.core import topics, vaultfmt
 
@@ -61,12 +61,19 @@ def current_triggers(
 
 
 def narrow_command(
-    name: str, trigger: str, read: Callable[[str], str], preset: str = "none"
+    name: str,
+    trigger: str,
+    read: Callable[[str], str],
+    preset: str = "none",
+    weak: Collection[str] = (),
 ) -> str:
-    """A ready-to-run `juno` command that takes `trigger` out of a noisy file's triggers, or ""
-    when the file kind has no such verb (topic rules, procedures) or no other trigger is left."""
+    """A ready-to-run `juno` command that takes `trigger` out of a noisy file's triggers, and
+    for a knowledge file also every trigger in `weak` (those that fired with only generic
+    company, #80), or "" when the file kind has no such verb (topic rules, procedures) or no
+    other trigger is left."""
     current = current_triggers(name, read, preset) if trigger else None
-    rest = [t for t in current or [] if t != trigger]
+    drop = {trigger, *weak} if name.startswith("knowledge-") else {trigger}
+    rest = [t for t in current or [] if t not in drop]
     if not rest:
         return ""
     if name.startswith("knowledge-"):

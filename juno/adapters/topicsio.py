@@ -78,12 +78,13 @@ SUBAGENTS = "subagents"
 
 
 def marker(cfg: config.Config, sid: object, agent: object, name: str) -> str | None:
-    """One marker per (session, agent, item). A procedure has two per session: the main
-    session's and one that all its subagents share, so it reaches the subagents once (#73);
-    a subagent still gets it when main has it, since main may hold only a pointer to a skill."""
+    """One marker per (session, agent, item). A procedure or knowledge item has two per
+    session: the main session's and one that all its subagents share, so it reaches the
+    subagents once (#73, #80); a subagent still gets it when main has it, since main may hold
+    only a pointer to a skill and a subagent does not see main's context."""
     if not safe_id(sid):
         return None
-    if agent and name.startswith(topics.PROCEDURE_PREFIX):
+    if agent and name.startswith((topics.PROCEDURE_PREFIX, topics.KNOWLEDGE_PREFIX)):
         agent = SUBAGENTS
     return os.path.join(store.state_dir(cfg, "topics"), f"{sid}.{topics.who(agent)}.{name}")
 
@@ -257,11 +258,13 @@ def for_text(
     hook: str = "",
     cwd: str = "",
     known: Collection[str] = (),
+    judge_text: str | None = None,
 ) -> str:
     """`known`: repo names the segment already touched (the prompt hook's `seg.repos`)."""
     preset = preset_of(cfg)
     view = view or DiskVault(cfg)
-    hits = topics.matches(index(cfg), text, preset, execs, paths, topicgate.judge(view))
+    judge = topicgate.judge(view)
+    hits = topics.matches(index(cfg), text, preset, execs, paths, judge, judge_text)
     hits = in_scope(cfg, view, hits, cwd, paths, known) if hits else hits
     if not hits:
         return ""
@@ -283,9 +286,12 @@ def for_tool(cfg: config.Config, payload: dict[str, Any], budget: int) -> str:
         payload.get("tool_name"), tool_in if isinstance(tool_in, dict) else {}
     )
     cwd = payload.get("cwd")
+    # The judge reads the call without its tool name: "read" or "bash" in an item's body is
+    # not a reason to inject it (#80).
     return for_text(
         cfg, payload.get("session_id"), payload.get("agent_id"), text, budget, None, execs, paths,
         hook="PreToolUse", cwd=cwd if isinstance(cwd, str) else "",
+        judge_text=text.partition("\n")[2],
     )  # fmt: skip
 
 

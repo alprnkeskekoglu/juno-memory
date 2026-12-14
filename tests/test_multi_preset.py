@@ -51,9 +51,10 @@ class UserForms(unittest.TestCase):
             triggerprop.user_forms("another queue question", "Retry queue", [], "multi", []), []
         )
 
-    def test_turkish_prompt_proposes_user_forms_under_multi(self) -> None:
-        said = "kuyruk mesajlari ne kadar bekler"
-        self.assertIn("kuyruk", triggerprop.user_forms(said, "Retry queue", [], "multi", []))
+    def test_turkish_prompt_proposes_only_words_the_item_carries_under_multi(self) -> None:
+        said = "kuyruk mesajlari broker icin ne kadar bekler"
+        got = triggerprop.user_forms(said, "Retry queue broker", [], "multi", [])
+        self.assertEqual(got, ["broker"])
 
 
 def draft(text: str, preset: str) -> bool:

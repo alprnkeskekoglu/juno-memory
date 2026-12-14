@@ -19,7 +19,8 @@ TRIGGERS_RE = re.compile(r"^triggers:[ \t]*(.*)$", re.I)
 WHO_RE = re.compile(r"[^A-Za-z0-9_-]")
 PITFALLS_FILE = "pitfalls.md"
 PROCEDURE_DIR = "procedures"
-PROCEDURE_PREFIX = "procedure-"
+PROCEDURE_PREFIX = trigshape.PROCEDURE_PREFIX
+KNOWLEDGE_PREFIX = trigshape.KNOWLEDGE_PREFIX
 TOPIC_DIR = "topics"
 REPO_DIR = "repos"
 MAX_TRIGGERS = 20
@@ -240,7 +241,7 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
         ][:MAX_TRIGGERS]
         found_name = KNOWLEDGE_RE.match(name)
         if triggers and found_name:
-            entries.append(["knowledge-" + found_name.group(1), relpath, triggers])
+            entries.append([KNOWLEDGE_PREFIX + found_name.group(1), relpath, triggers])
     return [e for e in entries if e[2]]
 
 
@@ -363,15 +364,18 @@ def matches(
     execs: frozenset[str] = frozenset(),
     paths: tuple[str, ...] = (),
     judge: Judge | None = None,
+    judge_text: str | None = None,
 ) -> list[Entry]:
     """Entries a call matches. `judge` has the last word on a topic rule, knowledge item or
     procedure (entry, matched triggers, folded text) unless a trigger matched a whole path
     segment, which is specific enough; for a procedure only a trigger that is not a plain word
-    (a directory named `review` says nothing about a review flow). A pitfall is judged by
-    `pitfall_fires`."""
+    (a directory named `review` says nothing about a review flow) and a knowledge item's only a
+    trigger not `trigshape.generic` (#80). The judge reads `judge_text` when given (a tool
+    call's command and paths, not its tool name). A pitfall is judged by `pitfall_fires`."""
     if not entries or not (text or paths):
         return []
     haystack = search_text(text, preset)
+    judged = haystack if judge_text is None else search_text(judge_text, preset)
     views = path_views(paths, preset)
     hits: list[Entry] = []
     spots: list[int] = []
@@ -390,11 +394,8 @@ def matches(
             scores.append(pitfall_score(found, execs))
         elif (
             judge is not None
-            and not any(
-                path_match(t, views)
-                for t in trigshape.path_proof(entry[0].startswith(PROCEDURE_PREFIX), found)
-            )
-            and not judge(entry, found, haystack)
+            and not any(path_match(t, views) for t in trigshape.path_proof(entry[0], found))
+            and not judge(entry, found, judged)
         ):
             continue
         hits.append(entry)

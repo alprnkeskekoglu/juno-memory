@@ -1,13 +1,10 @@
-"""The relevance gate for topic rules, knowledge and procedures (#36, #73): a plain word alone
-is not enough."""
+"""The relevance gate for topic rules, knowledge and procedures (#36, #73, #80): a plain word
+alone is not enough, nor for knowledge a bare directory or a hyphenated name of letters."""
 
 from juno.core import rank, topics, trigshape, vaultfmt
 from juno.core.view import VaultView
 
 ITEM_CHARS = 6000
-
-
-plain = trigshape.plain
 
 
 def item_text(view: VaultView, entry: topics.Entry) -> str:
@@ -27,7 +24,7 @@ def item_text(view: VaultView, entry: topics.Entry) -> str:
 
 def judge(view: VaultView) -> topics.Judge:
     def decide(entry: topics.Entry, found: list[str], haystack: str) -> bool:
-        if not all(plain(t) for t in found):
+        if not all(trigshape.vague(entry[0], t) for t in found):
             return True
         skip = frozenset(word for trigger in found for word in rank.tokens(trigger))
         return rank.related(item_text(view, entry), haystack, skip) >= rank.RELEVANCE_MIN

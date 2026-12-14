@@ -64,14 +64,17 @@ class Proposal(unittest.TestCase):
     def test_nothing_to_propose_from_an_empty_body(self) -> None:
         self.assertEqual(triggerprop.propose("", "", "none"), [])
 
-    def test_user_language_form_needs_a_preset(self) -> None:
-        said = "kuyruk mesajlari nasil bekler"
-        item = "Messages wait in the retry queue"
+    def test_user_word_needs_a_preset_and_must_be_in_the_item(self) -> None:
+        said = "kuyruk mesajlari broker nasil bekler"
+        item = "Messages wait in the retry queue until the broker drops them"
         self.assertEqual(triggerprop.user_forms(said, item, [], "none", []), [])
-        got = triggerprop.user_forms(said, item, [], "tr", ["nasil"])
-        self.assertIn("kuyruk", got)
-        self.assertNotIn("nasil", got)
-        self.assertLessEqual(len(got), triggerprop.MAX_USER_FORMS)
+        self.assertEqual(triggerprop.user_forms(said, item, [], "tr", ["nasil"]), ["broker"])
+
+    def test_typed_words_the_item_lacks_are_never_proposed(self) -> None:
+        # #80 F: "yapma", "approve" and the like say nothing about the item.
+        said = "bunu yapma, onaylamadan once sorarsin"
+        item = "Messages wait in the retry queue until the broker drops them"
+        self.assertEqual(triggerprop.user_forms(said, item, [], "tr", []), [])
 
 
 KNOWLEDGE = (
@@ -171,7 +174,7 @@ class TriggerCandidates(ExtractCase):
         self.assertIn("knowledge/queue.md", nudge)
         self.assertNotIn("user said", nudge)
 
-    def test_user_language_form_is_proposed_for_a_read_item(self) -> None:
+    def test_a_typed_word_the_item_carries_is_proposed_for_a_read_item(self) -> None:
         self.set_config('[language]\npreset = "tr"\n')
         self.write(
             "knowledge/queue.md",
@@ -179,11 +182,13 @@ class TriggerCandidates(ExtractCase):
                 "title: Retry queue facts", "title: Retry queue facts\ntriggers: [retry-queue]"
             ),
         )
-        self.start("kuyruk mesajlari ne kadar bekler")
+        self.start("kuyruk mesajlari broker icin ne kadar bekler")
         self.read_by_hand()
         self.ext()
         (item,) = self.pending()
-        self.assertIn("kuyruk", item["triggers"])
+        self.assertIn("broker", item["triggers"])
+        self.assertNotIn("kuyruk", item["triggers"])
+        self.assertNotIn("mesajlari", item["triggers"])
 
 
 if __name__ == "__main__":

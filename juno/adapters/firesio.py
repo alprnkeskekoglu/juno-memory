@@ -10,6 +10,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store
+from juno.core import trigshape
 
 FIRES_FILE = "topic-fires.jsonl"
 DAY = 86400
@@ -107,4 +108,23 @@ def noisy(
                     sorted(seen.items(), key=lambda p: (-p[1], p[0]))[0][0] if seen else "",
                 )
             )
+    return found
+
+
+def weak_triggers(
+    cfg: config.Config, name: str, now: float | None = None, days: int = DAYS
+) -> set[str]:
+    """The triggers of `name` that fired in the window only in generic company: every trigger
+    the row matched is `trigshape.vague` (a plain word, and for knowledge a bare directory or a
+    hyphenated name). Doctor drops them all from its narrowing hint, not only the top one (#80).
+    Rows written before triggers were logged say nothing."""
+    cutoff = (time.time() if now is None else now) - days * DAY
+    found: set[str] = set()
+    for row in rows(cfg):
+        raw = row.get("trigger")
+        if row["name"] != name or row["t"] < cutoff or not isinstance(raw, str):
+            continue
+        matched = [t for t in raw.split(", ") if t]
+        if matched and all(trigshape.vague(name, t) for t in matched):
+            found.update(matched)
     return found
