@@ -119,7 +119,7 @@ The vault is a folder of Markdown files (default `~/juno-vault`) with its own gi
 | `notes/` | dated situational notes |
 | `ideas/`, `backlog/` | saved ideas, and your personal work list |
 | `pitfalls.md` | recurring mistakes, each with trigger words |
-| `threads.md` | open loops, one tagged line each |
+| `threads.md` | open loops, one tagged line each, at most 30; near the cap a session start says so, a thread refused for a full file waits for a free slot, and the oldest ones are proposed for closing |
 | `inbox.md` | loose items captured with `juno capture` |
 | `archive/` | old cards, superseded decisions and forgotten lines; nothing is deleted |
 | `_generated/` | engine output: `learned.md`, `hubs/<repo>.md` and `moc/<folder>.md` (read-only maps rebuilt by `juno digest`) and weekly `reports/` |

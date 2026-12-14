@@ -1,7 +1,7 @@
 import time
 from typing import Any
 
-from juno.adapters import cardwrite, queues, store
+from juno.adapters import cardwrite, queues, staging, store
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today, vault_text
 from juno.core import candidates, extract, extract_place
 from juno.core.textchecks import as_list
@@ -52,15 +52,18 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
         today(),
         ctx.digest or "",
     )
-    return [Placed("threads.md", old if text is None else text, "thread", notes=(out,))], {
-        "invalid": out["dropped"]
-    }
+    return [Placed("threads.md", old if text is None else text, "thread", notes=(out,))], dict(
+        out["dropped_reasons"]
+    )
 
 
 def write(ctx: Ctx, placed: list[Placed]) -> dict[str, Any]:
     for item in placed:
         commit(ctx, item)
     out: dict[str, Any] = placed[0].notes[0]
+    held = out.pop("held", [])
+    if held:
+        out["held"] = staging.hold_threads(ctx.cfg, ctx.seg, held)
     if out["proposals"]:
         out["queued"] = queues.update(
             ctx.cfg,
@@ -94,4 +97,4 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     out["proposed"] = len(out["proposals"])
     ctx.result[KEY] = {k: v for k, v in out.items() if k != "proposals"}
     done = len(out["opened"]) + len(out["updated"]) + out["proposed"]
-    sections[KEY] = status_of(proposed, done, {"invalid": out["dropped"]})
+    sections[KEY] = status_of(proposed, done, out["dropped_reasons"])  # e.g. dropped:cap (#75)

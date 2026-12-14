@@ -29,6 +29,26 @@ def parse(line: str) -> tuple[list[str], str, str | None]:
 
 NEAR_OVERLAP = 0.7
 NEAR_MIN_WORDS = 6
+OLDEST = 3
+TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b")
+CHECK_RE = re.compile(r"\bAC\s?(\d{1,3})\b")
+
+
+def same_check(old: str, new: str) -> bool:
+    """Both name the same ticket key and the same acceptance check (`AC5`): one question about
+    one check, however it is worded (#75). A shared ticket alone is not enough: `reword` would
+    replace a different question on that ticket."""
+    tickets = set(TICKET_RE.findall(old)) & set(TICKET_RE.findall(new))
+    checks = set(CHECK_RE.findall(old)) & set(CHECK_RE.findall(new))
+    return bool(tickets and checks)
+
+
+def oldest(lines: list[str], count: int = OLDEST) -> list[str]:
+    """The `count` thread lines with the oldest `since` date (undated last), oldest first."""
+    dated = [
+        (m.group(1) if (m := SINCE_RE.search(x)) else "9999", n, x) for n, x in enumerate(lines)
+    ]
+    return [x for _, _, x in sorted(dated)[:count]]
 
 
 def near(old: str, new: str, preset: str = "none") -> bool:
@@ -39,7 +59,8 @@ def near(old: str, new: str, preset: str = "none") -> bool:
 
 
 def near_index(lines: list[str], tags: list[str], text: str, preset: str = "none") -> int | None:
-    """Index of the open thread line sharing a tag whose text is a near-duplicate of `text`."""
+    """Index of the open thread line sharing a tag whose text is a near-duplicate of `text`, or
+    asks about the same ticket's same acceptance check."""
     wanted = {t.casefold() for t in tags}
     for index, line in enumerate(lines):
         match = vaultfmt.THREAD_RE.match(line.rstrip())
@@ -47,7 +68,7 @@ def near_index(lines: list[str], tags: list[str], text: str, preset: str = "none
             continue
         have = {t.strip().casefold() for t in match.group(1).split(",")}
         body = SINCE_RE.sub("", match.group(2)).rstrip()
-        if have & wanted and near(body, text, preset):
+        if have & wanted and (near(body, text, preset) or same_check(body, text)):
             return index
     return None
 

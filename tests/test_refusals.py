@@ -7,8 +7,8 @@ import unittest
 from unittest import mock
 
 from juno import config
-from juno.adapters import fs, gate, healthio, refusallog
-from juno.core import errors, isoweek, privacy, writegate
+from juno.adapters import fs, gate, healthio, queues, refusallog
+from juno.core import errors, isoweek, privacy, staged, writegate
 from juno.core.errors import Refused
 from tests.test_card_dry_run import tree
 from tests.test_writegate_cli import NOTE, QUOTE, Base
@@ -321,11 +321,15 @@ class Typed(Rows):
         with open(os.path.join(self.sb.vault, "threads.md"), "w", encoding="utf-8") as handle:
             handle.write("# Threads\n\n" + lines)
 
-    def test_a_full_thread_file_logs_cap_file_and_is_not_staged(self) -> None:
+    def test_a_full_thread_file_logs_cap_file_and_holds_the_text(self) -> None:
+        """#75: the refused thread is held in the staged queue, not lost."""
         self.fill_threads()
         code, out = self.juno("thread", "add", "--tag", "app", "some new open question here")
         self.assertEqual(code, 2, out)
-        self.assertNotIn("staged", out)
+        self.assertIn("held as r", out)
+        (held,) = staged.held(queues.pending(self.cfg, queues.RULES))
+        self.assertEqual(held["fields"]["text"], "some new open question here")
+        self.assertEqual(held["cap"], "file")
         (row,) = self.rows()
         self.assertEqual((row["verb"], row["code"], row["kind"]), ("thread add", "cap", "file"))
         self.assertIn("30 open threads", str(row["reason"]))
@@ -334,7 +338,9 @@ class Typed(Rows):
         from juno.cmd import doctor_health
 
         self.fill_threads()
-        self.juno("thread", "add", "--tag", "app", "some new open question here")
+        code, out = self.juno("thread", "add", "--tag", "app", "some new open question here")
+        self.assertEqual(code, 2, out)
+        self.assertIn("30 open threads", out)
         checks = doctor_health.refusal_checks(self.cfg)
         full = [c for c in checks if c[1] == "threads"]
         self.assertEqual(full[0][0], "WARN")

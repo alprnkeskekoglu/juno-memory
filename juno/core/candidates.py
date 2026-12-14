@@ -48,6 +48,17 @@ def is_staged(item: Item) -> bool:
     return item.get("kind") == STAGED_KIND
 
 
+HELD_DAYS = 14
+
+
+def is_held_thread(item: Item) -> bool:
+    """A staged `thread add` refused because threads.md or its tag was full (#75): it waits for a
+    slot, in its own pool and for longer than other staged writes."""
+    return (
+        is_staged(item) and item.get("verb") == "thread add" and item.get("cap") in ("file", "tag")
+    )
+
+
 def add_triggers(
     queue: list[Item], rel: str, triggers: list[str], sid: str, now: float, preset: str = "none"
 ) -> bool:
@@ -117,7 +128,9 @@ def prune(items: list[Item], now: float, keep_pending: bool = False) -> list[Ite
     for item in items:
         pending = item.get("status") == "pending"
         keep = keep_pending or in_import_batch(item) or in_proposal_batch(item)  # they wait for you
-        days = STAGED_DAYS if is_staged(item) else PENDING_DAYS
+        days = (
+            HELD_DAYS if is_held_thread(item) else STAGED_DAYS if is_staged(item) else PENDING_DAYS
+        )
         if pending and not keep and now - number(item.get("t")) > days * DAY:
             item.update(status="expired", decided_t=now)
             pending = False

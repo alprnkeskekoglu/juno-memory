@@ -8,13 +8,13 @@ from juno import config
 from juno.adapters import fs, gate, ledgerio, queues, store
 from juno.cmd import fix, gateio, write
 from juno.cmd.write import Refused
-from juno.core import fold, threadscan, writegate
+from juno.core import extract, fold, threadscan, writegate
 from juno.core.errors import CAP, FORMAT, LENGTH, PATH, USAGE
 from juno.core.vaultfmt import THREAD_RE
 
 TEXT_CHARS = (10, 160)
-MAX_LINES = 30
-MAX_PER_TAG = 5
+MAX_LINES = extract.THREAD_LINES  # one cap for the verb and the card run (#75)
+MAX_PER_TAG = extract.THREAD_TAG_LINES
 TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
 

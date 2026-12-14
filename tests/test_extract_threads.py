@@ -69,7 +69,7 @@ class Threads(ExtractCase):
         for item in bad:
             self.redirty()
             row = self.ext(threads={"close": [item]})
-            self.assertEqual(self.sections(row)["threads"], "dropped:invalid", item)
+            self.assertEqual(self.sections(row)["threads"], "dropped:close", item)
         self.assertEqual(self.pending(), [])
 
     def test_same_candidate_is_not_queued_twice_and_kept_stays_kept(self) -> None:
@@ -102,15 +102,16 @@ class Threads(ExtractCase):
     def test_open_refusals(self) -> None:
         self.start()
         opens = [
-            {"tag": "unknown", "text": "Ask finance about half-cent refunds"},
-            {"tag": "billing-api", "text": "short"},
-            {"tag": "billing-api", "text": "Contains · a middle dot in the text"},
-            {"tag": "billing-api", "text": "Mail ops@example.com about the refunds"},
+            ({"tag": "unknown", "text": "Ask finance about half-cent refunds"}, "format"),
+            ({"tag": "billing-api", "text": "short"}, "length"),
+            ({"tag": "billing-api", "text": "Contains · a middle dot in the text"}, "format"),
+            ({"tag": "billing-api", "text": "Mail ops@example.com about the refunds"}, "privacy"),
         ]
-        for item in opens:
+        for item, reason in opens:
             self.redirty()
             row = self.ext(threads={"open": [item]})
-            self.assertEqual(self.sections(row)["threads"], "dropped:invalid")
+            self.assertEqual(self.sections(row)["threads"], f"dropped:{reason}")
+            self.assertEqual(row["threads"]["dropped_reasons"], {reason: 1})
         self.assertNotIn("Ask finance", self.read("threads.md"))
 
     def test_symlinked_threads_file_is_refused(self) -> None:

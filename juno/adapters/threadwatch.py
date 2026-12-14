@@ -7,7 +7,7 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import cardjob, fs, git, queues, repos, store
-from juno.core import candidates, threadscan, vaultfmt
+from juno.core import candidates, extract, threadscan, vaultfmt
 
 CACHE_FILE = "thread-prs.json"
 CACHE_BYTES = 256 * 1024
@@ -167,6 +167,11 @@ def scan(cfg: config.Config, now: float | None = None) -> dict[str, int]:
                 found[cid] = (line, hits)
     out["gh_calls"] = lookup.calls
     lookup.save()
+    if len(lines) >= extract.THREAD_LINES:  # full: the oldest open threads are the first to go
+        for line in threadscan.oldest([x for x in lines if candidates.thread_id(x) not in known]):
+            cid = candidates.thread_id(line)
+            hit = f"threads.md is full ({len(lines)} of {extract.THREAD_LINES}): an oldest thread"
+            found[cid] = (line, [*found.get(cid, (line, []))[1], hit])
     current = {candidates.thread_id(line) for line in lines}
 
     def change(queue: list[candidates.Item]) -> None:

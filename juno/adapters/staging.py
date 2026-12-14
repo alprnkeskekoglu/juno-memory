@@ -43,7 +43,12 @@ def target_of(spec: staged.Spec, fields: dict[str, Any]) -> str:
     return " ".join(staged.strings({n: fields.get(n) for n in spec.target}))
 
 
-def message(state: str, cid: str, code: str, why: str) -> str:
+def message(state: str, cid: str, code: str, why: str, held: bool = False) -> str:
+    if state == "queued" and held:
+        return (
+            f"; held as {cid}: written at a session start once threads.md has a free slot "
+            "(close answered threads: `juno thread pending`)"
+        )
     if state == "queued" and code == EVIDENCE:
         return (
             f"; staged as {cid}: ask the user now and run `juno rule accept {cid}`, or it is "
@@ -61,7 +66,8 @@ def stage(cfg: config.Config, verb: str, args: argparse.Namespace, error: Refuse
     spec = staged.VERBS.get(verb)
     if spec is None or error.code not in staged.CODES or not eligible(verb, args):
         return ""
-    if error.code == CAP and error.kind in ("file", "tag"):
+    full = error.code == CAP and error.kind in ("file", "tag")
+    if full and verb != "thread add":
         return ""  # a full file or tag: approval alone cannot fix it
     sid = cfg.env.get("CLAUDE_CODE_SESSION_ID", "")
     if not sid or not ledgerio.exists(cfg, sid):
@@ -80,7 +86,7 @@ def stage(cfg: config.Config, verb: str, args: argparse.Namespace, error: Refuse
         except Refused:
             return ""
     cid = staged.item_id(verb, fields, cfg.get_str("language", "preset"))
-    item = {
+    item: dict[str, Any] = {
         "id": cid,
         "kind": staged.KIND,
         "verb": verb,
@@ -92,18 +98,58 @@ def stage(cfg: config.Config, verb: str, args: argparse.Namespace, error: Refuse
         "sid": sid,
         "seg8": sid[:8],
     }
+    if full:
+        item["cap"] = error.kind  # a held thread: a free slot writes it (#75)
+    state, why = enqueue(cfg, seg, item)
+    return message(state, cid, error.code, why, full) if state else ""
+
+
+def enqueue(cfg: config.Config, seg: Segment, item: candidates.Item) -> tuple[str, str]:
+    """Add `item` to the staged queue: (state, why) as `staged.add` says, ("", "") on an error."""
     now = time.time()
     try:
         with queues.locked(cfg, queues.RULES, 2.0):
             queue = queues.read(cfg, queues.RULES)
             queue[:] = candidates.prune(queue, now)
-            state, why = staged.add(queue, item, sid, now)
+            state, why = staged.add(queue, item, seg.sid, now)
             queues.write(cfg, queues.RULES, queue)
         if state == "queued":
-            ledgerio.record(cfg, seg, {"ev": "staged", "id": cid})
+            ledgerio.record(cfg, seg, {"ev": "staged", "id": item["id"]})
     except OSError, queues.QueueError:
-        return ""
-    return message(state, cid, error.code, why)
+        return "", ""
+    return state, why
+
+
+def hold_threads(cfg: config.Config, seg: Segment, held: list[dict[str, str]]) -> list[str]:
+    """Stage the threads a card run could not open because threads.md (`reason` cap) or the tag
+    (`reason` tag) was full, so a free slot writes them (#75); the ids queued."""
+    if seg.nosave or seg.private:
+        return []
+    spec = staged.VERBS["thread add"]
+    preset = cfg.get_str("language", "preset")
+    out: list[str] = []
+    for found in held:
+        fields: dict[str, Any] = {"tag": [found["tag"]], "text": found["text"]}
+        if privacy.scan(found["text"], gate.prefixes(cfg)) or not found["tag"]:
+            continue
+        cid = staged.item_id("thread add", fields, preset)
+        kind = "file" if found.get("reason") == "cap" else "tag"
+        item = {
+            "id": cid,
+            "kind": staged.KIND,
+            "verb": "thread add",
+            "fields": fields,
+            "target": target_of(spec, fields),
+            "reason_kind": CAP,
+            "reason": "threads.md is full" if kind == "file" else f"{found['tag']} is full",
+            "anchor": f"segment {seg.sid[:8]}",
+            "sid": seg.sid,
+            "seg8": seg.sid[:8],
+            "cap": kind,
+        }
+        if enqueue(cfg, seg, item)[0] == "queued":
+            out.append(cid)
+    return out
 
 
 def supersede(cfg: config.Config, verb: str, args: argparse.Namespace) -> None:
@@ -142,6 +188,8 @@ def settle(cfg: config.Config, item: candidates.Item, context: replay.Replay) ->
         run(cfg, item, context)
     except Refused as error:
         item.update(reason_kind=error.code, reason=clip(str(error), staged.REASON_CHARS))
+        if item.get("cap") and not (error.code == CAP and error.kind in ("file", "tag")):
+            item.pop("cap")  # no longer waiting for a slot: offered like any refused write
         if error.code in staged.CODES:
             item["auto_failed"] = True
             return "pending"

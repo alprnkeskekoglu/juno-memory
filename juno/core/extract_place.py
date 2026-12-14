@@ -287,20 +287,27 @@ def close_proposal(lines: list[str], raw: object, digest: str) -> dict[str, str]
     return {"line": line, "reason": reason, "evidence": evidence}
 
 
-def open_line(lines: list[str], item: object, tags: dict[str, str], today: str) -> str | None:
+def open_check(lines: list[str], item: object, tags: dict[str, str]) -> tuple[str, str, str]:
+    """(reason, tag, text) for a proposed open thread: reason "" when it may be written, else
+    the first check it fails: format, privacy, length, duplicate, tag (per-tag cap), cap (#75)."""
     if not isinstance(item, dict):
-        return None
-    tag = tags.get(text_field(item.get("tag")).casefold())
+        return "format", "", ""
+    tag = tags.get(text_field(item.get("tag")).casefold()) or ""
     text = text_field(item.get("text"))
-    bad = "·" in text or "[" in text or privacy.scan(text) or SECOND_PERSON_RE.search(text)
-    if not tag or not THREAD_CHARS[0] <= len(text) <= THREAD_CHARS[1] or bad:
-        return None
+    if not tag or "·" in text or "[" in text or SECOND_PERSON_RE.search(text):
+        return "format", tag, text
+    if privacy.scan(text):
+        return "privacy", tag, text
+    if not THREAD_CHARS[0] <= len(text) <= THREAD_CHARS[1]:
+        return "length", tag, text
     open_lines = [row for row in lines if row.startswith("- ")]
-    if fold.fold(text) in fold.fold("\n".join(open_lines)) or len(open_lines) >= THREAD_LINES:
-        return None
+    if fold.fold(text) in fold.fold("\n".join(open_lines)):
+        return "duplicate", tag, text
     if sum(1 for row in open_lines if tag.casefold() in thread_tags(row)) >= THREAD_TAG_LINES:
-        return None
-    return f"- [{tag}] {text} · since {today}"
+        return "tag", tag, text
+    if len(open_lines) >= THREAD_LINES:
+        return "cap", tag, text
+    return "", tag, text
 
 
 def near_open(lines: list[str], item: object, tags: dict[str, str]) -> tuple[int, str] | None:
@@ -321,28 +328,38 @@ def near_open(lines: list[str], item: object, tags: dict[str, str]) -> tuple[int
 def apply_threads(
     text: str, threads: dict[str, Any], tags: dict[str, str], today: str, digest: str = ""
 ) -> tuple[str | None, dict[str, Any]]:
-    out: dict[str, Any] = {"opened": [], "closed": [], "proposals": [], "dropped": 0}
+    """`dropped` counts every proposal not used and `dropped_reasons` says why; an open dropped
+    only because threads.md or its tag is full is kept in `held` so the caller can
+    stage it instead of losing it ({tag, text, reason}, #75)."""
+    out: dict[str, Any] = {"opened": [], "closed": [], "proposals": [], "dropped": 0, "held": []}
+    reasons: Counter[str] = Counter()
     opens, closes = as_list(threads.get("open")), as_list(threads.get("close"))
     lines = text.splitlines()
-    out["dropped"] = max(0, len(closes) - THREAD_CLOSES) + max(0, len(opens) - THREAD_OPENS)
+    reasons["close"] += max(0, len(closes) - THREAD_CLOSES)
     for raw in closes[:THREAD_CLOSES]:
         proposal = close_proposal(lines, raw, digest)
         if proposal is None:
-            out["dropped"] += 1
+            reasons["close"] += 1
         else:
             out["proposals"].append(proposal)
     out["updated"] = []
-    for item in opens[:THREAD_OPENS]:
-        spot = near_open(lines, item, tags)
-        line = None if spot else open_line(lines, item, tags, today)
+    for n, item in enumerate(opens):
+        spot = near_open(lines, item, tags) if n < THREAD_OPENS else None
+        reason, tag, body = ("", "", "") if spot else open_check(lines, item, tags)
         if spot is not None:
             lines[spot[0]] = spot[1]
             out["updated"].append(spot[1])
-        elif line is None:
-            out["dropped"] += 1
+        elif reason in ("cap", "tag"):
+            reasons[reason] += 1
+            out["held"].append({"tag": tag, "text": body, "reason": reason})
+        elif reason or n >= THREAD_OPENS:
+            reasons[reason or "count"] += 1
         else:
+            line = f"- [{tag}] {body} · since {today}"
             lines.append(line)
             out["opened"].append(line)
+    out["dropped_reasons"] = dict(sorted((k, v) for k, v in reasons.items() if v))
+    out["dropped"] = sum(reasons.values())
     if not (out["opened"] or out["closed"] or out["updated"]):
         return None, out
     if not text.strip():
