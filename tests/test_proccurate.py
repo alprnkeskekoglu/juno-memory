@@ -1,5 +1,6 @@
 """Phase 6: the curator ages, reviews and archives procedures; the procedures verbs."""
 
+import json
 import os
 import time
 import unittest
@@ -169,6 +170,28 @@ class Verbs(Base):
         self.assertIn("procedures/deploy.md · review", self.ok("procedures", "list"))
         self.put("procedures/deploy.md", text(ago(0)))  # patched: a new text leaves review
         self.assertIn("procedures/deploy.md · active", self.ok("procedures", "list"))
+
+    def test_list_row_counts_every_outcome_and_earned(self) -> None:
+        sha = skillfmt.sha(self.put_text("procedures/deploy.md", text(ago(1))))
+        runs = [{"sid": f"s{n}", "t": NOW, "outcome": "ok", "sha": "old"} for n in range(4)]
+        runs += [{"sid": f"r{n}", "t": NOW, "outcome": "repaired", "sha": sha} for n in range(4)]
+        procrunio.save(self.cfg, runs={"deploy": runs})
+        out = self.ok("procedures", "list")
+        self.assertIn("· 4 ok · 0 failed · 4 repaired · 0 unused", out)
+        self.assertNotIn("earned", out)  # the ok runs were of an older text
+        row = json.loads(self.ok("procedures", "list", "--json"))[0]
+        self.assertEqual([row[k] for k in ("ok", "failed", "repaired", "unused")], [4, 0, 4, 0])
+        self.assertFalse(row["earned"])
+        runs = [{"sid": "a", "t": NOW, "outcome": "repaired", "sha": sha}]
+        runs += [{"sid": "b", "t": NOW, "outcome": "failed", "sha": sha}]
+        procrunio.save(self.cfg, runs={"deploy": runs})
+        self.assertIn("· 0 ok · 1 failed · 1 repaired · 0 unused", self.ok("procedures", "list"))
+        procrunio.save(
+            self.cfg, runs={"deploy": [{"sid": "c", "t": NOW, "outcome": "ok", "sha": sha}]}
+        )
+        self.assertIn(
+            "· 1 ok · 0 failed · 0 repaired · 0 unused · earned", self.ok("procedures", "list")
+        )
 
     def put_text(self, rel: str, body: str) -> str:
         self.put(rel, body)

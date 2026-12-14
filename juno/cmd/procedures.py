@@ -7,17 +7,19 @@ change one front matter field through the gate and need the user's own words as 
 import argparse
 import json
 import os
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
 from juno import config
 from juno.adapters import gate, proccurator, procrunio, skillsync, store
 from juno.cmd import gateio, write
-from juno.core import procmatch, procrun, vaultfmt, writegate
+from juno.core import procmatch, procrun, skillfmt, vaultfmt, writegate
 from juno.core.errors import FORMAT, MISSING, Refused
 
 FIELDS = {"pin": ("pinned", "true"), "unpin": ("pinned", "false")}
 FIELDS |= {"archive": ("status", "archived"), "restore": ("status", "active")}
+OUTCOMES = ("ok", "failed", "repaired", "unused")
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -32,7 +34,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     sub.add_parser("sync", help="bring the exported skills in step with the vault now")
 
 
-def everything(cfg: config.Config) -> list[tuple[str, dict[str, Any], str]]:
+def everything(cfg: config.Config) -> list[tuple[str, dict[str, Any], str, str]]:
+    """slug, front matter, body and the whole text (what a run's sha is taken of)."""
     folder = os.path.join(cfg.vault, "procedures")
     try:
         names = sorted(n for n in os.listdir(folder) if n.endswith(".md"))
@@ -42,7 +45,7 @@ def everything(cfg: config.Config) -> list[tuple[str, dict[str, Any], str]]:
     for name in names:
         text = store.read_text(os.path.join(folder, name)) or ""
         fields, body = vaultfmt.parse_frontmatter(text)
-        out.append((name[:-3], dict(fields), body))
+        out.append((name[:-3], dict(fields), body, text))
     return out
 
 
@@ -53,8 +56,9 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
     exported = skillsync.load(cfg)["skills"]
     missing = procrunio.meta(cfg).get("missing") or {}
     out = []
-    for slug, fields, _ in everything(cfg):
+    for slug, fields, _, text in everything(cfg):
         mine = runs.get(slug, [])
+        count = Counter(str(r.get("outcome")) for r in mine)
         if vaultfmt.is_archived(fields):
             state = "archived"
         elif slug in review:
@@ -70,8 +74,8 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
                 "verified": str(fields.get("verified") or "-"),
                 "pinned": str(fields.get("pinned") or "").casefold() == "true",
                 "skill": slug in exported,
-                "ok": sum(1 for r in mine if r.get("outcome") == "ok"),
-                "failed": sum(1 for r in mine if r.get("outcome") == "failed"),
+                **{outcome: count[outcome] for outcome in OUTCOMES},
+                "earned": procrun.earned(mine, skillfmt.sha(text)),
                 "missing": list(missing.get(slug) or []),
             }
         )
@@ -87,8 +91,9 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
         print("no procedures yet: /juno:learn saves one")
         return 0
     for r in found:
-        marks = [r["state"], f"verified {r['verified']}", f"runs {r['ok']} ok {r['failed']} failed"]
-        marks += ["pinned"] * r["pinned"] + ["skill"] * r["skill"]
+        marks = [r["state"], f"verified {r['verified']}"]
+        marks += [f"{r[outcome]} {outcome}" for outcome in OUTCOMES]
+        marks += ["earned"] * r["earned"] + ["pinned"] * r["pinned"] + ["skill"] * r["skill"]
         if r["missing"]:
             marks.append("missing here: " + ", ".join(r["missing"]))
         print(f"procedures/{r['slug']}.md · " + " · ".join(marks))
@@ -115,7 +120,7 @@ def change(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def merges(cfg: config.Config, args: argparse.Namespace) -> int:
-    live = [(s, [str(f.get("title") or ""), *procrun.steps_of(b)]) for s, f, b in everything(cfg)
+    live = [(s, [str(f.get("title") or ""), *procrun.steps_of(b)]) for s, f, b, _ in everything(cfg)
             if not vaultfmt.is_archived(f)]  # fmt: skip
     pairs = []
     for i, (one, a) in enumerate(live):

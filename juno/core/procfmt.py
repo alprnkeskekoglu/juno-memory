@@ -1,8 +1,9 @@
 """The procedure file: front matter, numbered steps, and optional Pitfalls and Verification.
 
 `origin` says where it was learned (`session`, `notes`, `web <url>`, `folder <path>`) and
-`verified` how sure Juno is that it works (`test`, `user`, `none`); both stay out of a file the
-card run writes until it knows them. Exported skills (later phases) key off `verified`.
+`verified` how sure Juno is that it works (`test`, `user`, `none`). `origin` stays out of a file
+the card run writes; the card run always writes `verified` (`test` when a check passed, else
+`none`). Exported skills key off `verified`.
 """
 
 import re
@@ -71,8 +72,8 @@ def section(body: str, name: str) -> list[str]:
 
 
 def stronger(one: str, two: str) -> str:
-    """The stronger verified level: test > user > none."""
-    order = {"test": 2, "user": 1}
+    """The stronger verified level: test > user > none > absent."""
+    order = {"test": 3, "user": 2, "none": 1}
     return max(one, two, key=lambda v: order.get(v, 0)) if one or two else ""
 
 

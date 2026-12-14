@@ -238,6 +238,10 @@ class Rewrite(Base):
         self.assertEqual(procfmt.stronger("user", "none"), "user")
         self.assertEqual(procfmt.stronger("user", "test"), "test")
         self.assertEqual(procfmt.stronger("", ""), "")
+        self.assertEqual(procfmt.stronger("", "none"), "none")  # a card run's none is kept
+        self.assertEqual(procfmt.stronger("none", ""), "none")
+        self.assertEqual(procfmt.stronger("", "test"), "test")
+        self.assertEqual(procfmt.rewritten("", "none"), "none")
 
 
 if __name__ == "__main__":

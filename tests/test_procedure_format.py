@@ -1,10 +1,14 @@
 """Phase 2: a procedure carries when it applies, its pitfalls and how to check it worked."""
 
+import argparse
+import contextlib
+import io
 import json
 import unittest
 
 from juno.adapters import learnio, ledgerio
 from juno.adapters.vaultview import DiskVault
+from juno.cmd import procedures
 from juno.core import procfmt, topics
 from tests.support.cardcase import CardCase
 from tests.test_writegate_cli import Base
@@ -80,6 +84,21 @@ class CardRun(CardCase):
         text = self.read("procedures/release-tag.md")
         self.assertIn("when: Shipping a tagged release", text)
         self.assertIn("- Push the tag, not only the branch", text)
+
+    def test_card_run_without_a_passing_check_writes_verified_none(self) -> None:
+        self.dirty()
+        item = {
+            "slug": "release-tag", "title": "Tag and ship a release",
+            "steps": ["Run git tag v1.2.0", "Run git push origin v1.2.0"],
+        }  # fmt: skip
+        raw = json.dumps({"procedures": [item]})
+        digest = "Commands: git tag v1.2.0 ; git push origin v1.2.0\n"
+        learnio.apply(self.cfg(), self.seg(), raw, digest, [])
+        self.assertIn("verified: none", self.read("procedures/release-tag.md"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            procedures.show(self.cfg(), argparse.Namespace(json=False))
+        self.assertIn("procedures/release-tag.md · active · verified none · 0 ok", out.getvalue())
 
 
 if __name__ == "__main__":
