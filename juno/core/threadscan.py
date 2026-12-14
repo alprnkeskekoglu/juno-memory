@@ -30,15 +30,17 @@ def parse(line: str) -> tuple[list[str], str, str | None]:
 NEAR_OVERLAP = 0.7
 NEAR_MIN_WORDS = 6
 OLDEST = 3
+FULL_SIGNAL = "threads.md is full"
 TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b")
 CHECK_RE = re.compile(r"\bAC\s?(\d{1,3})\b")
 
 
-def same_check(old: str, new: str) -> bool:
-    """Both name the same ticket key and the same acceptance check (`AC5`): one question about
-    one check, however it is worded (#75). A shared ticket alone is not enough: `reword` would
-    replace a different question on that ticket."""
-    tickets = set(TICKET_RE.findall(old)) & set(TICKET_RE.findall(new))
+def same_check(old: str, new: str, tags: list[str] | None = None) -> bool:
+    """Both name the same ticket key (in the text, or a ticket-shaped shared `tags`) and the same
+    acceptance check (`AC5`): one question about one check, however it is worded (#75). A shared
+    ticket alone is not enough: `reword` would replace a different question on that ticket."""
+    keys = {t for t in tags or [] if TICKET_RE.fullmatch(t)}
+    tickets = (set(TICKET_RE.findall(old)) | keys) & (set(TICKET_RE.findall(new)) | keys)
     checks = set(CHECK_RE.findall(old)) & set(CHECK_RE.findall(new))
     return bool(tickets and checks)
 
@@ -68,7 +70,10 @@ def near_index(lines: list[str], tags: list[str], text: str, preset: str = "none
             continue
         have = {t.strip().casefold() for t in match.group(1).split(",")}
         body = SINCE_RE.sub("", match.group(2)).rstrip()
-        if have & wanted and (near(body, text, preset) or same_check(body, text)):
+        shared = [t for t in match.group(1).split(",") if t.strip().casefold() in wanted]
+        if have & wanted and (
+            near(body, text, preset) or same_check(body, text, [t.strip() for t in shared])
+        ):
             return index
     return None
 

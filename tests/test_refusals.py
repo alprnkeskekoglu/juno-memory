@@ -344,7 +344,8 @@ class Typed(Rows):
         checks = doctor_health.refusal_checks(self.cfg)
         full = [c for c in checks if c[1] == "threads"]
         self.assertEqual(full[0][0], "WARN")
-        self.assertIn("threads.md is full; 1 threads were not recorded", full[0][2])
+        self.assertIn("threads.md is full; 1 threads were refused", full[0][2])
+        self.assertIn("held until a slot frees", full[0][2])
 
     def test_a_reason_the_privacy_scan_flags_is_not_stored(self) -> None:
         refusallog.record(

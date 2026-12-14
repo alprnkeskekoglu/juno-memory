@@ -8,6 +8,7 @@ from juno.adapters import queues, threadwatch
 from juno.core import candidates, staged, threadscan
 from tests.support.hooks import HookCase
 from tests.support.write import WriteCase
+from tests.test_autonomy import Case
 from tests.test_extract import ExtractCase
 
 TODAY = time.strftime("%Y-%m-%d")
@@ -20,7 +21,7 @@ def threads(count: int, day: str = TODAY, first: str = "") -> str:
 
 def held_item(cid: str, text: str, tag: str = "app") -> candidates.Item:
     return {
-        "id": cid, "kind": staged.KIND, "verb": "thread add", "status": "pending", "t": 1.0,
+        "id": cid, "kind": staged.KIND, "verb": "thread add", "status": "pending", "t": time.time(),
         "fields": {"tag": [tag], "text": text}, "target": tag, "reason_kind": "cap",
         "cap": "file", "anchor": "segment abcd1234", "sid": "s", "seg8": "abcd1234",
     }  # fmt: skip
@@ -121,10 +122,48 @@ class Drain(WriteCase):
             rows, ["- [ABC-12] Verify AC5 of ABC-12 once the release job ran · since 2026-12-10"]
         )
 
+    def test_a_ticket_tag_counts_as_the_key(self) -> None:
+        first = "Confirm that AC5 passes on staging after the deploy"
+        self.put("threads.md", f"# Threads\n\n- [ABC-12] {first} · since 2026-12-10\n")
+        code, out = self.juno("thread", "add", "--tag", "ABC-12", "Verify AC5 once the job ran")
+        self.assertEqual(code, 0, out)
+        rows = [x for x in self.get("threads.md").splitlines() if x.startswith("- ")]
+        self.assertEqual(rows, ["- [ABC-12] Verify AC5 once the job ran · since 2026-12-10"])
+
     def test_same_ticket_other_check_stays_apart(self) -> None:
         self.assertFalse(threadscan.same_check("ABC-12 AC5 on staging", "ABC-12 AC6 on staging"))
         self.assertFalse(threadscan.same_check("ABC-12 rollout", "ABC-12 rollback plan"))
         self.assertTrue(threadscan.same_check("ABC-12 AC 5 open", "check AC5 for ABC-12"))
+
+
+class SessionDrain(Case):
+    def threads_md(self) -> str:
+        return self.read("threads.md")
+
+    def test_a_full_file_candidate_is_asked_never_closed_by_itself(self) -> None:
+        self.write("threads.md", threads(30))
+        line = threads(30).splitlines()[2]
+        signal = f"{threadscan.FULL_SIGNAL} (30 of 30): an oldest thread"
+        self.seed(queues.THREADS, {**self.thread_item(line), "signals": [signal]})
+        context = self.start()
+        self.assertIn(line, self.threads_md())
+        self.assertEqual(self.statuses(queues.THREADS)[candidates.thread_id(line)], "pending")
+        self.assertIn("thread close candidates", context)
+
+    def test_a_held_thread_waits_and_is_written_once_a_slot_frees(self) -> None:
+        self.write("threads.md", threads(30))
+        text = "Ask finance about half-cent refunds in the report"
+        self.seed(queues.RULES, held_item("rabc123", text))
+        context = self.start()
+        self.assertNotIn(text, self.threads_md())
+        self.assertEqual(self.statuses(queues.RULES)["rabc123"], "pending")
+        self.assertIn("threads.md near cap: 30 of 30", context)
+        self.assertIn(text, context)
+        self.assertNotIn("Juno staged writes", context)  # never put to the approval question
+        self.write("threads.md", threads(29))  # the user closed one
+        self.start()
+        self.assertIn(f"- [app] {text} · since", self.threads_md())
+        self.assertEqual(self.statuses(queues.RULES)["rabc123"], "accepted")
 
 
 if __name__ == "__main__":

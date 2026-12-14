@@ -167,10 +167,12 @@ def scan(cfg: config.Config, now: float | None = None) -> dict[str, int]:
                 found[cid] = (line, hits)
     out["gh_calls"] = lookup.calls
     lookup.save()
-    if len(lines) >= extract.THREAD_LINES:  # full: the oldest open threads are the first to go
+    text = store.read_text(threads_file)
+    count = sum(row.startswith("- ") for row in text.splitlines())  # as the cap counts
+    if count >= extract.THREAD_LINES:  # full: the oldest open threads are the first to go
         for line in threadscan.oldest([x for x in lines if candidates.thread_id(x) not in known]):
             cid = candidates.thread_id(line)
-            hit = f"threads.md is full ({len(lines)} of {extract.THREAD_LINES}): an oldest thread"
+            hit = f"{threadscan.FULL_SIGNAL} ({count} of {extract.THREAD_LINES}): an oldest thread"
             found[cid] = (line, [*found.get(cid, (line, []))[1], hit])
     current = {candidates.thread_id(line) for line in lines}
 

@@ -114,8 +114,8 @@ def refusal_checks(cfg: config.Config, now: float | None = None) -> list[Check]:
             (
                 "WARN",
                 "threads",
-                f"threads.md is full; {full} threads were not recorded in the last {WEEK} days "
-                "(close or settle open threads)",
+                f"threads.md is full; {full} threads were refused in the last {WEEK} days and "
+                "are held until a slot frees (close or settle open threads)",
             )
         )
     return out

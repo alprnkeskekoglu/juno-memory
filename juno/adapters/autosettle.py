@@ -23,6 +23,7 @@ from juno.core import (
     rulepolicy,
     selfguard,
     selfmodel,
+    threadscan,
     topics,
     vaultfmt,
     writegate,
@@ -132,6 +133,8 @@ def thread(p: Pass, item: Item) -> str | None:
     signals = [str(x) for x in item.get("signals") or []]
     if item.get("requeued") and all(x.startswith("open for ") for x in signals):
         return None  # the user kept it once; age alone does not close it without asking
+    if all(x.startswith(threadscan.FULL_SIGNAL) for x in signals):
+        return None  # proposed only because the file is full: the user picks what goes (#75)
     line = str(item.get("line") or "").rstrip()
     reasons = [line, *map(str, item.get("signals") or []), str(item.get("reason") or "")]
     if privacy.scan("\n".join(reasons), p.cfg.privacy_prefixes()):
