@@ -6,7 +6,7 @@ import unittest
 
 from juno import config
 from juno.adapters import firesio, queues
-from juno.core import doctor_topics, topics, trigshape
+from juno.core import doctor_topics, topics, triggerprop, trigshape
 from tests.support.hooks import HookCase
 from tests.test_autonomy import Case
 
@@ -32,6 +32,19 @@ class Shape(unittest.TestCase):
         self.assertFalse(trigshape.vague("procedure-x", "disk-cleanup"))
         self.assertFalse(trigshape.vague("topic-x", "disk-cleanup"))
         self.assertTrue(trigshape.vague("procedure-x", "review"))
+
+
+class Carried(unittest.TestCase):
+    def test_every_word_the_proposer_picks_is_carried(self) -> None:
+        title = "Laptop space: launchd agents"
+        body = (
+            "Run `disk-cleanup.sh` weekly. The launchd agents keep stale caches; "
+            "launchd restarts them. Prune caches under ~/Library/Caches/old-tool.\n"
+        )
+        for preset in ("none", "tr", "multi"):
+            got = triggerprop.propose(title, body, preset, own="space")
+            self.assertTrue(got, preset)
+            self.assertEqual(triggerprop.carried(got, f"{title}\n{body}", preset), got, preset)
 
 
 class Fires(HookCase):
@@ -64,6 +77,11 @@ class Fires(HookCase):
         self.write("knowledge/space.md", knowledge(["launchd", "worktrees"], body))
         self.assertNotIn("[Knowledge", self.read_file("/home/u/worktrees/K-1/repo/src/a.py"))
         self.assertNotIn("[Knowledge", self.bash("ls /home/u/worktrees/K-1"))
+
+    def test_path_words_are_not_judged(self) -> None:
+        # A path tool has no command words, so only a specific trigger fires it.
+        self.write("knowledge/space.md", knowledge(["worktrees"]))
+        self.assertNotIn("[Knowledge", self.read_file("/home/u/worktrees/cleanup/a.py"))
 
     def test_b_a_call_that_shares_a_body_word_fires(self) -> None:
         self.write("knowledge/space.md", knowledge(["disk-cleanup", "launchd", "worktrees"]))

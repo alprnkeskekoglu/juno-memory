@@ -370,8 +370,9 @@ def matches(
     procedure (entry, matched triggers, folded text) unless a trigger matched a whole path
     segment, which is specific enough; for a procedure only a trigger that is not a plain word
     (a directory named `review` says nothing about a review flow) and a knowledge item's only a
-    trigger not `trigshape.generic` (#80). The judge reads `judge_text` when given (a tool
-    call's command and paths, not its tool name). A pitfall is judged by `pitfall_fires`."""
+    trigger not `trigshape.generic` (#80). The judge reads `judge_text` when given: a tool
+    call's command words without its tool name. Paths are never judged, so a Read, Edit or Grep
+    matched only by generic triggers does not fire. A pitfall is judged by `pitfall_fires`."""
     if not entries or not (text or paths):
         return []
     haystack = search_text(text, preset)
