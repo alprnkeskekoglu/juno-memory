@@ -5,7 +5,8 @@ import os
 import time
 import unittest
 
-from juno.adapters import firesio, ledgerio, procrunio
+from juno import config
+from juno.adapters import firesio, ledgerio, proccurator, procrunio
 from juno.core import proccurate, procfmt, procrun
 from tests.support.hooks import HookCase
 from tests.test_writegate_cli import Base
@@ -75,11 +76,12 @@ class Fires(HookCase):
         fired = [r["slug"] for r in self.ledger() if r.get("ev") == "proc_fired"]
         self.assertEqual(fired, ["inspection"])
 
-    def test_a_subagent_does_not_repeat_what_main_has(self) -> None:
+    def test_subagents_get_it_once_even_when_main_has_it(self) -> None:
         self.write("procedures/inspection.md", proc([]))
         tool = self.make_repo("tool")
         self.assertIn("[Procedure", self.bash("python3 scripts/inspection.py start", tool))
-        self.assertNotIn("[Procedure", self.bash("python3 scripts/inspection.py start", tool, "a1"))
+        self.assertIn("[Procedure", self.bash("python3 scripts/inspection.py start", tool, "a1"))
+        self.assertNotIn("[Procedure", self.bash("python3 scripts/inspection.py start", tool, "a2"))
 
     def test_a_lone_plain_word_elsewhere_does_not_fire(self) -> None:
         self.write("procedures/inspection.md", proc([]))
@@ -105,12 +107,22 @@ class Fires(HookCase):
         row = self.fires()[0]
         self.assertEqual((row["hook"], row["agent_id"], row["cwd"]), ("PreToolUse", "a1", tool))
 
-    def test_a_weak_fire_is_marked_on_the_ledger(self) -> None:
+    def test_a_weak_fire_is_marked_and_keeps_nothing_alive(self) -> None:
         self.write("procedures/inspection.md", proc([]))
         tool = self.make_repo("tool")
         self.bash("python3 scripts/inspection.py start", tool)
         event = next(r for r in self.ledger() if r.get("ev") == "proc_fired")
         self.assertTrue(event.get("weak"))
+        self.assertTrue(self.fires()[0].get("weak"))
+        cfg = config.load(self.env)
+        self.assertEqual(proccurator.floors(cfg, {}, ["inspection"]), {"inspection": 0.0})
+
+    def test_a_call_sharing_a_word_with_the_steps_still_fires(self) -> None:
+        """The judge's limit: one shared word of four letters is enough, and a procedure's
+        steps are full of command words."""
+        self.write("procedures/inspection.md", proc([]))
+        tool = self.make_repo("tool")
+        self.assertIn("[Procedure", self.bash("python3 scripts/export.py --review", tool))
 
 
 class Outcome(Base):

@@ -79,7 +79,8 @@ SUBAGENTS = "subagents"
 
 def marker(cfg: config.Config, sid: object, agent: object, name: str) -> str | None:
     """One marker per (session, agent, item). A procedure has two per session: the main
-    session's and one that all its subagents share, so it reaches the subagents once (#73)."""
+    session's and one that all its subagents share, so it reaches the subagents once (#73);
+    a subagent still gets it when main has it, since main may hold only a pointer to a skill."""
     if not safe_id(sid):
         return None
     if agent and name.startswith(topics.PROCEDURE_PREFIX):
@@ -122,9 +123,6 @@ def main_holds(cfg: config.Config, sid: object, name: str) -> bool:
     return path is not None and os.path.exists(path)
 
 
-ONCE_PER_SESSION = (topics.PITFALL_PREFIX, topics.PROCEDURE_PREFIX)
-
-
 def claimer(
     cfg: config.Config,
     sid: object,
@@ -134,13 +132,14 @@ def claimer(
     cwd: str = "",
 ) -> Any:
     def attempt(name: str) -> bool:
-        if agent and name.startswith(ONCE_PER_SESSION) and main_holds(cfg, sid, name):
+        if agent and name.startswith(topics.PITFALL_PREFIX) and main_holds(cfg, sid, name):
             return False
         path = marker(cfg, sid, agent, name)
         won = path is not None and claim(path)
         if won:
             base = name.removesuffix(".again")
             triggers = (found or {}).get(base, [])
+            weak = base.startswith(topics.PROCEDURE_PREFIX) and trigshape.weak(triggers)
             firesio.record(
                 cfg,
                 base,
@@ -150,15 +149,14 @@ def claimer(
                 hook=hook,
                 agent_id=str(agent or ""),
                 cwd=cwd,
+                weak=weak,
             )
             if not agent and name.startswith("topic-") and not name.endswith(".again"):
                 ledgerio.append(cfg, sid, {"ev": "topic_fired", "slug": name[len("topic-") :]})
             if not agent and name.startswith(topics.PROCEDURE_PREFIX):
                 slug = base[len(topics.PROCEDURE_PREFIX) :]
                 event = {"ev": "proc_fired", "slug": slug}
-                ledgerio.append(
-                    cfg, sid, event | ({"weak": True} if trigshape.weak(triggers) else {})
-                )
+                ledgerio.append(cfg, sid, event | ({"weak": True} if weak else {}))
         return won
 
     return attempt

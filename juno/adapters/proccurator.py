@@ -66,7 +66,7 @@ def floors(cfg: config.Config, info: dict[str, Any], slugs: list[str]) -> dict[s
     fired: dict[str, float] = {}
     for row in firesio.rows(cfg):
         name = str(row["name"])
-        if name.startswith(topics.PROCEDURE_PREFIX):
+        if name.startswith(topics.PROCEDURE_PREFIX) and not row.get("weak"):
             slug = name[len(topics.PROCEDURE_PREFIX) :]
             fired[slug] = max(fired.get(slug, 0.0), float(row["t"]))
     return {s: max(first, float(restored.get(s) or 0), fired.get(s, 0.0)) for s in slugs}
