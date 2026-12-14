@@ -1,11 +1,15 @@
 import hashlib
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from juno.core import fold, procfmt, trigshape, vaultfmt
+from juno.core import fold, procblock, trigshape, vaultfmt
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
+from juno.core.procblock import PROCEDURE_BLOCK_CHARS as PROCEDURE_BLOCK_CHARS
+from juno.core.procblock import STEP_RE as STEP_RE
+from juno.core.procblock import procedure_block as procedure_block
+from juno.core.procblock import short as short
 from juno.core.procfmt import procedure_text as procedure_text
 from juno.core.view import VaultView
 
@@ -16,15 +20,12 @@ WHO_RE = re.compile(r"[^A-Za-z0-9_-]")
 PITFALLS_FILE = "pitfalls.md"
 PROCEDURE_DIR = "procedures"
 PROCEDURE_PREFIX = "procedure-"
-PROCEDURE_BLOCK_CHARS = 600
-STEP_RE = re.compile(r"^\d+\. ")
 TOPIC_DIR = "topics"
 REPO_DIR = "repos"
 MAX_TRIGGERS = 20
 TRIGGER_CHARS = (2, 60)
 SCAN_CHARS = 20000
 SUMMARY_LINES = 2
-SUMMARY_CHARS = 240
 PATH_KEYS = ("file_path", "path", "notebook_path")
 PATTERN_KEYS = {"Glob": "pattern", "Grep": "glob"}
 PITFALL_LINE_CHARS = 800
@@ -478,11 +479,6 @@ def topic_block(view: VaultView, name: str, relpath: str) -> str:
     return "\n".join([head] + ["- " + neutralize(t) for t in texts])
 
 
-def short(text: str) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= SUMMARY_CHARS else text[: SUMMARY_CHARS - 1].rstrip() + "…"
-
-
 def knowledge_block(view: VaultView, relpath: str) -> str:
     text = view.read(relpath)
     if view.hidden(relpath, text):
@@ -502,28 +498,6 @@ def knowledge_block(view: VaultView, relpath: str) -> str:
         ]
     head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
     return "\n".join([head] + [neutralize(short(p)) for p in picked])
-
-
-def procedure_block(view: VaultView, relpath: str) -> str:
-    text = view.read(relpath)
-    if view.hidden(relpath, text):
-        return ""
-    fields, body = vaultfmt.parse_frontmatter(text)
-    title = str(fields.get("title") or "").strip() or relpath.rsplit("/", 1)[-1][:-3]
-    lines = [f"[Procedure · {relpath}] {neutralize(short(title))}"]
-    used = len(lines[0])
-    for line in body.splitlines():
-        step = neutralize(line.strip())
-        if not STEP_RE.match(step):
-            continue
-        if used + len(step) + 1 > PROCEDURE_BLOCK_CHARS:
-            break
-        lines.append(step)
-        used += len(step) + 1
-    check = next(iter(procfmt.section(body, "Verification")), "")
-    if check and used + len(check) + 8 <= PROCEDURE_BLOCK_CHARS + 120:
-        lines.append("Check: " + neutralize(short(check)))
-    return "\n".join(lines)
 
 
 def pitfall_block(view: VaultView, text: str) -> str:
@@ -558,7 +532,9 @@ def render(
     used: int = 0,
     again: frozenset[str] = frozenset(),
     review: frozenset[str] = frozenset(),
+    skills: Mapping[str, str] | None = None,
 ) -> str:
+    """`skills`: procedure slug -> the model-invocable skill that holds its current steps."""
     rules: list[str] = []
     notes: list[str] = []
     pitfalls = 0
@@ -570,8 +546,9 @@ def render(
         if is_topic:
             block = topic_block(view, name, relpath)
         elif name.startswith(PROCEDURE_PREFIX):
-            block = procedure_block(view, relpath)
-            if block and name[len(PROCEDURE_PREFIX) :] in review:
+            slug = name[len(PROCEDURE_PREFIX) :]
+            block = procblock.block(view, relpath, (skills or {}).get(slug, ""))
+            if block and slug in review:
                 block = block.replace("] ", "] (needs review: its last runs failed) ", 1)
         elif len(hit) > 3:
             block = pitfall_block(view, hit[3])

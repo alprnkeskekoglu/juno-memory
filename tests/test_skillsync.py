@@ -22,7 +22,7 @@ class Render(unittest.TestCase):
     def test_front_matter_and_body(self) -> None:
         text = skillfmt.render("deploy", "procedures/deploy.md", proc("user"), False)
         self.assertTrue(text.startswith("---\nname: juno-deploy\n"))
-        self.assertIn('description: "Deploy staging. Deploying a service to staging', text)
+        self.assertIn('description: "Use when deploying a service to staging', text)
         self.assertIn("disable-model-invocation: true", text)
         self.assertIn(f"juno-sha256: {skillfmt.sha(proc('user'))}", text)
         self.assertIn("## Steps\n\n1. Run make deploy-staging", text)
@@ -39,10 +39,27 @@ class Render(unittest.TestCase):
         self.assertEqual(skillfmt.slug_of("checks", {"juno-checks"}), "juno-checks")
         self.assertEqual(skillfmt.slug_of("checks", {"checks", "juno-checks"}), "checks")
 
-    def test_repo_prefix_and_cut(self) -> None:
+    def test_repo_suffix_and_cut(self) -> None:
         fields = {"title": "T" * 300, "repos": "[billing]"}
-        self.assertTrue(skillfmt.description(fields, 200).startswith("In repo billing: "))
         self.assertEqual(len(skillfmt.description(fields, 200)), 200)
+        self.assertEqual(
+            skillfmt.description({"title": "Ship", "repos": ["b"]}, 200), "Ship (repo b)."
+        )
+
+    def test_trigger_first(self) -> None:
+        fields = {
+            "title": "Deploy the app",
+            "when": "When the user asks to deploy",
+            "repos": ["app"],
+        }
+        text = skillfmt.description(fields, 200)
+        self.assertEqual(text, "Use when the user asks to deploy. Deploy the app (repo app).")
+        fields = {"title": "Tag a release", "when": "Use when QA signed off the build"}
+        self.assertEqual(
+            skillfmt.description(fields, 200), "Use when QA signed off the build. Tag a release."
+        )
+        long = {"title": "Deploy", "when": "When " + "x" * 300}
+        self.assertTrue(skillfmt.description(long, 200).startswith("Use when xxx"))
 
 
 class Tested(unittest.TestCase):

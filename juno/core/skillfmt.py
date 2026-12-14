@@ -46,11 +46,20 @@ def as_list(value: object) -> list[str]:
     return [p.strip() for p in text.split(",") if p.strip()]
 
 
+LEADS = ("use when ", "when ")
+
+
 def description(fields: Mapping[str, object], limit: int) -> str:
-    title = str(fields.get("title") or "").strip()
-    when = str(fields.get("when") or "").strip()
+    """Trigger first, for the model that picks a skill by it (#72): `Use when <when>. <title>
+    (repo <repo>).`"""
+    title = str(fields.get("title") or "").strip().rstrip(".")
+    when = str(fields.get("when") or "").strip().rstrip(".")
     repos = as_list(fields.get("repos"))
-    text = (f"In repo {repos[0]}: " if repos else "") + title + (f". {when}" if when else "")
+    lead = next((when[len(p) :] for p in LEADS if when.casefold().startswith(p)), when)
+    if lead[1:2].islower():  # `Shipping a release`, not an acronym such as `QA round`
+        lead = lead[:1].lower() + lead[1:]
+    text = (f"Use when {lead}. " if lead else "") + title + (f" (repo {repos[0]})" if repos else "")
+    text += "."
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
