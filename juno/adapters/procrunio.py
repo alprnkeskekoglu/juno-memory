@@ -114,6 +114,13 @@ def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> 
         )
         fixes = procrun.repairs(steps, commands)
         result = "repaired" if fixes else result
+        if (
+            result == "unused"
+            and way == "fired"
+            and slug not in seg.procs_strong
+            and not procrun.touched(steps, procrun.checks_of(body), commands)
+        ):
+            result = procrun.IRRELEVANT
         row = {"sid": seg.sid, "t": round(time.time(), 3), "outcome": result, "how": way}
         runs[slug] = procrun.merge(runs.get(slug, []), {**row, "sha": skillfmt.sha(text)})
         for number, broke, fixed in fixes[:2]:

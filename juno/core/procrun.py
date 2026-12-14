@@ -5,6 +5,9 @@ not Juno's own verbs), with the grounding a new procedure gets (`procverify`):
 - `failed`: the last run of a step or check that ran failed;
 - `ok`: the steps that ran meet the write bar and none failed;
 - `unused`: too few ran (it fired, nobody followed it);
+- `irrelevant`: it fired on one plain word and nothing of it ran: the session was about
+  something else, so the run says nothing about the procedure (#73). Like `unused` it neither
+  earns nor counts for review, and it is the first row dropped and never a sign of use;
 - `repaired`: a step broke and a different command fixed it, so the text is wrong; the run
   neither earns nor counts for review, and the card run is told the fix.
 A run counts once per segment; a later card of the segment never turns ok or failed into unused.
@@ -21,6 +24,7 @@ Run = tuple[str, str, bool]  # (as typed, collapsed text, failed)
 STEP_RE = re.compile(r"^\d+\.\s+(.+)$", re.M)
 STEPS_RE = re.compile(r"^##\s+Steps\s*$(.*?)(?=^##\s|\Z)", re.M | re.S | re.I)
 JUDGED = ("ok", "failed")
+IRRELEVANT = "irrelevant"
 KEEP = 10
 
 
@@ -91,6 +95,12 @@ def outcome(
     return "unused"
 
 
+def touched(steps: Sequence[str], checks: Sequence[str], commands: Sequence[Run]) -> bool:
+    """Any step or check of the procedure ran this segment."""
+    counted = ran(commands)
+    return any(last_run(s, counted) for s in [*steps, *checks])
+
+
 def repairs(steps: Sequence[str], commands: Sequence[Run]) -> list[tuple[int, str, str]]:
     """(step number, failed command, the different command that fixed it) per broken step.
     The fix must run the step too, with the step's own part changed: the same part rerun after
@@ -109,12 +119,19 @@ def repairs(steps: Sequence[str], commands: Sequence[Run]) -> list[tuple[int, st
 
 
 def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
-    """Add or replace this segment's run, newest last, at most KEEP."""
+    """Add or replace this segment's run, newest last, at most KEEP; past KEEP the oldest
+    `irrelevant` rows go first, so noise never pushes out a judged run (and the earned state)."""
     old = next((r for r in runs if r.get("sid") == row["sid"]), None)
-    if old and old.get("outcome") in JUDGED and row["outcome"] == "unused":
+    if old and (
+        (old.get("outcome") in JUDGED and row["outcome"] == "unused")
+        or row["outcome"] == IRRELEVANT
+    ):
         row = {**row, "outcome": old["outcome"], "sha": old.get("sha")}
-    kept = [r for r in runs if r.get("sid") != row["sid"]]
-    return [*kept, row][-KEEP:]
+    out = [*(r for r in runs if r.get("sid") != row["sid"]), row]
+    while len(out) > KEEP:
+        noise = next((i for i, r in enumerate(out) if r.get("outcome") == IRRELEVANT), 0)
+        del out[noise]
+    return out
 
 
 def review(runs: Sequence[Mapping[str, Any]], fails: int = 2, sha: str | None = None) -> bool:

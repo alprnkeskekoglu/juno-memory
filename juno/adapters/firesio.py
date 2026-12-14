@@ -45,10 +45,16 @@ def record(
     agent: str = "main",
     sid: str = "",
     now: float | None = None,
+    *,
+    hook: str = "",
+    agent_id: str = "",
+    cwd: str = "",
 ) -> None:
-    """Append one fire; a state dir that cannot be written never fails the hook."""
+    """Append one fire, with the hook, the subagent's id and the cwd that caused it; a state dir
+    that cannot be written never fails the hook."""
     stamp = time.time() if now is None else now
     row = {"t": round(stamp, 3), "name": name, "trigger": trigger, "agent": agent, "sid": sid}
+    row |= {"hook": hook, "agent_id": agent_id[:64], "cwd": cwd[:300]}
     data = (json.dumps(row) + "\n").encode()
     with contextlib.suppress(OSError):
         store.state_dir(cfg)

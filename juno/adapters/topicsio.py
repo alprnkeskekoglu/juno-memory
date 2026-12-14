@@ -1,12 +1,13 @@
 import contextlib
 import json
 import os
+from collections.abc import Collection
 from typing import Any
 
 from juno import config
 from juno.adapters import firesio, fs, ledgerio, procrunio, store
 from juno.adapters.vaultview import DiskVault
-from juno.core import topicgate, topics
+from juno.core import skillfmt, topicgate, topics, trigshape, vaultfmt
 from juno.core.ledger import safe_id
 
 INDEX_FILE = "triggers.json"
@@ -73,9 +74,16 @@ def index(cfg: config.Config) -> list[topics.Entry]:
     return entries
 
 
+SUBAGENTS = "subagents"
+
+
 def marker(cfg: config.Config, sid: object, agent: object, name: str) -> str | None:
+    """One marker per (session, agent, item). A procedure has two per session: the main
+    session's and one that all its subagents share, so it reaches the subagents once (#73)."""
     if not safe_id(sid):
         return None
+    if agent and name.startswith(topics.PROCEDURE_PREFIX):
+        agent = SUBAGENTS
     return os.path.join(store.state_dir(cfg, "topics"), f"{sid}.{topics.who(agent)}.{name}")
 
 
@@ -114,28 +122,43 @@ def main_holds(cfg: config.Config, sid: object, name: str) -> bool:
     return path is not None and os.path.exists(path)
 
 
+ONCE_PER_SESSION = (topics.PITFALL_PREFIX, topics.PROCEDURE_PREFIX)
+
+
 def claimer(
-    cfg: config.Config, sid: object, agent: object, found: dict[str, list[str]] | None = None
+    cfg: config.Config,
+    sid: object,
+    agent: object,
+    found: dict[str, list[str]] | None = None,
+    hook: str = "",
+    cwd: str = "",
 ) -> Any:
     def attempt(name: str) -> bool:
-        if agent and name.startswith(topics.PITFALL_PREFIX) and main_holds(cfg, sid, name):
+        if agent and name.startswith(ONCE_PER_SESSION) and main_holds(cfg, sid, name):
             return False
         path = marker(cfg, sid, agent, name)
         won = path is not None and claim(path)
         if won:
             base = name.removesuffix(".again")
+            triggers = (found or {}).get(base, [])
             firesio.record(
                 cfg,
                 base,
-                ", ".join((found or {}).get(base, [])),
+                ", ".join(triggers),
                 "subagent" if agent else "main",
                 str(sid),
+                hook=hook,
+                agent_id=str(agent or ""),
+                cwd=cwd,
             )
             if not agent and name.startswith("topic-") and not name.endswith(".again"):
                 ledgerio.append(cfg, sid, {"ev": "topic_fired", "slug": name[len("topic-") :]})
             if not agent and name.startswith(topics.PROCEDURE_PREFIX):
                 slug = base[len(topics.PROCEDURE_PREFIX) :]
-                ledgerio.append(cfg, sid, {"ev": "proc_fired", "slug": slug})
+                event = {"ev": "proc_fired", "slug": slug}
+                ledgerio.append(
+                    cfg, sid, event | ({"weak": True} if trigshape.weak(triggers) else {})
+                )
         return won
 
     return attempt
@@ -154,6 +177,42 @@ def fired_by(
     )
 
 
+def session_repos(
+    cfg: config.Config, cwd: str, paths: tuple[str, ...], known: Collection[str]
+) -> set[str]:
+    """The repos this call is in: the cwd's and those of the absolute paths it names, plus the
+    ones the segment already touched."""
+    from juno.adapters import repos  # late: only a repo-scoped procedure hit needs it
+
+    where = [p for p in (cwd, *paths) if p and os.path.isabs(p)]
+    found = set(repos.repos_for(cfg, where)) if where else set()
+    return {r.casefold() for r in (*found, *known)}
+
+
+def in_scope(
+    cfg: config.Config,
+    view: DiskVault,
+    hits: list[topics.Entry],
+    cwd: str,
+    paths: tuple[str, ...],
+    known: Collection[str],
+) -> list[topics.Entry]:
+    """Drop a procedure scoped to `repos:` when the call is in other repos only. With no repo
+    known (a plain folder), nothing is dropped: there is nothing to tell it by."""
+    here: set[str] | None = None
+    out: list[topics.Entry] = []
+    for hit in hits:
+        if hit[0].startswith(topics.PROCEDURE_PREFIX):
+            fields, _ = vaultfmt.parse_frontmatter(view.read(hit[1]))
+            wanted = {r.casefold() for r in skillfmt.as_list(fields.get("repos"))}
+            if wanted:
+                here = session_repos(cfg, cwd, paths, known) if here is None else here
+                if here and not wanted & here:
+                    continue
+        out.append(hit)
+    return out
+
+
 def for_text(
     cfg: config.Config,
     sid: object,
@@ -163,10 +222,16 @@ def for_text(
     view: DiskVault | None = None,
     execs: frozenset[str] = frozenset(),
     paths: tuple[str, ...] = (),
+    *,
+    hook: str = "",
+    cwd: str = "",
+    known: Collection[str] = (),
 ) -> str:
+    """`known`: repo names the segment already touched (the prompt hook's `seg.repos`)."""
     preset = preset_of(cfg)
     view = view or DiskVault(cfg)
     hits = topics.matches(index(cfg), text, preset, execs, paths, topicgate.judge(view))
+    hits = in_scope(cfg, view, hits, cwd, paths, known) if hits else hits
     if not hits:
         return ""
     seen = " ".join([text, *paths])
@@ -176,7 +241,7 @@ def for_text(
     found = {h[0]: fired_by(h, haystack, views, execs) for h in hits}
     review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
     return topics.render(
-        view, topics.ordered(hits), claimer(cfg, sid, agent, found), budget, 0, again,
+        view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd), budget, 0, again,
         review or frozenset(),
     )  # fmt: skip
 
@@ -186,9 +251,11 @@ def for_tool(cfg: config.Config, payload: dict[str, Any], budget: int) -> str:
     text, execs, paths = topics.tool_parts(
         payload.get("tool_name"), tool_in if isinstance(tool_in, dict) else {}
     )
+    cwd = payload.get("cwd")
     return for_text(
-        cfg, payload.get("session_id"), payload.get("agent_id"), text, budget, None, execs, paths
-    )
+        cfg, payload.get("session_id"), payload.get("agent_id"), text, budget, None, execs, paths,
+        hook="PreToolUse", cwd=cwd if isinstance(cwd, str) else "",
+    )  # fmt: skip
 
 
 def for_subagent(cfg: config.Config, sid: object, agent: object, budget: int) -> list[str]:

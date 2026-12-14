@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable, Collection
 from typing import Any
 
-from juno.core import fold, procfmt, vaultfmt
+from juno.core import fold, procfmt, trigshape, vaultfmt
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
 from juno.core.procfmt import procedure_text as procedure_text
@@ -363,9 +363,11 @@ def matches(
     paths: tuple[str, ...] = (),
     judge: Judge | None = None,
 ) -> list[Entry]:
-    """Entries a call matches. `judge` has the last word on a topic rule or knowledge item
-    (entry, matched triggers, folded text) unless a trigger matched a whole path segment, which
-    is specific enough; a pitfall is judged by `pitfall_fires`."""
+    """Entries a call matches. `judge` has the last word on a topic rule, knowledge item or
+    procedure (entry, matched triggers, folded text) unless a trigger matched a whole path
+    segment, which is specific enough; for a procedure only a trigger that is not a plain word
+    (a directory named `review` says nothing about a review flow). A pitfall is judged by
+    `pitfall_fires`."""
     if not entries or not (text or paths):
         return []
     haystack = search_text(text, preset)
@@ -387,7 +389,10 @@ def matches(
             scores.append(pitfall_score(found, execs))
         elif (
             judge is not None
-            and not any(path_match(t, views) for t in found)
+            and not any(
+                path_match(t, views)
+                for t in trigshape.path_proof(entry[0].startswith(PROCEDURE_PREFIX), found)
+            )
             and not judge(entry, found, haystack)
         ):
             continue

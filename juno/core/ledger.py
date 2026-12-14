@@ -92,6 +92,7 @@ class Segment:
         self.packs: dict[str, str] = {}
         self.topics_fired: set[str] = set()
         self.procs_fired: set[str] = set()  # procedure slugs injected by their triggers
+        self.procs_strong: set[str] = set()  # fired at least once not `weak`
         self.procs_used: set[str] = set()  # procedure slugs invoked as /juno-<slug> skills
         self.full_packs = 0
         self.raw_prompts: dict[str, str] = {}
@@ -357,6 +358,8 @@ class Segment:
     def on_proc_fired(self, rec: Record) -> None:
         if isinstance(rec.get("slug"), str) and rec["slug"]:
             self.procs_fired.add(rec["slug"][:80])
+            if not rec.get("weak"):  # an event written before `weak` existed counts as specific
+                self.procs_strong.add(rec["slug"][:80])
 
     def on_proc_used(self, rec: Record) -> None:
         if isinstance(rec.get("slug"), str) and rec["slug"]:

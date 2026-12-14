@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import cardrun, gate, store, triggervet
 from juno.cmd import gateio, write
-from juno.core import digest, procfmt, procmatch, procverify, topics, vaultfmt, writegate
+from juno.core import digest, procfmt, procmatch, procverify, topics, trigshape, vaultfmt, writegate
 from juno.core.errors import CAP, CONFLICT, FORMAT, LENGTH, Refused
 from juno.core.ledger import Segment
 
@@ -64,6 +64,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             raise Refused(problem, FORMAT)
     vetted = triggervet.vet(cfg, triggers) if triggers else triggervet.Vetted([])
     triggers = vetted.kept
+    problem = trigshape.plain_only_problem(triggers)
+    if problem:
+        raise Refused(problem, FORMAT)
     if len(triggers) > topics.MAX_TRIGGERS:
         raise Refused(f"at most {topics.MAX_TRIGGERS} triggers", CAP)
     repos = [r.strip() for r in (args.repos or "").split(",") if r.strip()]

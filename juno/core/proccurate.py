@@ -66,8 +66,10 @@ def day_time(value: object) -> float:
 
 
 def last_signal(proc: Proc, runs: Sequence[Mapping[str, Any]], floor: float = 0.0) -> float:
-    """`floor`: the curator's first pass, a restore, or the procedure's last trigger fire."""
-    times = [day_time(proc.fields.get("updated")), floor, *(float(r.get("t") or 0) for r in runs)]
+    """`floor`: the curator's first pass, a restore, or the procedure's last trigger fire. An
+    `irrelevant` run is no sign of use."""
+    used = [float(r.get("t") or 0) for r in runs if r.get("outcome") != procrun.IRRELEVANT]
+    times = [day_time(proc.fields.get("updated")), floor, *used]
     return max(times)
 
 

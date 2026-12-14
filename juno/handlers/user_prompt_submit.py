@@ -7,7 +7,7 @@ from juno.core import fold, inject, pinned, prompts
 from juno.core.ledger import Segment
 from juno.core.redact import chunks, redact
 from juno.handlers import delivery
-from juno.handlers.common import capture_title, main_session, output
+from juno.handlers.common import capture_title, main_session, output, payload_cwd
 
 NOSAVE_SET_LINE = (
     "Juno: [nosave] is set for this segment: nothing is written to the vault and no handoff "
@@ -121,7 +121,10 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
         budget,
         typed,
     )
-    topic_text = topicsio.for_text(cfg, sid, None, typed, budget - len(delivered) - 2, view)
+    topic_text = topicsio.for_text(
+        cfg, sid, None, typed, budget - len(delivered) - 2, view, hook="UserPromptSubmit",
+        cwd=payload_cwd(payload), known=list(seg.repos),
+    )  # fmt: skip
     left = budget - len(delivered) - len(topic_text) - 4
     recalled = recall.block(cfg, typed, left) if main_session(payload) else ""
     status.update(cfg, seg)

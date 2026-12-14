@@ -27,7 +27,7 @@ Arguments: $ARGUMENTS
 6. `--when`: one line of 20-200 characters saying when the flow applies ("Deploying a service to staging after a merge"). It becomes the skill's description, so lead with the words the user would say.
 7. `--pitfall` (0-5): a failure that cost time and its fix, as the rule plus a few words of why ("Run the migration before the deploy: the new code reads the new column"). Only what really happened.
 8. `--verify` (0-3): how to tell the flow worked, checkable ("`curl -s <url>/health` returns ok"). The first one is shown with the injected steps.
-9. Triggers: 0-5 words or commands that mark when the flow applies (`--triggers "make deploy,staging"`). Repos only when the flow belongs to one repo.
+9. Triggers: 0-5 words or commands that mark when the flow applies (`--triggers "make deploy,staging"`). At least one must be specific (a script or command name, a path, a hyphenated name or a two-word phrase): a list of plain words only is refused, since it fires in unrelated sessions. Repos only when the flow belongs to one repo.
 10. Save it with one plain Bash command, no pipes, redirects, `$(...)`, `;` or `&&`:
    `juno procedure --learn --slug S --title "T" --when "W" [--origin notes | --origin "web <url>" | --origin "folder <path>"] [--triggers a,b] [--repos r] [--pitfall "P"]... [--verify "V"]... "step 1" "step 2" ...`
    When the user asked in their own words instead of typing `/juno:learn`, add `--evidence "<their words, verbatim, 20+ characters>"`.

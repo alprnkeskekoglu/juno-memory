@@ -2,7 +2,7 @@ from typing import Any
 
 from juno.adapters import gate, store, vaultview
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today
-from juno.core import privacy, procfmt, procverify, topics, vaultfmt, writegate
+from juno.core import privacy, procfmt, procverify, topics, trigshape, vaultfmt, writegate
 from juno.core.errors import Refused
 from juno.core.textchecks import SECOND_PERSON_RE, as_list, text_field
 
@@ -29,9 +29,11 @@ def instructions(ctx: Ctx) -> list[str]:
         "ended working: a step whose last run failed drops the procedure. "
         "A flow of one repo counts (a QA round, a deploy, a re-seed): name the repo in "
         '"repos"; only a single start or test command belongs in the project profile instead. '
-        '"triggers": 0-5 whole words or commands that mark when it applies. "repos": segment '
-        "repos it is specific to, or []. No `·`, no secrets, no second person. Skip what the "
-        "existing procedure files already cover. "
+        '"triggers": 0-5 whole words or commands that mark when it applies, at least one of '
+        "them specific (a script or command name, a path, a hyphenated name, a two-word phrase), "
+        'never only plain words. "repos": segment repos it is specific to, or []. '
+        "No `·`, no secrets, no second person. Skip what the existing procedure files already "
+        "cover. "
         'Optional: "when" (one line, 20-200 chars: when the flow applies), "pitfalls" (0-5 '
         "lines: a failure this segment hit and the fix that worked), "
         '"verification" (0-3 lines: how to tell the flow worked). A flow under "Repeated flows" '
@@ -79,6 +81,8 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     preset = ctx.cfg.get_str("language", "preset")
     triggers = topics.split_triggers(",".join(str(v) for v in as_list(given)), preset)
     if len(triggers) > MAX_TRIGGERS or any(topics.trigger_problem(t) for t in triggers):
+        return "trigger", {}
+    if trigshape.plain_only_problem(triggers):
         return "trigger", {}
     known = {r.casefold(): r for r in ctx.seg.repos}
     named = [

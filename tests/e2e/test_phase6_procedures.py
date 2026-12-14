@@ -16,7 +16,7 @@ extract = {{"procedures": [{{
     "slug": "write-out-file",
     "title": "Write and verify out.txt",
     "steps": ["Write the text hello into out.txt", "Check that out.txt exists in the repo"],
-    "triggers": ["procmarker"],
+    "triggers": ["proc-marker"],
     "repos": ["alpha"],
 }}]}}
 data["result"] = head + "\\n---JUNO-EXTRACT---\\n" + json.dumps(extract)
@@ -36,13 +36,13 @@ class ProcedureExtractedAndTriggered(CardE2E):
         (row,) = self.wait_runs(1)
         self.assertEqual(self.sections(row)["procedures"], "ok", row)
         text = self.read_vault("procedures/write-out-file.md")
-        self.assertIn("triggers: [procmarker]", text)
+        self.assertIn("triggers: [proc-marker]", text)
         self.assertIn("1. Write the text hello into out.txt", text)
 
         run = self.go(
-            "With the Bash tool run echo on the single word made of 'proc' directly followed by "
-            "'marker' (no space). Type that word out as one unquoted word in the command, "
-            "never as two quoted pieces. Then reply done",
+            "With the Bash tool run echo on the single word made of 'proc', a hyphen, then "
+            "'marker' (no spaces). Type that word out as one unquoted word in the command, "
+            "never as quoted pieces. Then reply done",
             cwd=self.work,
             allow=["Bash"],
         )
