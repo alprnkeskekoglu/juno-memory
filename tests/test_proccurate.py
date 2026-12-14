@@ -186,6 +186,11 @@ class Verbs(Base):
         runs += [{"sid": "b", "t": NOW, "outcome": "failed", "sha": sha}]
         procrunio.save(self.cfg, runs={"deploy": runs})
         self.assertIn("· 0 ok · 1 failed · 1 repaired · 0 unused", self.ok("procedures", "list"))
+        self.assertNotIn("irrelevant", self.ok("procedures", "list"))
+        noise = {"sid": "n", "t": NOW, "outcome": "irrelevant", "sha": sha}
+        procrunio.save(self.cfg, runs={"deploy": [*runs, noise]})
+        self.assertIn("· 0 unused · 1 irrelevant", self.ok("procedures", "list"))
+        self.assertEqual(json.loads(self.ok("procedures", "list", "--json"))[0]["irrelevant"], 1)
         procrunio.save(
             self.cfg, runs={"deploy": [{"sid": "c", "t": NOW, "outcome": "ok", "sha": sha}]}
         )

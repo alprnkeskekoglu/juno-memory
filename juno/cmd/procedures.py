@@ -74,7 +74,7 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
                 "verified": str(fields.get("verified") or "-"),
                 "pinned": str(fields.get("pinned") or "").casefold() == "true",
                 "skill": slug in exported,
-                **{outcome: count[outcome] for outcome in OUTCOMES},
+                **{outcome: count[outcome] for outcome in (*OUTCOMES, procrun.IRRELEVANT)},
                 "earned": procrun.earned(mine, skillfmt.sha(text)),
                 "missing": list(missing.get(slug) or []),
             }
@@ -93,6 +93,7 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
     for r in found:
         marks = [r["state"], f"verified {r['verified']}"]
         marks += [f"{r[outcome]} {outcome}" for outcome in OUTCOMES]
+        marks += [f"{r[procrun.IRRELEVANT]} {procrun.IRRELEVANT}"] * bool(r[procrun.IRRELEVANT])
         marks += ["earned"] * r["earned"] + ["pinned"] * r["pinned"] + ["skill"] * r["skill"]
         if r["missing"]:
             marks.append("missing here: " + ", ".join(r["missing"]))
