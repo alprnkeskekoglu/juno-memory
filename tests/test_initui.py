@@ -48,6 +48,19 @@ class Render(unittest.TestCase):
     def test_unknown_lines_pass_through(self) -> None:
         self.assertIn("something new", initui.render("memory import: something new") or "")
 
+    def test_migration_lines(self) -> None:
+        older = "vault: schema 11 is older than 12; juno migrate would take these steps:"
+        self.assertIn("!", initui.render(older) or "")
+        self.assertIn("11 → 12", initui.render("migrate: schema 11 -> 12 (dry run)") or "")
+        self.assertIsNone(initui.render("migrate: schema 11 -> 12"))
+        done = initui.render("migrate: now at schema 12 (backup /s/backups/migrate-x-v11)") or ""
+        self.assertIn("✓", done)
+        self.assertIn("✓", initui.render("vault: /x/v migrated to schema 12") or "")
+        listed = initui.render("migrate: 2 notes with no body line (juno migrate --notes)") or ""
+        self.assertIn("juno migrate --notes", listed)
+        self.assertNotIn("migrate:", listed)
+        self.assertIsNone(initui.render("migrate: left as is; run later: juno migrate --notes"))
+
     def test_errors_are_marked(self) -> None:
         self.assertIn("✗", initui.render("Juno: vault refused") or "")
 

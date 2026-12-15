@@ -352,7 +352,7 @@ Juno keeps instructions and data apart:
    ./bin/juno init
    ```
 
-   In a terminal `init` draws a small logo, asks a few questions once, marks each step with a check and ends with a summary box. Set `NO_COLOR=1` (or pipe the output) for plain lines. `--dry-run` previews; running it again is safe.
+   In a terminal `init` draws the Juno feather, asks a few questions once, marks each step with a check and ends with a summary box. Set `NO_COLOR=1` (or pipe the output) for plain lines. `--dry-run` previews; running it again is safe.
 
 3. Check everything with `juno doctor`.
 
@@ -381,7 +381,8 @@ What `init` does, exactly:
 
 - writes `juno.toml` (default `~/.config/juno/juno.toml`) with the interpreter and plugin root;
 - creates the state directory (macOS `~/Library/Application Support/juno`, elsewhere `~/.local/state/juno`);
-- creates the vault from `vault-template/` (default `~/juno-vault`) and runs `git init` in it; `tasks/` only when Jira is on. An existing vault is never overwritten, and one at an older schema stops `init` with a pointer to `juno migrate`;
+- creates the vault from `vault-template/` (default `~/juno-vault`) and runs `git init` in it; `tasks/` only when Jira is on. An existing vault is never overwritten. At an older schema `init` lists the steps of `juno migrate --dry-run` and asks `Migrate the vault now (a backup is taken first)? [Y/n]`; no, or a run that is not in a terminal, stops `init` with a pointer to `juno migrate`;
+- on an existing vault, lists the clean-ups `juno migrate` would still make (protocol files you never edited that are outdated or missing, extra card copies, decisions files, body-less notes, a retired output style, links to a shared file name), one line each with its flag, and asks `Apply these now? [Y/n]`; no prints the commands. Nothing pending, no question;
 - merges a small set of entries into `~/.claude/settings.json`: the vault as an additional directory, read and edit permissions, a deny on editing `rules/` and `.git/`, and `autoMemoryEnabled: false`. The original is backed up and every added entry is recorded in `install-manifest.json`;
 - installs a `juno` command at `~/.local/bin/juno` (make sure it is on your PATH);
 - asks once: whether you track work in Jira (then your key prefixes and an optional base URL, for one file per ticket), the output style and its humour dose, the status band, the weekly stale fixer, importing Claude's own memory, and installing the plugin. All but the import and the plugin default to off.
