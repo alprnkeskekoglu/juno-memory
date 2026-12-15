@@ -1,7 +1,8 @@
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 
-from juno.core import topics, vaultfmt
+from juno.core import ruledup, topics, vaultfmt
 from juno.core.errors import FORMAT, Refused
 from juno.core.redact import TICKET_SHAPE_RE as TICKET_SHAPE_RE
 from juno.core.vaultfmt import RuleEntry, injected_rules, rule_entries
@@ -84,11 +85,28 @@ def topic_triggers(scope: str, text: str, raw: str | None, preset: str) -> list[
 
 
 def check_caps(
-    scope: str, relpath: str, text: str, line_cap: int, global_chars: int, rule: str
+    scope: str,
+    relpath: str,
+    text: str,
+    line_cap: int,
+    global_chars: int,
+    rule: str,
+    preset: str = "none",
+    stopwords: Collection[str] = (),
+    skip: int = 0,
 ) -> bool:
+    """True when `rule` is already in the file word for word; refuses a rule that restates one
+    in other words (#86) and a rule over the caps. `skip` is the rule number `rule change`
+    replaces: it is left out of the comparison and of the caps."""
     entries = rule_entries(text)
-    if any(e.text == rule for e in entries):
+    if skip:
+        text = remove_line(text, entries[skip - 1].number)
+    if any(e.text == rule for i, e in enumerate(entries, 1) if i != skip):
         return True
+    near = ruledup.find(entries, rule, preset, stopwords, skip)
+    if near is not None:
+        raise ruledup.refusal(scope, relpath, near)
+    entries = rule_entries(text)
     if len(entries) >= line_cap:
         raise Refused(
             f"{relpath} already has {len(entries)} rule lines (cap {line_cap}); remove one first"

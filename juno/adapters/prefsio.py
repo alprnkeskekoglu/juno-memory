@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from juno import config
 from juno.adapters import fs, gate, ledgerio, prefsstate, queues
-from juno.core import autonomy, extract, fold, migrate, prefs, rulepolicy, selfguard
+from juno.core import autonomy, extract, fold, migrate, prefs, ruledup, rulepolicy, selfguard
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -358,6 +358,13 @@ def waiting(cfg: config.Config, pref: prefs.Pref, entry: prefsstate.Entry, now: 
             cfg.get_int("caps", scope.cap_key),
             cfg.get_int("caps", "global_rules_chars"),
             pref.rule,
+            prefsstate.preset(cfg),
+            cfg.language_list("stopwords"),
+        )
+    except ruledup.NearDuplicate as near:
+        found = near.near.index
+        return (
+            f"a rule in other words is already in the rules file: rule {found} of {scope.relpath}"
         )
     except Refused as error:
         return f"caps: {error}"

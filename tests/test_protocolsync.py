@@ -11,6 +11,8 @@ from tests.support.write import WriteCase
 
 OLD = os.path.join(REPO, "tests", "fixtures", "protocol-vault-files-v1.md")
 OLD_RULES = os.path.join(REPO, "tests", "fixtures", "protocol-rules-v4.md")
+OLD_RULES_V5 = os.path.join(REPO, "tests", "fixtures", "protocol-rules-v5.md")
+RULE_CHANGE = "reword the existing rule with `juno rule change"
 NOT_A_RULE = "Descriptions of how a team, a tool or another person works are not rules"
 NAME = "vault-files.md"
 
@@ -158,6 +160,20 @@ class Sync(WriteCase):
         self.assertIn("updated protocol/rules.md", out)
         self.assertIn(NOT_A_RULE, self.get("protocol/rules.md"))
         self.assertIn("up to date", self.migrate()[1])
+
+    def test_rules_from_both_older_versions_gain_the_rule_change_line(self) -> None:
+        for path in (OLD_RULES, OLD_RULES_V5):
+            with self.subTest(path=os.path.basename(path)):
+                with open(path, encoding="utf-8") as handle:
+                    old = handle.read()
+                self.assertNotIn(RULE_CHANGE, old)
+                self.put("protocol/rules.md", old)
+                code, out = self.migrate()
+                self.assertEqual(code, 0, out)
+                self.assertIn("updated protocol/rules.md", out)
+                self.assertEqual(self.get("protocol/rules.md"), template("rules.md"))
+                self.assertIn(RULE_CHANGE, self.get("protocol/rules.md"))
+                self.assertIn("up to date", self.migrate()[1])
 
     def test_registered_old_text_is_updated(self) -> None:
         text = "an older shipped protocol text\n"

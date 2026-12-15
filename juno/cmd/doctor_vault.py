@@ -39,6 +39,7 @@ from juno.core import (
     doctor_links,
     doctor_pinned,
     doctor_profiles,
+    doctor_ruledup,
     doctor_runs,
     doctor_scope,
     doctor_topics,
@@ -194,6 +195,9 @@ def vault_checks(cfg: config.Config) -> list[Check]:
         cfg.get_str("language", "preset"),
     )
     out += doctor_pinned.pinned_checks(rule_files, cfg.get_int("caps", "pinned_rules_chars"))
+    out += doctor_ruledup.duplicate_checks(
+        rule_files, cfg.get_str("language", "preset"), cfg.language_list("stopwords")
+    )
     out += dv.budget_checks(
         view.read("core.md"),
         view.read("rules/global.md"),
