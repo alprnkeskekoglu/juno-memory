@@ -394,6 +394,8 @@ claude plugin marketplace add "<path to this repository>"
 claude plugin install juno@juno-local
 ```
 
+**Update** with `git pull` in the clone, then `claude plugin update juno@juno-local` (or `/plugin` in Claude Code). Updating runs nothing in your vault. The first session after a new version checks whether the vault needs `juno migrate`: an older schema, a newer protocol file you never edited, or a one-off clean-up. When something is pending, Juno asks Claude to tell you once which `juno migrate` command to run (`--dry-run` first). Until you type a prompt after it, the line comes back at most once a day. Nothing is migrated without you.
+
 **Uninstall** with `juno uninstall`: it reverts exactly what `init` changed in your Claude settings and removes the `juno` command and the `/juno-<slug>` skills it generated, never your vault or state. Remove the plugin with `claude plugin uninstall juno@juno-local` (and `juno-ui@juno-local`).
 
 <details>
@@ -475,7 +477,7 @@ flowchart LR
     class I,C,L,H,Y,P check
 ```
 
-- `juno migrate` brings an older vault to the current schema (backup first; `--to N` stops at schema N); `--cards`, `--decisions`, `--links`, `--notes`, `--protocol` and `--style` run single clean-ups.
+- `juno migrate` brings an older vault to the current schema (backup first; `--to N` stops at schema N); `--cards`, `--decisions`, `--links`, `--notes`, `--protocol` and `--style` run single clean-ups. After a Juno update the first session names the ones this vault needs.
 - `juno compact` archives the oldest cards of a handoff file over 20 cards (a new card does this on its own for the file it lands in; `juno undo <id>` reverts it); `juno digest` rebuilds `learned.md`, hubs and maps.
 - `juno consolidate <file> --section S` lists near-duplicate lines (read-only); `juno fix --merge` replaces them with one; `juno knowledge move` moves profile gotchas into a triggered knowledge file, keeping their dates and sources. When a profile section outgrows the pack, the session end and the weekly run queue that move as one pending item (`juno rule pending`, `juno rule accept <id>`).
 - `juno link`, `juno knowledge triggers` and `juno stale` keep links, triggers and code references current. A link to a name several files share (a repo's profile and its handoff file both carry the repo name) is written as a path, `[[projects/<repo>|<repo>]]`, so every reader of the vault opens the same file Juno means.

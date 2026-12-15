@@ -3,6 +3,7 @@ import os
 import time
 import unittest
 
+import juno
 from juno import config
 from juno.handlers.user_prompt_submit import CUE_LINE
 from tests.support.hooks import OTHER_SID, SID, HookCase, git
@@ -129,6 +130,10 @@ class Repos(HookCase):
         self.write("core.md", "# Core\n\n" + "Follow the memory protocol. " * 140 + "\n")
         rule = '- 2026-01-01 · {} · src: user abcd1234 · "q"\n'
         self.write("rules/global.md", "".join(rule.format(f"rule {n} " * 40) for n in range(20)))
+        # the decisions file waits for `juno migrate --decisions`; no update line takes the room
+        os.makedirs(self.sb.state, exist_ok=True)
+        with open(os.path.join(self.sb.state, "version-seen"), "w", encoding="utf-8") as handle:
+            handle.write(juno.__version__ + "\n")
         start = self.context(
             self.hook(
                 "session_start", self.payload("SessionStart", cwd=self.repo, source="startup")
