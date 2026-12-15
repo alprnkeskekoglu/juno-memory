@@ -352,7 +352,7 @@ Juno keeps instructions and data apart:
    ./bin/juno init
    ```
 
-   In a terminal `init` draws the Juno feather, asks a few questions once, marks each step with a check and ends with a summary box. Set `NO_COLOR=1` (or pipe the output) for plain lines. `--dry-run` previews; running it again is safe.
+   In a terminal `init` prints its name and version, asks a few questions once, marks each step with a check and ends with a summary box. Set `NO_COLOR=1` (or pipe the output) for plain lines. `--dry-run` previews; running it again is safe.
 
 3. Check everything with `juno doctor`.
 

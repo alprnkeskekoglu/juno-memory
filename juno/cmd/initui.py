@@ -1,5 +1,5 @@
-"""The look of `juno init` in a real terminal: feather banner, colour, check marks, a spinner,
-a summary. Colours come from the README palette (`initlook`).
+"""The look of `juno init` in a real terminal: a banner, colour, check marks, a spinner, a
+summary. Colours come from the README palette (`initlook`).
 
 Only `fancy()` turns it on (stdout is a terminal, NO_COLOR unset, TERM not dumb, UTF-8). Off,
 every line is printed exactly as the plain message, so scripts and tests see today's output.
@@ -80,13 +80,8 @@ def info(text: str) -> str:
 
 
 def banner() -> None:
-    """The feather and wordmark; one line in a terminal too narrow for them."""
-    lines = initlook.banner_lines(__version__, True)
     print()
-    if shutil.get_terminal_size((80, 24)).columns < initlook.width(lines):
-        print(f"  {accent(bold('Juno'))} {dim(f'· memory for Claude Code · {__version__}')}")
-    else:
-        print("\n".join(lines))
+    print("\n".join(initlook.banner_lines(__version__, True)))
     print()
 
 

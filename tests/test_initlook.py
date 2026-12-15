@@ -17,40 +17,28 @@ def without_colorterm() -> dict[str, str]:
 
 
 class Banner(unittest.TestCase):
-    def test_fits_80_columns_and_8_lines(self) -> None:
-        for version in (__version__, "10.20.30.dev4"):
-            for color in (True, False):
-                with self.subTest(version=version, color=color):
-                    lines = initlook.banner_lines(version, color)
-                    self.assertLessEqual(len(lines), 8)
-                    self.assertLessEqual(initlook.width(lines), 80)
-                    self.assertLessEqual(max(len(ESC.sub("", line)) for line in lines), 80)
+    def test_two_lines_name_then_tagline(self) -> None:
+        self.assertEqual(
+            initlook.banner_lines("1.3.0", False),
+            ["  Juno", "  memory for Claude Code · 1.3.0"],
+        )
 
-    def test_has_the_wordmark_the_tagline_and_the_feather(self) -> None:
-        lines = initlook.banner_lines("1.3.0", False)
-        self.assertEqual(lines[-1].strip(), "memory for Claude Code · 1.3.0")
-        art = "\n".join(lines[:-1])
-        self.assertGreater(sum(art.count(c) for c in "▀▄█"), 100)
-        self.assertIn(initlook.DOT, art)  # particles
+    def test_name_is_bold_gold_and_tagline_grey(self) -> None:
+        with mock.patch.dict(os.environ, TRUE):
+            name, tagline = initlook.banner_lines("1.3.0", True)
+        self.assertEqual(name, "  \033[1;38;2;255;180;84mJuno\033[0m")
+        self.assertEqual(tagline, "  \033[38;2;158;153;148mmemory for Claude Code · 1.3.0\033[0m")
+        with mock.patch.dict(os.environ, without_colorterm(), clear=True):
+            name, tagline = initlook.banner_lines("1.3.0", True)
+        self.assertIn("1;38;5;215m", name)
+        self.assertIn("38;5;246m", tagline)
 
-    def test_plain_glyphs_are_the_coloured_ones_without_codes(self) -> None:
+    def test_plain_lines_are_the_coloured_ones_without_codes(self) -> None:
         with mock.patch.dict(os.environ, TRUE):
             colored = initlook.banner_lines("1.3.0", True)
         plain = initlook.banner_lines("1.3.0", False)
         self.assertFalse(any("\033" in line for line in plain))
         self.assertEqual([ESC.sub("", line) for line in colored], plain)
-
-    def test_pixel_art_is_rectangular_and_uses_known_inks(self) -> None:
-        for art in (initlook.FEATHER, initlook.WORDMARK):
-            self.assertEqual(len({len(row) for row in art}), 1)
-            self.assertLessEqual(set("".join(art)), set(initlook.INKS) | {" "})
-        self.assertLessEqual(len(initlook.FEATHER), 16)  # two pixel rows per line: 8 lines
-
-    def test_quill_vane_bands_and_particles_take_their_palette_colours(self) -> None:
-        inks = set("".join(initlook.FEATHER)) - {" "}
-        self.assertEqual(inks, {"w", "o", "g", "c", "p"})
-        self.assertEqual(initlook.INKS["w"], "white")
-        self.assertEqual({initlook.INKS[i] for i in "ogc"}, {"orange", "gold", "cream"})
 
 
 class Colour(unittest.TestCase):
@@ -101,16 +89,13 @@ class Plain(SandboxCase):
             code, out = self.sb.cli("init", *self.sb.install_args())
         self.assertEqual(code, 0, out)
         self.assertNotIn("\033", out)
-        self.assertFalse(any(c in out for c in "▀▄█"))
+        self.assertNotIn("memory for Claude Code", out)
         self.assertTrue(out.startswith("interpreter: "))
 
     def test_fancy_banner_is_drawn_with_a_blank_line_around_it(self) -> None:
         buffer = io.StringIO()
         with (
             mock.patch.dict(os.environ, TRUE),
-            mock.patch.object(
-                initui.shutil, "get_terminal_size", return_value=os.terminal_size((100, 30))
-            ),
             mock.patch("sys.stdout", buffer),
         ):
             initui.banner()
@@ -119,18 +104,6 @@ class Plain(SandboxCase):
         self.assertEqual(lines[0], "")
         self.assertEqual(lines[1:-2], expected)
         self.assertEqual(lines[-2:], ["", ""])
-
-    def test_a_narrow_terminal_gets_one_line(self) -> None:
-        buffer = io.StringIO()
-        with (
-            mock.patch.object(
-                initui.shutil, "get_terminal_size", return_value=os.terminal_size((60, 30))
-            ),
-            mock.patch("sys.stdout", buffer),
-        ):
-            initui.banner()
-        text = ESC.sub("", buffer.getvalue())
-        self.assertEqual(text.strip(), f"Juno · memory for Claude Code · {__version__}")
 
 
 if __name__ == "__main__":
