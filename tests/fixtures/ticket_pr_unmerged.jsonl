@@ -1,0 +1,8 @@
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "ABC-111111: the fix is a rules-only change in billing-api, so I will open a PR with the new rule and let the pipeline check it."}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "gh pr create --title \"ABC-111111 add the rounding rule\" --body \"rules only\""}, "id": "toolu_01"}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_01", "content": "https://github.com/acme/billing-api/pull/42"}]}}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "Opened PR #42 for ABC-111111: https://github.com/acme/billing-api/pull/42"}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "gh pr checks 42"}, "id": "toolu_02"}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_02", "content": "lint\tpass\t1m2s\nunit\tpass\t3m10s"}]}}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "PR #42 for ABC-111111 passed: lint and unit checks are green, and the branch already holds the rule."}]}}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "PR #42 for ABC-111111 has not been merged yet; it waits for a reviewer."}]}}
