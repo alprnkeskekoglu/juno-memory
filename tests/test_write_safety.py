@@ -5,8 +5,9 @@ lines that would have matched."""
 import unittest
 
 from juno import config
-from juno.adapters import ledgerio
+from juno.adapters import agentcalls, ledgerio
 from juno.core import injection, savedclaim, writegate
+from juno.handlers import post_tool_use, pre_tool_use
 from tests.support.hooks import SID, HookCase
 from tests.test_writegate_cli import QUOTE, Base
 
@@ -49,6 +50,27 @@ class Gate(Base):
         text = self.get("inbox.md")
         self.assertIn("flaky invoice export", text)
         self.assertNotIn("​", text)
+
+
+class SubagentStopped(Base):
+    def test_a_note_works_once_the_background_subagent_has_stopped(self) -> None:
+        from juno.handlers import subagent_stop
+
+        call = {
+            "session_id": self.sid,
+            "tool_use_id": "toolu_bg01",
+            "agent_id": "ag1",
+            "tool_name": "Bash",
+            "tool_input": {"command": "sleep 300", "run_in_background": True},
+        }
+        pre_tool_use.handle(call, self.cfg)
+        post_tool_use.handle(dict(call, tool_response={}), self.cfg)
+        out = self.refused("note", "--slug", "flaky-export", "The export retries twice")
+        self.assertIn("a subagent tool call is in flight", out)
+        stop = {"session_id": self.sid, "hook_event_name": "SubagentStop", "agent_id": "ag1"}
+        self.assertIsNone(subagent_stop.handle(stop, self.cfg))
+        self.assertFalse(agentcalls.active(self.cfg, self.sid))
+        self.ok("note", "--slug", "flaky-export", "The export retries twice")
 
 
 class Closest(Base):

@@ -144,6 +144,7 @@ flowchart TD
 | **PostToolUse** | Records the repos, tickets and files the session touched. The first touch of a repo injects its pack. |
 | **SubagentStart** | Gives each subagent the RULES and a short pointer to the relevant vault files. |
 | **Stop** | Keeps the last assistant message for the card run. |
+| **SubagentStop** | Lets the main session write again once the subagent that ran a background command has finished. |
 | **SessionEnd** | Returns within a second. When the segment did meaningful work, it starts a detached card run and exits. |
 
 <details>
@@ -154,6 +155,7 @@ flowchart TD
 - **PreToolUse.** Only the command's own words count (not the quoted text of a message), and a path matches by whole path segment. An item matched by one plain word also needs a second word shared with the call; for knowledge, a bare directory such as `prompts/` or a hyphenated name such as `disk-cleanup` counts as plain too, and the tool's own name is not a shared word. A pitfall fires again at most once per segment, when its error repeats. Edit, Write, MultiEdit and NotebookEdit on vault files, and on the skills Juno generated, are refused.
 - **PostToolUse.** It also records a `juno-<slug>` skill Claude invoked. A repo is touched by `cd`, a path or a tool call; its pack holds current decisions, gotchas, how to run, the last cards and open threads.
 - **SubagentStart.** Subagents can read the vault and run read-only verbs, never write.
+- **SubagentStop.** While a subagent's Bash call runs, the main session's vault writes wait; when the subagent finishes, its calls stop counting, background ones included.
 - **Stop.** When the last message says something was saved to memory and no write happened, it asks Claude to write it or correct itself.
 
 </details>
