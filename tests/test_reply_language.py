@@ -70,6 +70,13 @@ TR_UNFENCED_DRAFT = (
     "it is not, it records an event and the next prompt gets one short line that asks for the "
     "expected language. This is all done without any model call and it is fast."
 )
+EN_REPORT = (
+    "## Summary\n\n- Added `[x] y` key, default `auto`\n- Stop handler now records `ev_a` when "
+    "the reply is off\n- Prompt hook injects one line after pinned rules\n- Doctor shows weekly "
+    "count\n\n## Tests\n\n| suite | result |\n|---|---|\n| unit | 28 passed |\n\nAll gates "
+    "green: lint clean, types clean. Branch pushed, review not opened yet. Next step is to write "
+    "the description and request review."
+)
 NOTE_HEAD = "Juno: your previous reply was not in Turkish"
 SYNTHETIC = "<task-notification>x</task-notification>"
 
@@ -100,6 +107,13 @@ class Classifier(unittest.TestCase):
         self.assertIs(replylang.drifted(MIXED_TR, "tr"), False)
         half = TR + " " + EN
         self.assertIs(replylang.drifted(half, "tr"), False)
+
+    def test_a_terse_english_report_is_flagged(self) -> None:
+        self.assertIs(replylang.drifted(EN_REPORT, "tr"), True)
+
+    def test_a_draft_word_inside_code_does_not_excuse_english(self) -> None:
+        opener = "Tamam, şimdi bakıyorum, `taslak` hazır. "
+        self.assertIs(replylang.drifted(opener + EN, "tr"), True)
 
     def test_english_with_a_few_turkish_names_is_flagged(self) -> None:
         self.assertIs(replylang.drifted(EN_WITH_NAMES, "tr"), True)
@@ -263,17 +277,19 @@ class DoctorOff(HookCase):
 class Speed(unittest.TestCase):
     @timing
     def test_a_4000_char_reply_takes_well_under_a_millisecond(self) -> None:
-        body = (EN + "\n\n| a | `b` |\n|---|---|\n| `x/y.py` | `z` |\n\n" + TR_WITH_CODE) * 8
-        message = body[:4000]
-        self.assertEqual(len(message), 4000)
-        replylang.drifted(message, "tr")
-        batches = []
-        for _ in range(9):
-            started = time.thread_time()
-            for _ in range(20):
-                replylang.drifted(message, "tr")
-            batches.append((time.thread_time() - started) * 1000 / 20)
-        self.assertLess(statistics.median(batches), 1.0)
+        for body in (
+            EN + " ",
+            EN + "\n\n| a | `b` |\n|---|---|\n| `x/y.py` | `z` |\n\n" + TR_WITH_CODE,
+        ):
+            message = (body * 40)[:4000]
+            replylang.drifted(message, "tr")
+            batches = []
+            for _ in range(9):
+                started = time.thread_time()
+                for _ in range(20):
+                    replylang.drifted(message, "tr")
+                batches.append((time.thread_time() - started) * 1000 / 20)
+            self.assertLess(statistics.median(batches), 1.0)
 
 
 if __name__ == "__main__":

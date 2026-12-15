@@ -25,6 +25,10 @@ LIMIT = 6000  # characters read from the start of a reply
 MIN_WORDS = 25  # prose words before a reply is judged at all
 EN_SHARE = 0.2  # English function words per prose word, at least
 TR_PER_EN = 0.25  # Turkish evidence per English function word, at most
+# Terse English reports (bullets, tables) carry fewer function words: they count when there is
+# next to no Turkish evidence at all.
+TERSE_EN_SHARE = 0.1
+TERSE_TR_SHARE = 0.05
 
 FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\Z)", re.M | re.S)
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
@@ -88,11 +92,11 @@ def prose(message: str) -> str:
     return QUOTED_RE.sub(" ", INLINE_CODE_RE.sub(" ", text))
 
 
-def words(message: str) -> list[str]:
+def words(message: str, stripped: bool = False) -> list[str]:
     """Prose words: a token is skipped when it is a link, a path or file name, an identifier
     (digits, `_`, dots, inner capitals), a flag or an @mention."""
     out: list[str] = []
-    for token in prose(message).split():
+    for token in (message if stripped else prose(message)).split():
         if token[0] in "@-#$" or "/" in token or "\\" in token:
             continue
         word = token.strip(EDGE).replace(APOSTROPHE, "'")
@@ -106,9 +110,9 @@ def words(message: str) -> list[str]:
     return out
 
 
-def counts(message: str) -> tuple[int, int, int]:
-    """(prose words, Turkish evidence words, English function words)."""
-    found = words(message)
+def counts(text: str) -> tuple[int, int, int]:
+    """(prose words, Turkish evidence words, English function words) of text `prose` made."""
+    found = words(text, stripped=True)
     tr = en = 0
     letters = fold.TR_LETTERS
     for word in found:
@@ -129,19 +133,22 @@ def drifted(message: str, lang: str) -> bool | None:
     there is too little prose to judge or `lang` is not one the check knows."""
     if lang != "tr":
         return None
-    total, tr, en = counts(message[:LIMIT])
+    text = prose(message[:LIMIT])
+    total, tr, en = counts(text)
     if total < MIN_WORDS:
         return None
-    english = en >= EN_SHARE * total and tr <= TR_PER_EN * en
-    if english and tr >= DRAFT_TR_MIN and DRAFT_CUE_RE.search(message[:LIMIT]):
+    english = (en >= EN_SHARE * total and tr <= TR_PER_EN * en) or (
+        en >= TERSE_EN_SHARE * total and tr <= TERSE_TR_SHARE * total
+    )
+    if english and tr >= DRAFT_TR_MIN and DRAFT_CUE_RE.search(text):
         return False
     return english
 
 
 NOTE = (
     "Juno: your previous reply was not in {name}, the reply language set for this user "
-    "([language] reply). Answer in {name}; code, commands and text drafted for commits, PRs "
-    "or tickets may stay in English."
+    "([language] reply). Answer in {name} unless the user asked for another language; code, "
+    "commands and text drafted for commits, PRs or tickets may stay in English."
 )
 
 
