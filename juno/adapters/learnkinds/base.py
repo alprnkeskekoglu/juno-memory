@@ -5,6 +5,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import gate, store
+from juno.core.glossarylearn import Search
 from juno.core.ledger import Segment
 
 STATE_TAIL = 9
@@ -24,6 +25,7 @@ class Ctx:
     turns_total: int = 0
     run: str = ""
     commands: list[tuple[str, bool]] = field(default_factory=list)  # (Bash command, failed)
+    searches: list[Search] = field(default_factory=list)  # vault searches with their hits
 
     def extra(self) -> dict[str, object]:
         return {"actor": ACTOR, "run": self.run}

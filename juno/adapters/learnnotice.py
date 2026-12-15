@@ -1,7 +1,8 @@
 """One line at SessionStart for what the session-end card runs learned since the last notice.
 
-Card runs write procedures, knowledge, pitfalls and threads on their own (`actor: job:card`),
-with no word to the user. The line names them and the undo command, once per run.
+Card runs write procedures, knowledge, pitfalls, threads and glossary groups on their own
+(`actor: job:card`), with no word to the user. The line names them and the undo command, once per
+run.
 """
 
 import os

@@ -27,7 +27,16 @@ from juno.adapters import (
     store,
     threadwatch,
 )
-from juno.core import cardfmt, digest, extract, privacy, routing, selfmodel, vaultfmt
+from juno.core import (
+    cardfmt,
+    digest,
+    extract,
+    glossarylearn,
+    privacy,
+    routing,
+    selfmodel,
+    vaultfmt,
+)
 from juno.core.ledger import Segment
 
 TRANSCRIPT_BYTES = 8 * 1024 * 1024
@@ -107,12 +116,19 @@ def build(
 
 def build_with_commands(
     cfg: config.Config, seg: Segment, targets: list[routing.Target], transcript: object
-) -> tuple[str, list[tuple[str, bool]]]:
-    """The digest, and every main-chain Bash command of the segment with whether it failed:
-    procedures are grounded on what ran, not on the clipped digest."""
+) -> tuple[str, list[tuple[str, bool]], list[glossarylearn.Search]]:
+    """The digest, every main-chain Bash command of the segment with whether it failed
+    (procedures are grounded on what ran, not on the clipped digest) and the vault searches
+    with what they found (the glossary kind's search retries)."""
     lines = transcript_lines(transcript, seg.carded_offset)
-    facts = digest.facts_from_lines(lines, os.path.expanduser("~"))
+    home = os.path.expanduser("~")
+    facts = digest.facts_from_lines(lines, home)
     commands = [(e.text, e.failed) for e in facts.events if e.kind == "bash"]
+    searches = glossarylearn.searches(
+        [(e.kind, e.raw or e.text, e.output) for e in facts.events if e.kind in ("user", "bash")],
+        cfg.vault,
+        home,
+    )
     text = digest.build_digest(
         seg,
         facts,
@@ -137,7 +153,7 @@ def build_with_commands(
         store.log_error(cfg, "procrun", exc)
         broke = ""
     extra = "\n\n".join(t for t in (repeated, broke) if t)
-    return (text + "\n\n" + extra if extra else text), commands
+    return (text + "\n\n" + extra if extra else text), commands, searches
 
 
 def assistant_turns(
@@ -265,7 +281,7 @@ def make_card(
     naming = not seg.card_files and [t["path"] for t in targets] == ["handoffs/misc.md"]
     stamp = routing.local_stamp()
     extracting = learnio.enabled(cfg)
-    text, commands = build_with_commands(cfg, seg, targets, job.get("transcript"))
+    text, commands, searches = build_with_commands(cfg, seg, targets, job.get("transcript"))
     turns = assistant_turns(cfg, job.get("transcript"), seg.carded_offset) if extracting else None
     prompt = prompt_for(cfg, seg, targets, text, stamp, naming, extracting, turns)
     budget = cardfmt.number(job.get("max_budget_usd"), 0.0)
@@ -293,7 +309,14 @@ def make_card(
         sections["card"] = f"dropped:{str(exc)[:80]}"
     if extracting:
         result, extracted = learnio.apply(
-            cfg, seg, raw, text, out["files"] or seg.card_files, turns=turns, commands=commands
+            cfg,
+            seg,
+            raw,
+            text,
+            out["files"] or seg.card_files,
+            turns=turns,
+            commands=commands,
+            searches=searches,
         )
         out.update(result)
         sections.update(extracted)
