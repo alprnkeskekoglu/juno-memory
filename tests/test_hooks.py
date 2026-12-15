@@ -18,6 +18,7 @@ EVENTS = [
     "post_tool_use",
     "post_tool_use_failure",
     "stop",
+    "subagent_stop",
     "session_end",
 ]
 

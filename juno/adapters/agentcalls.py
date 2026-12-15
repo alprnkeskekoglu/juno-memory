@@ -18,15 +18,22 @@ def directory(cfg: config.Config) -> str:
     return os.path.join(cfg.state, "agent-calls")
 
 
+def safe(value: object) -> str:
+    return SAFE.sub("", value)[:64] if isinstance(value, str) else ""
+
+
+def agent_prefix(payload: dict[str, Any]) -> str | None:
+    """`<sid>.<agent_id>.`, the name prefix of every marker one subagent owns, or None."""
+    sid, agent = safe(payload.get("session_id")), safe(payload.get("agent_id"))
+    return f"{sid}.{agent}." if sid and agent else None
+
+
 def marker(cfg: config.Config, payload: dict[str, Any]) -> str | None:
-    sid, tid = (
-        payload.get("session_id"),
-        payload.get("tool_use_id") or "agent-" + str(payload.get("agent_id") or ""),
-    )
-    if not isinstance(sid, str) or not isinstance(tid, str) or not sid or not tid:
+    prefix = agent_prefix(payload)
+    tid = safe(payload.get("tool_use_id") or "agent-" + str(payload.get("agent_id") or ""))
+    if prefix is None or not tid:
         return None
-    name = SAFE.sub("", sid)[:64] + "." + SAFE.sub("", tid)[:64]
-    return os.path.join(directory(cfg), name)
+    return os.path.join(directory(cfg), prefix + tid)
 
 
 def background(payload: dict[str, Any]) -> bool:
@@ -80,6 +87,18 @@ def clear(cfg: config.Config, payload: dict[str, Any]) -> None:
     if path is not None and payload.get("agent_id") and not background(payload):
         with contextlib.suppress(OSError):
             os.unlink(path)
+    reap(cfg)
+
+
+def release(cfg: config.Config, payload: dict[str, Any]) -> None:
+    """Remove every marker of the subagent that stopped, background calls included."""
+    prefix = agent_prefix(payload)
+    if prefix is not None:
+        with contextlib.suppress(OSError):
+            for name in os.listdir(directory(cfg)):
+                if name.startswith(prefix):
+                    with contextlib.suppress(OSError):
+                        os.unlink(os.path.join(directory(cfg), name))
     reap(cfg)
 
 

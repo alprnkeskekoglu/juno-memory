@@ -16,6 +16,7 @@ EVENTS = {
     "PostToolUse": "post_tool_use",
     "PostToolUseFailure": "post_tool_use_failure",
     "Stop": "stop",
+    "SubagentStop": "subagent_stop",
     "PreCompact": "pre_compact",
     "SessionEnd": "session_end",
 }
@@ -77,6 +78,7 @@ class HooksJson(unittest.TestCase):
             "PostToolUse": 5,
             "PostToolUseFailure": 3,
             "Stop": 3,
+            "SubagentStop": 3,
         }
         for event, seconds in expected.items():
             self.assertEqual(hooks[event][0]["hooks"][0]["timeout"], seconds)  # type: ignore[index]
@@ -89,6 +91,7 @@ class HooksJson(unittest.TestCase):
         self.assertEqual(hooks["PostToolUse"][0]["matcher"], "*")  # type: ignore[index]
         self.assertEqual(hooks["PostToolUseFailure"][0]["matcher"], "*")  # type: ignore[index]
         self.assertNotIn("matcher", hooks["SessionStart"][0])  # type: ignore[index]
+        self.assertNotIn("matcher", hooks["SubagentStop"][0])  # type: ignore[index]
 
 
 class Executables(unittest.TestCase):

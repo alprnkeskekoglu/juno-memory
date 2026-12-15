@@ -85,6 +85,7 @@ files = ["juno"]
   "juno.cli",
   "juno.hooks.session_start",
   "juno.hooks.subagent_start",
+  "juno.hooks.subagent_stop",
   "juno.hooks.user_prompt_submit",
   "juno.hooks.pre_tool_use",
   "juno.hooks.post_tool_use",
@@ -96,6 +97,7 @@ files = ["juno"]
 "tests.test_hooks" = [
   "juno.hooks.session_start",
   "juno.hooks.subagent_start",
+  "juno.hooks.subagent_stop",
   "juno.hooks.user_prompt_submit",
   "juno.hooks.pre_tool_use",
   "juno.hooks.post_tool_use",
@@ -106,6 +108,7 @@ files = ["juno"]
 "tests.test_hook_imports" = [
   "juno.hooks.session_start",
   "juno.hooks.subagent_start",
+  "juno.hooks.subagent_stop",
   "juno.hooks.user_prompt_submit",
   "juno.hooks.pre_tool_use",
   "juno.hooks.post_tool_use",
@@ -116,6 +119,7 @@ files = ["juno"]
 "tests.support.hooks" = [
   "juno.hooks.session_start",
   "juno.hooks.subagent_start",
+  "juno.hooks.subagent_stop",
   "juno.hooks.user_prompt_submit",
   "juno.hooks.pre_tool_use",
   "juno.hooks.post_tool_use",

@@ -42,6 +42,15 @@ PER_EVENT = {
         "juno.adapters.prefsio",
         "juno.adapters.autosettle",
     },
+    "subagent_stop": {
+        "subprocess",
+        "shutil",
+        "secrets",
+        "juno.core.cards",
+        "juno.core.packs",
+        "juno.core.topics",
+        "juno.adapters.ledgerio",
+    },
     "pre_compact": {"juno.core.packs", "juno.core.topics", "juno.core.cards", "secrets"},
     "session_end": {
         "juno.core.packs",
