@@ -76,3 +76,9 @@ class CardPromptGolden(CardCase):
 
     def test_empty_vault_prompt_is_byte_identical(self) -> None:
         self.check(self.build_prompt(False), "card_prompt_empty.txt")
+
+    def test_the_ticket_prompt_asks_for_pr_states_the_segment_showed(self) -> None:
+        text = self.build_prompt(False)
+        self.assertIn("a PR state only as this segment showed it", text)
+        self.assertIn('with "evidence" quoting the line that shows that state', text)
+        self.assertIn("is not merged until a merge shows in the digest", text)
