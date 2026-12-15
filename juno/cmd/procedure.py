@@ -5,7 +5,17 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import cardrun, gate, procpool, store, triggervet
 from juno.cmd import gateio, write
-from juno.core import digest, procfmt, procmatch, procverify, topics, trigshape, vaultfmt, writegate
+from juno.core import (
+    digest,
+    procfmt,
+    procids,
+    procmatch,
+    procverify,
+    topics,
+    trigshape,
+    vaultfmt,
+    writegate,
+)
 from juno.core.errors import CAP, CONFLICT, FORMAT, LENGTH, Refused
 from juno.core.ledger import Segment
 
@@ -53,10 +63,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     slug = writegate.check_slug(args.slug)
-    title = gate.scan_line(cfg, args.title, "title")
     if not MIN_STEPS <= len(args.steps) <= MAX_STEPS:
         raise Refused(f"a procedure has {MIN_STEPS}-{MAX_STEPS} steps", LENGTH)
-    steps = [gate.scan_line(cfg, s, "step") for s in args.steps]
+    ids = procids.repeated(args.steps)  # a repeated run id is written as `<run-id>` (#92)
+    title = gate.scan_line(cfg, procids.substitute(args.title, ids), "title")
+    steps = [gate.scan_line(cfg, procids.substitute(s, ids), "step") for s in args.steps]
     triggers = topics.split_triggers(args.triggers, write.preset(cfg))
     for trigger in triggers:
         problem = topics.trigger_problem(trigger)
@@ -83,13 +94,18 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         origin = f"{kind} {gate.scan_line(cfg, ref, 'origin')}" if ref else kind
         verified = "user" if kind in ("session", "notes") else "none"
         if origin == "session":
-            warning = failed_step(seg, steps)
+            warning = failed_step(seg, [procids.restore(s, ids) for s in steps])
             verified = "none" if warning else verified
     elif args.origin:
         raise Refused("--origin goes with --learn", FORMAT)
     else:
         evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
-    when, pitfalls, checks = extras(cfg, args.when, args.pitfall, args.verify)
+    when, pitfalls, checks = extras(
+        cfg,
+        procids.substitute(args.when, ids) if args.when else None,
+        [procids.substitute(p, ids) for p in args.pitfall],
+        [procids.substitute(c, ids) for c in args.verify],
+    )
     rel = f"procedures/{slug}.md"
     old = store.read_text(gate.vault_file(cfg, rel))
     was_origin, was, pinned = procfmt.kept(vaultfmt.parse_frontmatter(old)[0] if old else {})
@@ -112,6 +128,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                 )
         res = gate.commit(cfg, seg, "procedure", rel, text, evidence)
     triggervet.report(vetted)
+    if ids:
+        print(f"Juno: an id repeated across steps is written as {', '.join(ids.values())}")
     if warning:
         print(f"Juno: {warning}; saved as verified: none")
     return gateio.report(res, "procedure written to")

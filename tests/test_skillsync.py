@@ -96,6 +96,24 @@ class Sync(Base):
         self.ok("undo", self.wid(out))
         self.assertFalse(os.path.exists(self.skill("deploy-staging")))
 
+    def test_an_exported_skill_carries_placeholders_for_a_repeated_id(self) -> None:
+        ledgerio.append(self.cfg, self.sid, {"ev": "learn_cmd", "pid": "p1"})
+        run = "RUN-202601010000"
+        out = self.ok(
+            "procedure", "--learn", "--slug", "nightly-run", "--title", "Run a nightly flow",
+            "--verify", f"tool status {run} says done",
+            "python3 ./scripts/start.py --kind nightly", f"tool check {run} --final",
+            f"tool export {run} --out /tmp/{run}/report.json",
+        )  # fmt: skip
+        self.assertIn("written as <run-id>", out)
+        with open(self.skill("nightly-run"), encoding="utf-8") as handle:
+            body = handle.read()
+        self.assertIn("2. tool check <run-id> --final", body)
+        self.assertIn("--out /tmp/<run-id>/report.json", body)
+        self.assertIn("- tool status <run-id> says done", body)
+        self.assertIn("1. python3 ./scripts/start.py --kind nightly", body)
+        self.assertNotIn(run, body)
+
     def test_a_folder_juno_did_not_write_is_left_alone(self) -> None:
         os.makedirs(os.path.dirname(self.skill("deploy")))
         with open(self.skill("deploy"), "w", encoding="utf-8") as handle:

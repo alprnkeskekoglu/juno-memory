@@ -5,6 +5,7 @@ from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_o
 from juno.core import (
     privacy,
     procfmt,
+    procids,
     procmatch,
     procverify,
     topics,
@@ -64,7 +65,9 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     raw = item.get("steps")
     if not (isinstance(raw, list) and MIN_STEPS <= len(raw) <= MAX_STEPS):
         return "invalid", {}
-    steps = [text_field(s) for s in raw]
+    literal = [text_field(s) for s in raw]
+    steps, ids = procids.generalised(literal)  # a repeated run id as `<run-id>` (#92)
+    title = procids.substitute(title, ids)
     if not topics.SLUG_RE.match(slug) or not TITLE_CHARS[0] <= len(title) <= TITLE_CHARS[1]:
         return "invalid", {}
     for text in (title, *steps):
@@ -72,15 +75,15 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
             return "invalid", {}
     if any(not STEP_CHARS[0] <= len(s) <= STEP_CHARS[1] for s in steps):
         return "invalid", {}
-    problem = procverify.verdict(
-        steps,
+    problem = procverify.verdict(  # on the literal steps: the verdict the id would get
+        literal,
         ctx.commands,
         ctx.digest or "",
         ctx.cfg.get_int("procedures", "min_grounded"),
         ctx.cfg.get_float("procedures", "grounded_share"),
     )
     if problem:
-        head = f"{title} | {procverify.first_ungrounded(steps, ctx.commands, ctx.digest or '')}"
+        head = f"{title} | {procverify.first_ungrounded(literal, ctx.commands, ctx.digest or '')}"
         if privacy.scan(head) is None:
             ctx.result["procedure_dropped_head"] = head[:200]
         return problem, {}
@@ -99,9 +102,9 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     named = [
         known[str(r).casefold()] for r in as_list(item.get("repos")) if str(r).casefold() in known
     ]
-    when = text_field(item.get("when"))
-    pitfalls = [text_field(v) for v in as_list(item.get("pitfalls"))]
-    checks = [text_field(v) for v in as_list(item.get("verification"))]
+    when = procids.substitute(text_field(item.get("when")), ids)
+    pitfalls = [procids.substitute(text_field(v), ids) for v in as_list(item.get("pitfalls"))]
+    checks = [procids.substitute(text_field(v), ids) for v in as_list(item.get("verification"))]
     low, high = procfmt.WHEN_CHARS
     if (when and not low <= len(when) <= high) or len(pitfalls) > procfmt.MAX_PITFALLS:
         return "invalid", {}
@@ -118,6 +121,7 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
         "when": when,
         "pitfalls": pitfalls,
         "checks": checks,
+        "ids": ids,
     }
 
 
@@ -158,7 +162,9 @@ def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
         pitfalls = [gate.scan_line(cfg, v, "pitfall", 200) for v in found["pitfalls"]]
         checks = [gate.scan_line(cfg, v, "verify", 200) for v in found["checks"]]
         origin, was, pinned = procfmt.kept(vaultfmt.parse_frontmatter(old)[0] if old else {})
-        now = "test" if procverify.tested(steps, checks, ctx.commands) else "none"
+        ids = found.get("ids") or {}
+        ran = [procids.restore(v, ids) for v in steps], [procids.restore(v, ids) for v in checks]
+        now = "test" if procverify.tested(*ran, ctx.commands) else "none"
         text = procfmt.procedure_text(
             title, today(), ctx.seg.sid[:8], steps, found["triggers"], found["repos"],
             origin=origin, verified=procfmt.rewritten(was, now),

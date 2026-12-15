@@ -1,11 +1,13 @@
 """Phase 0 of self-learning: procedures are grounded on what ran, drops are visible in doctor,
 and what card runs learned is announced at the next start."""
 
+import os
 import time
 import unittest
 
 from juno.adapters import learnnotice, writelog
-from juno.core import doctor_learning, procverify
+from juno.cmd import doctor_vault
+from juno.core import doctor_learning, procfmt, procids, procverify
 from tests.support.cardcase import CardCase
 
 RAN = [("make build", False), ("pytest tests/unit", True), ("pytest tests/unit -x", False)]
@@ -33,7 +35,38 @@ class Verdict(unittest.TestCase):
         self.assertIsNone(procverify.verdict(steps, [], "touched config/app.yml and pid 1234"))
 
 
+RUN = "RUN-202601010000"
+RUN_STEPS = (f"Open the report for {RUN}", f"Close the report for {RUN}")
+
+
+class RunIds(unittest.TestCase):
+    """#92: grounding gives the same verdict before and after an id becomes a placeholder."""
+
+    def test_the_verdict_is_the_literal_steps_verdict(self) -> None:
+        opened = [(f"report open {RUN}", False), (f"report close {RUN}", False)]
+        for ran in (opened, [opened[0], (opened[1][0], True)], [("report open RUN-1", False)]):
+            steps, ids = procids.generalised(list(RUN_STEPS))
+            self.assertEqual(
+                steps, ["Open the report for <run-id>", "Close the report for <run-id>"]
+            )
+            back = [procids.restore(s, ids) for s in steps]
+            self.assertEqual(
+                procverify.verdict(back, ran, ""), procverify.verdict(list(RUN_STEPS), ran, "")
+            )
+        # why the placeholders are put back: alone they name nothing that ran
+        self.assertEqual(procverify.verdict(steps, opened, ""), "unanchored")
+        self.assertIsNone(procverify.verdict(list(RUN_STEPS), opened, ""))
+
+
 class Doctor(unittest.TestCase):
+    def test_repeated_literal_ids_are_named_without_the_id(self) -> None:
+        out = doctor_learning.literal_id_checks({"nightly": ["<run-id>"], "release": ["<ticket>"]})
+        self.assertEqual([c[:2] for c in out], [("INFO", "procedures")])
+        self.assertIn(
+            "procedures/nightly.md (<run-id>); procedures/release.md (<ticket>)", out[0][2]
+        )
+        self.assertEqual(doctor_learning.literal_id_checks({}), [])
+
     def test_drops_are_counted_and_a_stall_warns(self) -> None:
         now = time.time()
         rows = [
@@ -53,6 +86,25 @@ class Doctor(unittest.TestCase):
     def test_nothing_dropped_passes(self) -> None:
         rows = [{"t": time.time(), "sections": {"procedures": "ok"}}]
         self.assertEqual(doctor_learning.drop_checks(rows, time.time())[0][0], "PASS")
+
+
+class DoctorVault(CardCase):
+    def put(self, slug: str, steps: list[str], extra: str = "") -> None:
+        text = procfmt.procedure_text("Run a nightly flow", "2026-01-01", "abcd1234", steps, [], [])
+        os.makedirs(self.vp("procedures"), exist_ok=True)
+        with open(self.vp(f"procedures/{slug}.md"), "w", encoding="utf-8") as handle:
+            handle.write(text.replace("---\n", f"---\n{extra}", 1) if extra else text)
+
+    def test_only_procedures_repeating_a_literal_id_are_flagged(self) -> None:
+        run = "RUN-202601010000"
+        self.put("nightly", [f"tool start {run}", f"tool check {run}", f"tool finish {run}"])
+        self.put("clean", ["tool start <run-id>", "tool finish <run-id>"])
+        self.put("once", [f"tool start {run}", "python3 scripts/once.py"])
+        self.put("shelved", [f"tool start {run}", f"tool finish {run}"], "status: archived\n")
+        (check,) = doctor_vault.literal_id_checks(self.cfg())
+        self.assertIn("procedures/nightly.md (<run-id>)", check[2])
+        for other in ("clean", "once", "shelved", run):
+            self.assertNotIn(other, check[2])
 
 
 class Notice(CardCase):

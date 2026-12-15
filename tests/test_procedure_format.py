@@ -4,12 +4,13 @@ import argparse
 import contextlib
 import io
 import json
+import re
 import unittest
 
 from juno.adapters import learnio, ledgerio
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import procedures
-from juno.core import procfmt, topics
+from juno.core import procfmt, procids, topics
 from tests.support.cardcase import CardCase
 from tests.test_writegate_cli import Base
 
@@ -33,6 +34,48 @@ class Format(unittest.TestCase):
         self.assertIn("## Steps\n\n1. Run make deploy-staging", text)
         self.assertEqual(procfmt.section(text, "Verification"), ["The health endpoint returns ok"])
         self.assertEqual(len(procfmt.section(text, "Pitfalls")), 1)
+
+
+ID_STEPS = (
+    "tool start RUN-202601010000 --build-id 4711000042 --commit 9f8e7d6c5b4a",
+    "tool watch RUN-202601010000 RUN-202601010001 --build-id 4711000042 ABC-42",
+    "tool diff RUN-202601010000 RUN-202601010001 --commit 9f8e7d6c5b4a ABC-42",
+)
+
+
+class Placeholders(unittest.TestCase):
+    """#92: the names a repeated id gets are stable, lowercase and never shared."""
+
+    def test_names_are_stable_and_lowercase(self) -> None:
+        ids = procids.repeated(ID_STEPS)
+        self.assertEqual(ids, procids.repeated(list(ID_STEPS)))
+        self.assertEqual(
+            list(ids.values()), ["<run-id>", "<build-id>", "<commit>", "<run-id-2>", "<ticket>"]
+        )
+        self.assertTrue(all(re.fullmatch(r"<[a-z][a-z0-9-]*>", n) for n in ids.values()))
+
+    def test_a_name_the_steps_already_use_is_not_reused(self) -> None:
+        steps = ["tool start <run-id>", "tool open ABC-202601010000", "tool close ABC-202601010000"]
+        self.assertEqual(procids.repeated(steps), {"ABC-202601010000": "<run-id-2>"})
+
+    def test_restore_gives_the_literal_steps_back(self) -> None:
+        steps, ids = procids.generalised(ID_STEPS)
+        self.assertNotEqual(steps, list(ID_STEPS))
+        self.assertEqual([procids.restore(s, ids) for s in steps], list(ID_STEPS))
+
+    def test_an_id_repeated_inside_one_step_only_stays(self) -> None:
+        steps = ["cp /tmp/RUN-202601010000/a /tmp/RUN-202601010000/b", "tool finish now"]
+        self.assertEqual(procids.repeated(steps), {})
+
+    def test_a_quoted_message_does_not_name_the_id(self) -> None:
+        steps = ["git commit --message 'ABC-42 fix rounding'", "git push origin feature/ABC-42"]
+        self.assertEqual(procids.repeated(steps), {"ABC-42": "<ticket>"})
+
+    def test_a_longer_key_is_not_replaced_inside(self) -> None:
+        ids = procids.repeated(["open ABC-1", "close ABC-1"])
+        self.assertEqual(
+            procids.substitute("open ABC-1 then ABC-12", ids), "open <ticket> then ABC-12"
+        )
 
 
 class Injection(Base):

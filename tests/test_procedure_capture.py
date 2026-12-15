@@ -64,6 +64,89 @@ class Capture(CardCase):
         self.assertEqual(sections["procedures"], "dropped:unanchored")
 
 
+RUN = "RUN-202601010000"
+# A release build whose generated id appears in 9 of its 10 steps, once inside a path.
+RUN_FLOW = [
+    "bash ./scripts/new-build.sh --channel beta",
+    f"make package BUILD={RUN}",
+    f"buildctl upload {RUN} --bucket artifacts",
+    f"buildctl sign {RUN} --key release",
+    f"buildctl verify {RUN} --strict",
+    f"buildctl notes {RUN} --ticket ABC-7",
+    f"buildctl promote {RUN} --to staging",
+    f"buildctl smoke {RUN} --env staging",
+    f"buildctl report {RUN} --out /tmp/{RUN}/report.json",
+    f"buildctl promote {RUN} --to production",
+]
+RUN_DIGEST = "Commands: " + " ; ".join(RUN_FLOW) + "\n"
+
+
+class RunIds(CardCase):
+    """#92: an id repeated across steps is written as a placeholder, grounding unchanged."""
+
+    def learn(
+        self, steps: list[str], digest: str = "", commands: list[tuple[str, bool]] | None = None
+    ) -> dict[str, str]:
+        self.dirty()
+        item = flow(steps, slug="nightly-run", title="Build, ship and promote a release")
+        raw = json.dumps({"procedures": [item]})
+        return learnio.apply(self.cfg(), self.seg(), raw, digest, [], commands=commands)[1]
+
+    def steps(self) -> list[str]:
+        text = self.read("procedures/nightly-run.md")
+        return [line.split(". ", 1)[1] for line in text.splitlines() if line[:1].isdigit()]
+
+    def test_a_repeated_run_id_becomes_run_id_and_nothing_else_changes(self) -> None:
+        self.assertEqual(self.learn(RUN_FLOW, RUN_DIGEST)["procedures"], "ok")
+        written = self.steps()
+        self.assertEqual(written, [s.replace(RUN, "<run-id>") for s in RUN_FLOW])
+        self.assertEqual(sum(s.count("<run-id>") for s in written), 10)
+        self.assertIn("--out /tmp/<run-id>/report.json", written[8])
+        self.assertNotIn("202601010000", self.read("procedures/nightly-run.md"))
+
+    def test_a_script_path_and_a_ticket_used_once_stay_literal(self) -> None:
+        self.learn(RUN_FLOW, RUN_DIGEST)
+        written = self.steps()
+        self.assertEqual(written[0], RUN_FLOW[0])
+        self.assertIn("--ticket ABC-7", written[5])
+
+    def test_a_repeated_ticket_key_becomes_ticket(self) -> None:
+        steps = ["git checkout -b feature/ABC-42", "git commit -m 'ABC-42 fix rounding'"]
+        self.assertEqual(self.learn(steps, "Commands: " + " ; ".join(steps))["procedures"], "ok")
+        self.assertEqual(
+            self.steps(),
+            ["git checkout -b feature/<ticket>", "git commit -m '<ticket> fix rounding'"],
+        )
+
+    def test_versions_dates_and_standards_stay(self) -> None:
+        steps = [
+            "git commit -m 'Release v1.2.3 of 2026-01-01, nightly-20260101' --cleanup UTF-8",
+            "git tag v1.2.3 -m 'nightly-20260101 of 2026-01-01' --cleanup UTF-8",
+            "python3 tools/sum.py --algo SHA-256 --at 3.1415926",
+            "python3 tools/sum.py --algo SHA-256 --at 3.1415926 --check",
+        ]
+        self.assertEqual(self.learn(steps, "Commands: " + " ; ".join(steps))["procedures"], "ok")
+        self.assertEqual(self.steps(), steps)
+
+    def test_grounding_judges_the_literal_steps(self) -> None:
+        steps = [f"Open the report for {RUN}", f"Close the report for {RUN}"]
+        ran = [(f"report open {RUN}", False), (f"report close {RUN}", False)]
+        self.assertEqual(self.learn(steps, commands=ran)["procedures"], "ok")
+        self.assertEqual(
+            self.steps(), ["Open the report for <run-id>", "Close the report for <run-id>"]
+        )
+        failed = [ran[0], (ran[1][0], True)]
+        self.assertEqual(self.learn(steps, commands=failed)["procedures"], "dropped:failed")
+        other = [("report open RUN-202601019999", False)]
+        self.assertEqual(self.learn(steps, commands=other)["procedures"], "dropped:unanchored")
+
+    def test_a_check_naming_the_run_id_still_marks_the_flow_tested(self) -> None:
+        steps = [f"Run pytest -k {RUN}", f"Report {RUN} done"]
+        ran = [(f"pytest -k {RUN}", False), (f"report {RUN}", False)]
+        self.learn(steps, commands=ran)
+        self.assertIn("verified: test", self.read("procedures/nightly-run.md"))
+
+
 class Rows(CardCase):
     def test_prose_around_the_object_is_tolerated_and_no_object_is_recorded(self) -> None:
         self.dirty()

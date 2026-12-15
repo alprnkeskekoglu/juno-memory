@@ -107,6 +107,17 @@ def iris_without_sentence(case: WriteCase) -> None:
     case.set_config('[iris]\nlearn = "daily"')
 
 
+RUN_STEPS = ("tool start RUN-202601010000 --fast", "tool finish RUN-202601010000")
+
+
+def literal_run_id(case: WriteCase) -> None:
+    case.put(
+        "procedures/nightly-run.md",
+        "---\ntitle: Run a nightly flow\nupdated: 2026-01-01\nsource: abcd1234\n---\n\n"
+        + "".join(f"{n}. {s}\n" for n, s in enumerate(RUN_STEPS, 1)),
+    )
+
+
 EXTRA_ROWS = (
     Row(
         "iris sentence",
@@ -195,5 +206,22 @@ EXTRA_ROWS = (
         "not in English",
         ("rule", "remove", "--scope", "global", "--quote", QUOTE, "1"),
         turkish_rule,
+    ),
+    Row(
+        "literal run id",
+        "juno procedure --slug",
+        "procedures",
+        "steps repeat a literal run id",
+        (
+            "procedure",
+            "--slug",
+            "nightly-run",
+            "--title",
+            "Run a nightly flow",
+            "--evidence",
+            QUOTE,
+            *RUN_STEPS,
+        ),
+        literal_run_id,
     ),
 )

@@ -28,6 +28,56 @@ UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b"
 HEX_RE = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b")
 LONG_DIGITS_RE = re.compile(r"\d{6,}")  # a run id or a timestamp; not a port, version or year
 PLACEHOLDER = "placeholder"
+ISO_TIME_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"
+)
+RUN_DIGITS = 10  # a ticket-shaped key with this many digits is a run id (`RUN-202601010000`)
+# Names of standards and encodings that have the ticket shape (`UTF-8`, `SHA-256`, `ISO-8601`).
+STANDARDS = frozenset(
+    "UTF UCS SHA MD AES RSA ISO RFC CVE PEP HTTP TLS SSL IPV EC CP LATIN WINDOWS X".split()
+)
+DATE8_RE = re.compile(r"(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])")
+ID_PATTERNS = (  # in priority: an earlier kind wins where two overlap
+    ("timestamp", ISO_TIME_RE),
+    ("uuid", UUID_RE),
+    ("ticket", TICKET_RE),
+    ("hash", HEX_RE),
+    ("number", LONG_DIGITS_RE),
+)
+Span = tuple[int, int, str]  # start, end and kind: timestamp, uuid, run-id, ticket, hash, number
+
+
+def kept_literal(text: str, start: int, end: int, kind: str) -> bool:
+    """A match that is no id: a standard's name (`UTF-8`, `CVE-2024-1234`), a digit run that
+    is part of a dotted version or decimal, or a bare `YYYYMMDD` date."""
+    token = text[start:end]
+    if kind == "ticket":
+        return token.split("-", 1)[0] in STANDARDS or re.match(r"-\d", text[end:]) is not None
+    if kind == "number":
+        dotted = re.search(r"\d\.$", text[:start]) or re.match(r"\.\d", text[end:])
+        return bool(dotted) or DATE8_RE.fullmatch(token) is not None
+    return False
+
+
+def id_spans(text: str) -> list[Span]:
+    """Where `text` holds a run-specific value, with the shapes `normal` drops for the alike
+    check (#82) plus ISO timestamps: ticket keys (`run-id` when the number has `RUN_DIGITS`),
+    uuids, hex hashes and 6+ digit runs. `<placeholders>` are left alone (#92)."""
+    taken = [(m.start(), m.end()) for m in PLACEHOLDER_RE.finditer(text)]
+    out: list[Span] = []
+    for kind, pattern in ID_PATTERNS:
+        for m in pattern.finditer(text):
+            start, end = m.span()
+            if any(start < e and s < end for s, e in taken):
+                continue
+            taken.append((start, end))
+            if kept_literal(text, start, end, kind):
+                continue
+            digits = m.group().rsplit("-", 1)[-1]
+            named = "run-id" if kind == "ticket" and len(digits) >= RUN_DIGITS else kind
+            out.append((start, end, named))
+    return sorted(out)
+
 
 CODE_RE = re.compile(r"`([^`]+)`")
 LEAD_WORDS = frozenset({"run", "runs", "execute", "call", "invoke"})
