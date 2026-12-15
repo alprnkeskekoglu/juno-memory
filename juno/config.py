@@ -122,6 +122,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     },
     "recall": {"auto": True},
     "greeting": {"show": True},
+    "glossary": {"learn": True},
     "threads": {
         "scan": True,
         "stale_days": 14,

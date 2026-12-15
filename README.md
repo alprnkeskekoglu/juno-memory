@@ -436,7 +436,7 @@ Work as usual; Juno runs in the background. When you want something from it:
 | You want to | Do |
 |---|---|
 | find past work | ask in your own words ("what did we decide on X?"), `/juno <question>` in Claude, or `juno search <words>` (with the `tr` or `multi` preset, Turkish words also search their English glossary terms, and the added terms are printed) |
-| make search know your own words | `juno glossary add "auth = authentication = login" --evidence "<your words>"` (`juno glossary list`, `juno glossary remove N --evidence "<your words>"`): each line of `glossary.md` is a synonym group, so one of its words also searches the others |
+| make search know your own words | `juno glossary add "auth = authentication = login" --evidence "<your words>"` (`juno glossary list`, `juno glossary remove N --evidence "<your words>"`): each line of `glossary.md` is a synonym group, so one of its words also searches the others. Juno also learns groups at session end: when a search wording found nothing and the next one did, or you named a thing with another word than the notes use, it adds up to 3 checked groups (`juno undo --run <id>` takes them back, `[glossary] learn = false` turns it off) |
 | teach Claude a workflow | `/juno:learn` after it worked (or with notes, a URL or a folder), then `/juno-<slug>` to repeat it |
 | see and manage procedures | `juno procedures list`, `pin`, `archive`, `restore`, `merges` |
 | see where you left off | `juno recap`, `juno tasks`, `juno ideas`, `juno backlog` |
@@ -523,6 +523,7 @@ Settings live in `juno.toml`. Every key has a default and nothing is required; t
 | `[privacy] allow_prefixes` | `[]` | key prefixes the privacy scan treats like ticket keys, for example `["TC"]` for test case keys |
 | `[recall] auto` | `true` | answer a question about past work from the top 3 search matches injected with the prompt |
 | `[greeting] show` | `true` | greet you in Juno's voice when a session starts, a different line each time (needs a Juno output style) |
+| `[glossary] learn` | `true` | let Juno add synonym groups to `glossary.md` at session end |
 | `[skills] export` | `true` | offer verified procedures as `/juno-<slug>` skills; `false` removes the ones Juno wrote |
 | `[skills] model_invocation` | `"earned"` | when Claude may call a procedure skill on its own: `earned` (a tested one at once, the rest after a clean run), `never`, `always` |
 | `[skills] max_exported` | `24` | most procedure skills at once, pinned first then newest |
