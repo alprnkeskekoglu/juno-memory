@@ -381,6 +381,7 @@ class Status(ImportCase):
         self.assertEqual(data["registers"]["formal"]["user"], 1)
         code, text = self.voice("status")
         self.assertIn("voice: 7 counted (user 2, edited 1, import 4) of 15, not ready", text)
+        self.assertIn("formal: 1 counted (user 1, edited 0, import 0) of 15, not ready", text)
 
     def test_status_reads_a_ready_register(self) -> None:
         self.imp(jsonl([{"text": msg(i)} for i in range(15)]))

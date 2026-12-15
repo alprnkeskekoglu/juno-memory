@@ -307,6 +307,9 @@ def drafting_block(
 
 def check(text: str, profile: Profile | None) -> list[str]:
     m = profile.measures if profile and profile.ready else None
+    # Formal text may carry structure; with no ready formal profile there is no baseline to
+    # judge its markup against, so only the checks that need none run (#90).
+    markup = not (profile and profile.reg == "formal" and not profile.ready)
     found: list[str] = []
     chars = len(text)
     if m and m.med_chars and chars >= 2 * m.med_chars:
@@ -315,7 +318,7 @@ def check(text: str, profile: Profile | None) -> list[str]:
     if m and m.multiline <= 0.2 and lines > 1:
         found.append(f"{lines} lines")
     bullets = len(BULLET_RE.findall(text))
-    if bullets >= 2 and not (m and m.bullets >= 0.3):
+    if markup and bullets >= 2 and not (m and m.bullets >= 0.3):
         found.append(f"{bullets} bullets")
     for label, regex, own in (
         ("bold spans", BOLD_RE, m.bold if m else 0.0),
@@ -323,7 +326,7 @@ def check(text: str, profile: Profile | None) -> list[str]:
         ("Label: lines", LABEL_RE, 0.0),
     ):
         n = len(regex.findall(text))
-        if n and own < 0.3:
+        if markup and n and own < 0.3:
             found.append(f"{n} {label}")
     emoji = len(EMOJI_RE.findall(text))
     if emoji and not (m and m.emoji >= 0.2):
