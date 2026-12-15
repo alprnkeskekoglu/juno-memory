@@ -26,6 +26,7 @@ from juno.adapters import (
     store,
     stubs,
     topicsio,
+    updatenotice,
 )
 from juno.adapters.noticeack import Notice
 from juno.adapters.vaultview import DiskVault
@@ -168,6 +169,16 @@ def learn_line(cfg: config.Config) -> Notice | None:
         return shaped(learnnotice.notice(cfg), 600, "learn-notice")
     except OSError as exc:
         store.log_error(cfg, "learn-notice", exc)
+        return None
+
+
+def update_line(cfg: config.Config, now: float) -> Notice | None:
+    """What `juno migrate` would still do after a Juno version change (`updatenotice`); its
+    checks parse the whole vault, so any failure is logged, never fatal to the start."""
+    try:
+        return shaped(updatenotice.notice(cfg, now), 700, "update-notice")
+    except Exception as exc:
+        store.log_error(cfg, "update-notice", exc)
         return None
 
 
@@ -337,6 +348,7 @@ def session_context(
                 return found.line if found else ""
 
             lines.append(hook_error_line(cfg))
+            lines.append(due(update_line(cfg, now)))
             lines.append(due(weekly_report_line(cfg)))
             lines.append(due(stalefix_line(cfg)))
             lines.append(due(learn_line(cfg)))
