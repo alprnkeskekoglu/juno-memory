@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -169,6 +170,118 @@ class Marks(unittest.TestCase):
         self.assertEqual(run.marks_of(Sample("test_fast")), {"custom"})
 
 
+class SkipLine(unittest.TestCase):
+    def test_reasons_are_counted_most_frequent_first(self) -> None:
+        results: list[dict[str, object]] = [
+            {"skips": {"a.T.test_1": "node not installed", "a.T.test_2": "node not installed"}},
+            {"skips": {"b.T.test_1": "gpg not installed"}},
+            {"skips": {}},
+            {},
+        ]
+        self.assertEqual(
+            run.skip_line(results), "skipped 3: node not installed (2); gpg not installed (1)"
+        )
+
+    def test_nothing_skipped_prints_nothing(self) -> None:
+        self.assertEqual(run.skip_line([{"skips": {}}]), "")
+
+    def test_long_reason_lists_are_cut(self) -> None:
+        skips = {f"m.T.test_{i}": f"reason {i}" for i in range(run.SKIP_REASONS_SHOWN + 2)}
+        line = run.skip_line([{"skips": skips}])
+        self.assertTrue(line.endswith("; 2 more reasons"), line)
+
+
+GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_SYSTEM": os.devnull,
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_COMMITTER_EMAIL": "t@example.com",
+}
+E2E_HEAD = (
+    "| Feature | Case | Spec | Last run | Result | Commit | Gap |\n|---|---|---|---|---|---|---|\n"
+)
+
+
+class CloneWarnings(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = os.path.realpath(self.tmp.name)
+        env = mock.patch.dict(os.environ, GIT_ENV)
+        env.start()
+        self.addCleanup(env.stop)
+        root = mock.patch.object(run, "ROOT", self.root)
+        root.start()
+        self.addCleanup(root.stop)
+
+    def git(self, *args: str) -> str:
+        done = subprocess.run(
+            ["git", "-C", self.root, *args], capture_output=True, text=True, check=True
+        )
+        return done.stdout.strip()
+
+    def commit(self, n: int = 1) -> str:
+        for _ in range(n):
+            self.git("commit", "-q", "--allow-empty", "-m", "c")
+        return self.git("rev-parse", "--short", "HEAD")
+
+    def record(self, *commits: str) -> None:
+        rows = "".join(
+            f"| f{i} | c{i} | 1 | 2026-12-04 | PASS | {c} | - |\n" for i, c in enumerate(commits)
+        )
+        write(self.root, "docs/e2e.md", E2E_HEAD + rows)
+
+    def test_outside_a_clone_both_stay_silent(self) -> None:
+        self.record("abcdef1")
+        self.assertEqual(run.hooks_warning({}), "")
+        self.assertEqual(run.e2e_warning(0), "")
+
+    def test_unset_hooks_path_warns_with_the_install_line(self) -> None:
+        self.git("init", "-q")
+        line = run.hooks_warning({})
+        self.assertIn("core.hooksPath is unset", line)
+        self.assertIn("tests/run.py --install-hooks", line)
+
+    def test_installed_hooks_or_ci_stay_silent(self) -> None:
+        self.git("init", "-q")
+        self.assertEqual(run.hooks_warning({"CI": "true"}), "")
+        self.git("config", "core.hooksPath", ".githooks")
+        self.assertEqual(run.hooks_warning({}), "")
+
+    def test_a_foreign_hooks_path_warns(self) -> None:
+        self.git("init", "-q")
+        self.git("config", "core.hooksPath", "/elsewhere/hooks")
+        self.assertIn("core.hooksPath is /elsewhere/hooks", run.hooks_warning({}))
+
+    def test_e2e_run_far_behind_head_warns(self) -> None:
+        self.git("init", "-q")
+        old = self.commit()
+        self.commit(3)
+        self.record(old)
+        self.assertEqual(run.e2e_lag(), (old, 3))
+        line = run.e2e_warning(2)
+        self.assertIn(f"at {old}, 3 commits behind HEAD", line)
+        self.assertIn("--e2e", line)
+        self.assertEqual(run.e2e_warning(3), "")
+
+    def test_the_newest_recorded_run_counts_and_dirty_is_stripped(self) -> None:
+        self.git("init", "-q")
+        old = self.commit()
+        new = self.commit(2)
+        self.commit()
+        self.record(old, f"{new}+dirty", "-", "--not-a-commit")
+        self.assertEqual(run.e2e_lag(), (new, 1))
+
+    def test_unknown_commits_stay_silent(self) -> None:
+        self.git("init", "-q")
+        self.commit()
+        self.record("abcdef1")
+        self.assertIsNone(run.e2e_lag())
+        self.assertEqual(run.e2e_warning(0), "")
+
+
 @subproc
 class Execution(unittest.TestCase):
     def test_worker_defers_timing_tests_and_runs_them_serially(self) -> None:
@@ -194,6 +307,14 @@ class Execution(unittest.TestCase):
         self.assertEqual(
             done["outcomes"], {"tests.probes.subfail.Probe.test_one_subtest_fails": "FAIL"}
         )
+
+    def test_worker_reports_skip_reasons(self) -> None:
+        done = run.run_worker("tests.probes.skips", "", None, False)
+        self.assertTrue(done["ok"], done["report"])
+        self.assertEqual(
+            done["skips"], {"tests.probes.skips.Probe.test_skips": "tool not installed"}
+        )
+        self.assertEqual(run.skip_line([done]), "skipped 1: tool not installed (1)")
 
     def test_crashed_worker_is_a_failure(self) -> None:
         done = run.run_worker("tests.does_not_exist", "", None, False)

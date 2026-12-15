@@ -139,7 +139,9 @@ class Collected(WriteCase):
         self.assertEqual(left, 9500 - opening)
 
     def test_snapshot_line_after_a_snapshot(self) -> None:
-        self.assertEqual(self.juno("snapshot")[0], 0)
+        self.git_identity()
+        code, out = self.juno("snapshot")
+        self.assertEqual(code, 0, out)
         status, detail = self.doctor()["snapshot"][0]
         self.assertEqual(status, "INFO")
         self.assertIn("today", detail)

@@ -9,7 +9,7 @@ from juno.adapters import linksio
 from juno.adapters.vaultview import DiskVault
 from juno.core import inject, links, packs
 from juno.core.packs import Caps
-from tests.support import timing
+from tests.support import slack, timing
 from tests.support.hooks import HookCase
 from tests.test_arms import put_arm
 
@@ -459,7 +459,7 @@ class Latency(LinkCase):
             self.titles("ticket", "ABC-1")
             times.append((time.perf_counter() - started) * 1000)
         times.sort()
-        self.assertLess(times[-2], 50)
+        self.assertLess(times[-2], slack(50))
 
 
 if __name__ == "__main__":

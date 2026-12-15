@@ -16,7 +16,7 @@ from juno.adapters import ledgerio, transcripttail
 from juno.cmd import doctor
 from juno.core import dashboard_learning, replylang
 from juno.handlers import stop as stop_handler
-from tests.support import timing
+from tests.support import slack, timing
 from tests.support.hooks import SID, HookCase
 from tests.test_config import load_text
 
@@ -468,7 +468,7 @@ class Tail(unittest.TestCase):
                 started = time.thread_time()
                 stop_handler.turn_before({"transcript_path": path}, seg)
                 samples.append((time.thread_time() - started) * 1000)
-            self.assertLess(statistics.median(samples), 5.0, path)
+            self.assertLess(statistics.median(samples), slack(5.0), path)
 
 
 class Speed(unittest.TestCase):
@@ -483,7 +483,7 @@ class Speed(unittest.TestCase):
             for _ in range(10):
                 replylang.drifted(TR, "tr", notes)
             batches.append((time.thread_time() - started) * 1000 / 10)
-        self.assertLess(statistics.median(batches), 5.0)
+        self.assertLess(statistics.median(batches), slack(5.0))
 
     @timing
     def test_a_4000_char_reply_stays_fast(self) -> None:
@@ -500,7 +500,7 @@ class Speed(unittest.TestCase):
                 for _ in range(20):
                     replylang.drifted(message, "tr")
                 batches.append((time.thread_time() - started) * 1000 / 20)
-            self.assertLess(statistics.median(batches), 2.0)
+            self.assertLess(statistics.median(batches), slack(2.0))
 
 
 if __name__ == "__main__":

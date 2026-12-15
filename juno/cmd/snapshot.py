@@ -11,6 +11,10 @@ from juno.adapters import git, ledgerio
 from juno.cmd import write
 
 SIGNING_RE = re.compile(r"gpg|sign|pinentry|secret key|ssh-keygen|agent", re.I)
+IDENTITY_RE = re.compile(
+    r"author identity unknown|please tell me who you are|unable to auto-detect email|empty ident",
+    re.I,
+)
 GIT_FLAGS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor="]
 
 
@@ -66,6 +70,13 @@ def take(cfg: config.Config, message: str | None) -> dict[str, Any]:
     code, out, err = vault_git(cfg, vault, "commit", "-m", text)
     if code != 0:
         problem = first_line(err or out)
+        if IDENTITY_RE.search(err or out):
+            raise Failed(
+                "git has no author identity for the vault; set it with "
+                f'`git -C {vault} config user.name "<name>"` and '
+                f'`git -C {vault} config user.email "<email>"` (or with --global), then run '
+                "`juno snapshot` again"
+            )
         if SIGNING_RE.search(err or out):
             raise Failed(f"commit signing failed ({problem})")
         raise Failed(problem)

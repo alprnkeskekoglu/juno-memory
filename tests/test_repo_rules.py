@@ -1,6 +1,7 @@
 import os
 import stat
 import tempfile
+import tomllib
 import unittest
 import warnings
 
@@ -142,6 +143,42 @@ class PreCommit(unittest.TestCase):
     def test_runner_can_install_the_hook(self) -> None:
         with open(os.path.join(REPO, "tests", "run.py"), encoding="utf-8") as handle:
             self.assertIn("core.hooksPath", handle.read())
+
+
+class ContinuousIntegration(unittest.TestCase):
+    def setUp(self) -> None:
+        with open(os.path.join(REPO, ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
+            self.text = f.read()
+
+    def test_ci_runs_the_same_gates_as_the_hook(self) -> None:
+        for needle in (
+            "python tests/run.py",
+            "ruff check .",
+            "ruff format --check .",
+            "mypy --strict juno",
+        ):
+            self.assertIn(f"run: {needle}\n", self.text)
+        self.assertNotIn("--e2e", self.text)
+
+    def test_ci_covers_both_systems_with_read_only_rights(self) -> None:
+        for needle in (
+            "ubuntu-latest",
+            "macos-latest",
+            'python-version: "3.14"',
+            "permissions:\n  contents: read\n",
+            "pull_request:",
+            "cancel-in-progress:",
+            "JUNO_TIMING_SLACK:",
+            "fetch-depth: 0",
+            "pip install --group dev",
+        ):
+            self.assertIn(needle, self.text)
+
+    def test_dev_tools_are_pinned(self) -> None:
+        with open(os.path.join(REPO, "pyproject.toml"), "rb") as handle:
+            groups = tomllib.load(handle)["dependency-groups"]["dev"]
+        names = {pin.split("==")[0] for pin in groups if "==" in pin}
+        self.assertEqual(names, {"ruff", "mypy"}, groups)
 
 
 class LocalBannedList(unittest.TestCase):

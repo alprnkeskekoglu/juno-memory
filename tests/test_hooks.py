@@ -8,7 +8,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from tests.support import REPO, SandboxCase, timing
+from tests.support import REPO, SandboxCase, slack, timing
 
 EVENTS = [
     "session_start",
@@ -192,7 +192,7 @@ class Latency(HookCase):
             started = time.perf_counter()
             self.call("session_start", env)
             samples.append((time.perf_counter() - started) * 1000)
-        self.assertLess(statistics.median(samples), 50)
+        self.assertLess(statistics.median(samples), slack(50))
 
 
 if __name__ == "__main__":

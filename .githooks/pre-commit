@@ -10,7 +10,7 @@ PATH="$bin:$PATH"
 
 need() {
   command -v "$1" >/dev/null 2>&1 || {
-    echo "pre-commit: $1 is missing. Install the dev tools: python3 -m venv .venv && .venv/bin/pip install ruff mypy" >&2
+    echo "pre-commit: $1 is missing. Install the dev tools: python3 -m venv .venv && .venv/bin/pip install --group dev" >&2
     exit 1
   }
 }

@@ -50,6 +50,13 @@ class WriteCase(SandboxCase):
             code = cli.main(list(argv), dict(self.env, **(env or {})))
         return code, buffer.getvalue()
 
+    def git_identity(self) -> None:
+        """A git author for the sandbox: hosts without one (CI runners) refuse to commit."""
+        with open(os.path.join(self.sb.home, ".gitconfig"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "[user]\n\tname = T\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n"
+            )
+
     def vp(self, rel: str) -> str:
         return os.path.join(self.sb.vault, *rel.split("/"))
 

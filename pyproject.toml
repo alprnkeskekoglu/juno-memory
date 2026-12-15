@@ -6,6 +6,10 @@ requires-python = ">=3.14"
 license = "MIT"
 dependencies = []
 
+[dependency-groups]
+# Dev-only gates (spec 15.1); CI installs exactly these with `pip install --group dev`.
+dev = ["ruff==0.17.7", "mypy==2.4.1"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py314"
@@ -43,6 +47,7 @@ files = ["juno"]
 "skills/**" = ["test_skills"]
 "vault-template/**" = ["test_vault_template", "test_init"]
 ".githooks/*" = ["test_repo_rules"]
+".github/workflows/*" = ["test_repo_rules"]
 "docs/e2e.md" = ["test_e2e_docs"]
 "tests/e2e/*" = ["test_e2e_docs"]
 "docs/spec.md" = []

@@ -54,6 +54,15 @@ class Basics(SnapshotCase):
         self.assertEqual(self.juno("snapshot"), (0, "nothing to commit\n"))
         self.assertEqual(self.head(), data["commit"])
 
+    def test_no_author_identity_names_the_fix(self) -> None:
+        self.gitconfig("[user]\n\tuseConfigOnly = true\n[commit]\n\tgpgsign = false\n")
+        self.change()
+        code, out = self.juno("snapshot")
+        self.assertEqual(code, 2, out)
+        self.assertIn("git has no author identity for the vault", out)
+        self.assertIn("config user.email", out)
+        self.assertEqual(self.head(), "")
+
     def test_refused_in_a_subagent_and_without_a_ledger(self) -> None:
         self.change()
         self.assertEqual(self.juno("snapshot", env={"CLAUDE_CODE_AGENT_ID": "a"})[0], 2)
