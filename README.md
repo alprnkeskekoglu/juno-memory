@@ -440,8 +440,8 @@ Work as usual; Juno runs in the background. When you want something from it:
 | teach Claude a workflow | `/juno:learn` after it worked (or with notes, a URL or a folder), then `/juno-<slug>` to repeat it |
 | see and manage procedures | `juno procedures list`, `pin`, `archive`, `restore`, `merges` |
 | see where you left off | `juno recap`, `juno tasks`, `juno ideas`, `juno backlog` |
-| teach a durable preference | `juno rule add --quote "<your words>" ...` (a rule that restates one in the same file is refused with its number) |
-| reword a rule | `juno rule change --scope S --quote "<your words>" N "<new text>"` |
+| teach a durable preference | `juno rule add --quote "<your words>" ...` (a rule that restates one in the same file is refused with its number; one that says the opposite is refused as reversing it) |
+| reword a rule | `juno rule change --scope S --quote "<your words>" N "<new text>"` (prints a write id for `juno undo`; the old line stays in `archive/rules/history.md`, never injected) |
 | see what was written, and undo it | `juno writes`, then `juno undo <id>` |
 | keep a session out of memory | put `[nosave]` as the first or last word of a message |
 | manage your work list | `/backlog` |

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, staging, store, triggervet
 from juno.adapters import status as status_io
-from juno.cmd import write
+from juno.cmd import rulegate, write
 from juno.cmd.write import Refused
 from juno.core import candidates, fold, nativememory, ruledup, rulepolicy, staged, topics
 from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, LENGTH, MISSING, USAGE
@@ -142,9 +142,12 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
                 if not same.pinned:
                     return pin_entry(cfg, seg, scope, text, same, True, quote)
             return 0
-        write_text(cfg, scope.relpath, rulepolicy.append_line(text, scope.name, line, triggers))
+        new = rulepolicy.append_line(text, scope.name, line, triggers)
+        res = rulegate.commit(cfg, seg, "add", scope.relpath, new, quote)
     added(cfg, seg, scope.name, rule)
-    print(f"Juno: rule added to {scope.relpath}:\n{line}{triggers_note(triggers)}")
+    print(
+        f"Juno: rule added to {scope.relpath}{rulegate.note(res)}:\n{line}{triggers_note(triggers)}"
+    )
     return 0
 
 
@@ -194,22 +197,9 @@ def do_list(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def do_remove(cfg: config.Config, args: argparse.Namespace) -> int:
-    seg = write.guard(cfg)
-    scope = rulepolicy.parse_scope(args.scope)
-    quote = write.clean_line(cfg, fold.nfc(args.quote), "quote")
-    with write.locked(cfg):
-        text = read(cfg, scope.relpath)
-        entry = rulepolicy.entry_at(text, scope.relpath, args.index)
-        write.match_quote(cfg, seg, quote, entry.text or entry.line)
-        drop_source(cfg, scope, text, entry)  # a scoped file left without rules goes
-        gone = not os.path.exists(vault_path(cfg, scope.relpath))
-    ledgerio.record(cfg, seg, {"ev": "rule_removed", "scope": scope.name})
-    print(f"Juno: rule removed from {scope.relpath}:\n{entry.line}")
-    if gone:
-        found = topics.file_triggers(text, write.preset(cfg))
-        kept = f"; its triggers were: {', '.join(found)}" if found else ""
-        print(f"Juno: {scope.relpath} had no rule left and was removed{kept}")
-    return 0
+    from juno.cmd import rulechange  # late: rulechange builds on this module
+
+    return rulechange.do_remove(cfg, args)
 
 
 def pin_entry(
@@ -254,34 +244,9 @@ def do_pin(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def do_change(cfg: config.Config, args: argparse.Namespace) -> int:
-    """Reword rule N in place (#86): the line keeps its place and pin mark, and takes the new
-    text with the quote as its source; refused when the new text restates another rule."""
-    seg = write.guard(cfg)
-    scope = rulepolicy.parse_scope(args.scope)
-    rule = rule_text(cfg, args.rule)
-    quote = write.clean_line(cfg, fold.nfc(args.quote), "quote")
-    pid = write.match_quote(cfg, seg, quote, rule)
-    with write.locked(cfg):
-        text = read(cfg, scope.relpath)
-        entry = rulepolicy.entry_at(text, scope.relpath, args.index)
-        if entry.text is None:
-            raise Refused(
-                f"rule {args.index} in {scope.relpath} is not a well-formed rule line", FORMAT
-            )
-        if entry.text == rule:
-            print(f"Juno: rule {args.index} in {scope.relpath} already says this; nothing written")
-            return 0
-        if caps_hit(cfg, scope, text, rule, skip=args.index):
-            raise Refused(
-                f"another rule of {scope.relpath} already says this; remove rule {args.index} "
-                "with `juno rule remove`",
-                CONFLICT,
-            )
-        line = set_pinned(rulepolicy.rule_line(write.today(), rule, pid, quote), entry.pinned)
-        write_text(cfg, scope.relpath, rulepolicy.replace_line(text, entry.number, line))
-    ledgerio.record(cfg, seg, {"ev": "rule_changed", "scope": scope.name})
-    print(f"Juno: rule {args.index} changed in {scope.relpath}:\n{entry.line}\n->\n{line}")
-    return 0
+    from juno.cmd import rulechange  # late: rulechange builds on this module
+
+    return rulechange.do_change(cfg, args)
 
 
 def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
@@ -309,8 +274,9 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         try:
             present = caps_hit(cfg, target, dst_text, entry.text)
         except ruledup.NearDuplicate as near:
+            said = "reverses this rule" if near.near.reverses else "already says nearly the same"
             raise Refused(
-                f"rule {near.near.index} of {target.relpath} already says nearly the same: "
+                f"rule {near.near.index} of {target.relpath} {said}: "
                 f'"{near.near.entry.text}"; keep one: remove rule {args.index} from '
                 f"{source.relpath} with `juno rule remove`, or reword the rule in "
                 f"{target.relpath} with `juno rule change`",
@@ -322,26 +288,34 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
                 f"{source.relpath} with `juno rule remove`",
                 CONFLICT,
             )
-        write_text(
-            cfg, target.relpath, rulepolicy.append_line(dst_text, target.name, entry.line, triggers)
-        )
-        drop_source(cfg, source, src_text, entry)
+        new = rulepolicy.append_line(dst_text, target.name, entry.line, triggers)
+        res = rulegate.commit(cfg, seg, "move", target.relpath, new, quote)
+        drop_source(cfg, seg, "move", source, src_text, entry, quote, res.id)
     ledgerio.record(cfg, seg, {"ev": "rule_moved", "scope": target.name, "from": source.name})
     print(
-        f"Juno: rule moved from {source.relpath} to {target.relpath}:\n{entry.line}"
+        f"Juno: rule moved from {source.relpath} to {target.relpath}{rulegate.note(res)}:\n"
+        f"{entry.line}"
         f"{triggers_note(triggers)}"
     )
     return 0
 
 
-def drop_source(cfg: config.Config, scope: rulepolicy.Scope, text: str, entry: RuleEntry) -> None:
+def drop_source(
+    cfg: config.Config,
+    seg: Segment,
+    verb: str,
+    scope: rulepolicy.Scope,
+    text: str,
+    entry: RuleEntry,
+    quote: str,
+    link: str | None = None,
+) -> gate.Result:
+    """Take the rule line out through the gate; a scoped file left without rules is deleted."""
     left = rulepolicy.remove_line(text, entry.number)
-    if scope.name != "global" and not rulepolicy.has_rules(left):
-        path = vault_path(cfg, scope.relpath)
-        store.backup(cfg, path)
-        os.unlink(path)
-        return
-    write_text(cfg, scope.relpath, left)
+    gone = scope.name != "global" and not rulepolicy.has_rules(left)
+    return rulegate.commit(
+        cfg, seg, verb, scope.relpath, "" if gone else left, quote, link, delete=gone
+    )
 
 
 def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:

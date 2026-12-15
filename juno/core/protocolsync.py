@@ -29,6 +29,7 @@ SHIPPED: dict[str, tuple[str, ...]] = {
         "87b72f288c833261bf7f3d87c917996cb771cc2e90c7eac50fa7d5373de68b59",
         "2f25862d96dc89ba5ddae0e123ea74f66c64e7f1df87e296d7f75647a992d856",
         "85578da9660729f82a890dc822a8d240dd8d6d77586a80e40f5d282d2f523e02",
+        "99b3824bde821dc1cf9192e8a675e6d33a635cd4f41b8adc2c9a8403c4d44fd5",
     ),
     "vault-files.md": (
         "02b4850bd756fe2d2b96f6f3bb91beb674a66bf4ef2832424d3415ac2873363e",
