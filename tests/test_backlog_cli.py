@@ -69,6 +69,12 @@ class Add(BacklogCase):
         )
         self.assertEqual(code, 2)
         self.assertIn("not a verbatim part", out)
+        args = ("--title", "Some title here", "--priority", "p1")
+        code, out = self.juno(
+            "backlog", "add", "--quote", "Yes", *args, "--body-file", self.body_file(BODY)
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("quote is shorter than 20 characters: a chosen option label", out)
         with self.assertRaises(SystemExit) as raised:
             self.juno("backlog", "add", "--title", "x", "--priority", "p1", "--body-file", "/x")
         self.assertEqual(raised.exception.code, 2)

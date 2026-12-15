@@ -32,12 +32,19 @@ def check_slug(value: str, label: str = "slug") -> str:
 
 def check_length(text: str, kind: str) -> None:
     if len(text) > TEXT_MAX[kind]:
-        raise Refused(f"{kind} text is longer than {TEXT_MAX[kind]} characters", LENGTH)
+        raise Refused(
+            f"{kind} text is longer than {TEXT_MAX[kind]} characters "
+            f"(got {len(text)}, {len(text) - TEXT_MAX[kind]} over)",
+            LENGTH,
+        )
 
 
 def check_line(text: str, label: str, limit: int = LINE_MAX) -> None:
     if not LINE_MIN <= len(text) <= limit:
-        raise Refused(f"{label} must be {LINE_MIN}-{limit} characters", LENGTH)
+        miss = f"{len(text) - limit} over" if len(text) > limit else f"{LINE_MIN - len(text)} under"
+        raise Refused(
+            f"{label} must be {LINE_MIN}-{limit} characters (got {len(text)}, {miss})", LENGTH
+        )
 
 
 def duplicate(lines: list[str], text: str, preset: str) -> tuple[int, bool] | None:

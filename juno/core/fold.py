@@ -126,12 +126,15 @@ def meaningful_words(text: str, preset: str, stopwords: Iterable[str]) -> set[st
     }
 
 
+SHORT_QUOTE_HINT = "a chosen option label is usually too short, so quote the user's own sentence"
+
+
 def quote_problem(
     quote: str, rule: str, preset: str, stopwords: Iterable[str], min_chars: int
 ) -> str | None:
     collapsed = " ".join(nfc(quote).split())
     if len(collapsed) < min_chars:
-        return f"quote is shorter than {min_chars} characters"
+        return f"quote is shorter than {min_chars} characters: {SHORT_QUOTE_HINT}"
     shared = meaningful_words(collapsed, preset, stopwords) & meaningful_words(
         rule, preset, stopwords
     )

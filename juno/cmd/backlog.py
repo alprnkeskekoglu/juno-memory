@@ -147,7 +147,9 @@ def verified_quote(cfg: config.Config, seg: Segment, raw: str) -> tuple[str, str
     quote = write.clean_line(cfg, fold.nfc(raw), "quote")
     minimum = cfg.get_int("caps", "quote_min_chars")
     if len(quote) < minimum:
-        raise Refused(f"quote is shorter than {minimum} characters", EVIDENCE)
+        raise Refused(
+            f"quote is shorter than {minimum} characters: {fold.SHORT_QUOTE_HINT}", EVIDENCE
+        )
     return write.find_prompt(cfg, seg, quote), quote
 
 
