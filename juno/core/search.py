@@ -4,7 +4,8 @@ import functools
 import re
 import unicodedata
 from collections import Counter
-from typing import Any
+from collections.abc import Collection
+from typing import Any, NamedTuple
 
 from juno.core import fold, trstem, vaultfmt
 
@@ -30,6 +31,12 @@ HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*)$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 TOKEN_RE = re.compile(r"[^\W_]+")
 URL_RE = re.compile(r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.)\S+", re.IGNORECASE)
+URL_PARTS_RE = re.compile(
+    r"(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#@\s]*@)?([^/?#:\s]*)(?::[0-9]*)?([^?#\s]*)", re.IGNORECASE
+)
+DOTTED = r"\w+(?:\.\w+)+"
+TERM_RE = re.compile(rf"(?P<url>{URL_RE.pattern})|(?P<dotted>{DOTTED})|[^\W_]+", re.IGNORECASE)
+MAX_PHRASES = 4
 TICKET_STEM_RE = re.compile(r"[A-Z][A-Z0-9]*-[0-9]+")
 QUERY_KEY_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]*-[0-9]+(?![0-9])")
 REPO_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -218,11 +225,69 @@ def title_of(relpath: str, fields: vaultfmt.Fields, body: str) -> str:
     return title or relpath.rsplit("/", 1)[-1][:-3]
 
 
-def query_tokens(query: object, preset: str = "none") -> list[str]:
-    if not isinstance(query, str):
-        return []
-    tokens = TOKEN_RE.findall(fold_text(URL_RE.sub(" ", query), preset))
+def phrase_of(words: list[str]) -> list[str]:
+    """The words of a dotted name as one phrase; none when every part is one character
+    (`e.g.`, `a.b`), which says nothing exact."""
+    return words if len(words) > 1 and any(len(w) > 1 for w in words) else []
+
+
+def url_terms(url: str) -> tuple[list[str], list[str]]:
+    """A URL's words and its host phrase (#1235). The words: the host labels without `www` and
+    the TLD, then the path words without pure numbers; scheme, port, query and fragment go. The
+    phrase: the host labels with the TLD (`x.com` -> "x com"), so a short label such as `x`
+    counts only next to its TLD."""
+    match = URL_PARTS_RE.match(url)
+    host, path = (match.group(1), match.group(2)) if match else ("", "")
+    labels = TOKEN_RE.findall(host)
+    labels = labels[1:] if labels[:1] and labels[0].lower() == "www" else labels
+    words = (labels[:-1] if len(labels) > 1 else labels) + TOKEN_RE.findall(path)
+    return [w for w in words if not w.isdigit()], phrase_of(labels)
+
+
+def capped(tokens: list[str]) -> list[str]:
     return [t[:MAX_TOKEN_LEN] for t in tokens[:MAX_QUERY_TOKENS]]
+
+
+class Terms(NamedTuple):
+    tokens: list[str]  # every word, as typed: snippets, unmatched words, typed-word checks
+    words: list[str]  # plain words and dotted-name words: the word modes (AND, then OR)
+    urls: list[str]  # URL words: searched only all together or next to a host phrase
+    phrases: list[list[str]]  # dotted names and URL hosts, word by word
+
+
+def query_terms(query: object, preset: str = "none", drop: Collection[str] = ()) -> Terms:
+    """The words of a query (#1235). A dotted name (`config.toml`, `v1.2.3`, `foo.bar.baz`)
+    gives its words and one phrase of them; a URL gives `url_terms`, kept out of the word modes
+    so a pasted link never matches on one of its words. A plain word whose `fold.fold` form is in
+    `drop` (folded cue words and stopwords) is left out."""
+    terms = Terms([], [], [], [])
+    if not isinstance(query, str):
+        return terms
+    for match in TERM_RE.finditer(fold_text(query, preset)):
+        piece = match.group()
+        if match.group("url"):
+            words, phrase = url_terms(piece)
+            terms.urls.extend(words)
+        else:
+            if not match.group("dotted") and drop and fold.fold(piece, preset) in drop:
+                continue
+            words = TOKEN_RE.findall(piece)
+            phrase = phrase_of(words)
+            terms.words.extend(words)
+        terms.tokens.extend(words)
+        if phrase:
+            terms.phrases.append([w[:MAX_TOKEN_LEN] for w in phrase])
+    return Terms(
+        capped(terms.tokens), capped(terms.words), capped(terms.urls), terms.phrases[:MAX_PHRASES]
+    )
+
+
+def query_tokens(query: object, preset: str = "none") -> list[str]:
+    return query_terms(query, preset).tokens
+
+
+def query_phrases(query: object, preset: str = "none") -> list[list[str]]:
+    return query_terms(query, preset).phrases
 
 
 def query_ticket_files(query: object) -> list[str]:
@@ -348,6 +413,34 @@ def match_modes(
     modes = [" AND ".join(any_of(g) for g in groups)]
     if len(groups) > 1:
         modes.append(" OR ".join(w for g in groups for w in g))
+    return modes
+
+
+def phrase_modes(terms: Terms, fixes: dict[str, list[str]]) -> list[str]:
+    """The exact modes tried before `match_modes` (#1235), when the query has a phrase or a URL:
+    every phrase, URL word and other word; then the phrases alone (the URL words when there is
+    no phrase), the rest only adding rank (`P AND (P OR w)` matches what `P` matches, and bm25
+    also counts `w`); then, with several phrases, any one of them, ranked the same way."""
+    if not (terms.phrases or terms.urls):
+        return []
+    exact = list(dict.fromkeys(f'"{" ".join(p)}"' for p in terms.phrases))
+    covered = {w.casefold() for p in terms.phrases for w in p}
+    urls = [f'"{w}"' for w in dict.fromkeys(terms.urls) if w.casefold() not in covered]
+    loose = [
+        [f'"{w}"' for w in (t, *fixes.get(t, []))]
+        for t in dict.fromkeys(terms.words)
+        if t.casefold() not in covered
+    ]
+    modes = [" AND ".join(exact + urls + [any_of(g) for g in loose])]
+    need = exact or urls
+    rest = [w for w in exact + urls + [w for g in loose for w in g] if w not in need]
+    if rest:
+        modes.append(f"{' AND '.join(need)} AND ({' OR '.join(need + rest)})")
+    if len(exact) > 1:  # several names that no one passage holds together: any one of them
+        others = urls + [w for g in loose for w in g]
+        modes.append(
+            f"{any_of(exact)} AND ({' OR '.join(exact + others)})" if others else any_of(exact)
+        )
     return modes
 
 

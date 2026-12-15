@@ -133,10 +133,10 @@ class GlossaryTime(SandboxCase):
         trbench.build(self.sb.vault)
         self.assertEqual(self.sb.cli("search", "warm")[0], 0)
         slowest = 0.0
-        for _, _, turkish, english in trbench.TARGETS:
-            for query in (turkish, english):
-                best = min(self.timed(query) for _ in range(3))
-                slowest = max(slowest, best)
+        exact = ("config.toml", "v1.2.3 release", "https://x.com/jack/status/20 read")  # #1235
+        for query in [q for t in trbench.TARGETS for q in t[2:]] + list(exact):
+            best = min(self.timed(query) for _ in range(3))
+            slowest = max(slowest, best)
         self.assertLess(slowest, 0.5)
 
     @timing

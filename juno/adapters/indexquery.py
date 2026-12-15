@@ -1,4 +1,5 @@
 import sqlite3
+from collections.abc import Collection
 from typing import Any
 
 from juno.adapters import index
@@ -220,10 +221,14 @@ def search(
     stems: dict[str, list[str]] | None = None,
     unmatched: list[str] | None = None,
     any_term: bool = False,
+    drop: Collection[str] = (),
 ) -> list[dict[str, Any]]:
-    tokens = core.query_tokens(query, preset)
+    """`drop`: folded words left out of the plain words of the query (recall's cue words and
+    stopwords); never the words of a dotted name or a URL."""
+    terms = core.query_terms(query, preset, drop)
+    tokens = terms.words
     wanted = core.query_ticket_files(query) if ticket_files else []
-    if not isinstance(limit, int) or limit <= 0 or not (tokens or wanted):
+    if not isinstance(limit, int) or limit <= 0 or not (terms.tokens or wanted):
         return []
     limit = min(limit, 100)
     conn = index.open_readonly(db)
@@ -236,11 +241,11 @@ def search(
         seen = {h["relpath"] for h in out}
         ticket_keys = [h.pop("key") for h in out]
         raws = [h.pop("raw") for h in out]
-        if not tokens or len(out) >= limit:
+        if not terms.tokens or len(out) >= limit:
             out = out[:limit]
-            if unmatched is not None and tokens:
-                groups = {t: [f'"{t}"'] for t in tokens}
-                unmatched += unmatched_terms(conn, tokens, groups, out, raws, keys_weight)
+            if unmatched is not None and terms.tokens:
+                groups = {t: [f'"{t}"'] for t in terms.tokens}
+                unmatched += unmatched_terms(conn, terms.tokens, groups, out, raws, keys_weight)
             return out
         sql = (
             "SELECT f.relpath, passages.heading, passages.raw, "
@@ -254,11 +259,10 @@ def search(
         )
         if corrections is not None:
             corrections.update(fixes)
-        shown = tokens + [w for ws in fixes.values() for w in ws]
+        shown = terms.tokens + [w for ws in fixes.values() for w in ws]
         rows: list[Any] = []
-        modes = core.match_modes(tokens, fixes)
-        if any_term:
-            modes = modes[-1:]  # a synonym wording: any one of its words is a match
+        cap = -(-limit // 2) if spread else limit
+        exact = [] if any_term else core.phrase_modes(terms, fixes)
         found_stems: dict[str, list[str]] = {}
 
         def run(match: str) -> list[Any]:
@@ -267,19 +271,27 @@ def search(
                 sql, [query_match, *params, min(limit * 10, OVERFETCH_MAX)]
             ).fetchall()
 
-        rows = run(modes[0])
-        if not rows and stems is not None:
+        for match in exact:  # a dotted name or URL host as typed ranks first (#1235)
+            rows = rows or run(match)
+        if rows:  # its hits lead; the word modes below fill the places left
+            cands = core.dedupe(rows, seen, ticket_keys)
+            out = core.pick(out, cands, limit, cap, shown, preset, raws)
+            ticket_keys += [c[3] for c in cands]
+        modes = core.match_modes(tokens, fixes) if tokens else []
+        if any_term:
+            modes = modes[-1:]  # a synonym wording: any one of its words is a match
+        room = len(out) < limit and bool(modes)
+        rows = run(modes[0]) if room else []
+        if not rows and stems is not None and room:
             found_stems = stems_for(conn, tokens, fixes, where, params, preset)
             if found_stems:
                 modes = core.match_modes(tokens, fixes, found_stems)
                 stems.update(found_stems)
         for match in modes if found_stems else modes[1:]:
-            rows = rows or run(match)
+            rows = rows or (run(match) if room else [])
         shown = shown + [w for ws in found_stems.values() for w in ws]
         cands = core.dedupe(rows, seen, ticket_keys)
-        found = core.pick(
-            out, cands, limit, -(-limit // 2) if spread else limit, shown, preset, raws
-        )
+        found = core.pick(out, cands, limit, cap, shown, preset, raws)
         flagged = (
             {r[0] for r in conn.execute("SELECT relpath FROM files WHERE archive = 1")}
             if archive
@@ -289,9 +301,9 @@ def search(
             groups = {
                 t: [f'"{w}"' for w in (t, *fixes.get(t, []))]
                 + [trstem.stem_term(w) for w in found_stems.get(t, [])]
-                for t in tokens
+                for t in terms.tokens
             }
-            unmatched += unmatched_terms(conn, tokens, groups, found, raws, keys_weight)
+            unmatched += unmatched_terms(conn, terms.tokens, groups, found, raws, keys_weight)
         for item in found:
             if item["relpath"] in flagged:
                 item["archive"] = True
