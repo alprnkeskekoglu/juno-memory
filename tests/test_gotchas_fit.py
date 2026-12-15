@@ -4,9 +4,11 @@ import contextlib
 import io
 import os
 import random
+from typing import Any
 
 from juno import cli, config
 from juno.adapters import ledgerio, writelog
+from juno.adapters.vaultview import DiskVault
 from juno.core import doctor_fit, packfit, packs, vaultfmt
 from tests.support.hooks import SID, HookCase
 from tests.support.write import WriteCase
@@ -199,3 +201,200 @@ class Fit(WriteCase):
         self.put(REL, profile(5))
         out = self.juno("doctor")[1]
         self.assertFalse([x for x in out.splitlines() if "pack fit" in x and "demo" in x])
+
+
+# Issue #85: the session-end or weekly run proposes the move itself; the user approves once.
+
+GENERIC = "- Run git status and check the branch before you push it to the repo · 2026-01-01"
+LINKED = "- Gotcha 01 alpha01 see [[notes/alpha-note]] for the long story · 2026-01-02"
+
+
+def pending_moves(case: WriteCase) -> list[dict[str, Any]]:
+    from juno.adapters import queues
+    from juno.core import candidates
+
+    return [i for i in queues.pending(case.cfg, queues.RULES) if candidates.is_overflow(i)]
+
+
+class Overflow(Base):
+    def propose(self) -> int:
+        from juno.adapters import overflowio
+
+        return overflowio.propose(self.cfg, "weekly")
+
+    def accept(self, cid: str) -> tuple[int, str]:
+        self.prompt(f"yes, move them: {cid}", "pid00009")
+        return self.juno("rule", "accept", cid)
+
+    def test_an_over_budget_section_yields_a_pending_move_with_files_and_triggers(self) -> None:
+        self.put(REL, profile())
+        cut = packfit.cut_lines(DiskVault(self.cfg), packs.Caps(), "demo", "Gotchas")
+        self.assertEqual(self.propose(), 1)
+        [item] = pending_moves(self)
+        groups = item["groups"]
+        self.assertEqual([x for g in groups for x in g["lines"]], cut)
+        for g in groups:
+            self.assertRegex(g["file"], r"^knowledge/demo-[a-z0-9-]+\.md$")
+            self.assertTrue(g["triggers"])
+            self.assertLessEqual(len(g["lines"]), 2)
+        self.assertIn("alpha01", groups[0]["triggers"])
+        out = self.ok("rule", "pending")
+        self.assertIn(f"{item['id']} · {REL} · move {len(cut)} Gotchas lines", out)
+        self.assertIn(f"to {groups[0]['file']} (triggers: ", out)
+        self.assertIn(line(1), out)
+        self.assertEqual(writelog.read(self.cfg), [])
+
+    def test_an_under_budget_section_yields_none(self) -> None:
+        self.put(REL, profile(5))
+        self.assertEqual(self.propose(), 0)
+        self.assertEqual(pending_moves(self), [])
+
+    def test_a_hidden_profile_is_skipped(self) -> None:
+        self.put(REL, "---\nvisibility: private\n---\n" + profile())
+        self.assertEqual(self.propose(), 0)
+        self.assertEqual(pending_moves(self), [])
+
+    def test_a_regrown_section_gets_no_second_open_proposal(self) -> None:
+        self.put(REL, profile())
+        self.assertEqual(self.propose(), 1)
+        first = pending_moves(self)[0]["id"]
+        self.put(REL, profile(36))
+        self.assertEqual(self.propose(), 0)
+        self.assertEqual([i["id"] for i in pending_moves(self)], [first])
+
+    def test_a_line_with_only_generic_triggers_stays_and_the_proposal_says_why(self) -> None:
+        self.put(REL, profile().replace(line(1), GENERIC))
+        self.assertEqual(self.propose(), 1)
+        [item] = pending_moves(self)
+        moved = [x for g in item["groups"] for x in g["lines"]]
+        self.assertNotIn(GENERIC, moved)
+        self.assertEqual(item["kept"][0]["line"], GENERIC)
+        self.assertIn("no specific trigger", item["kept"][0]["reason"])
+        self.assertIn("1 lines stay", str(item["rule"]))
+        self.assertIn(f"stays: {GENERIC} (no specific trigger", self.ok("rule", "pending"))
+        self.assertEqual(self.accept(str(item["id"]))[0], 0)
+        self.assertIn(GENERIC, self.get(REL))
+
+    def test_approval_moves_the_lines_keeps_links_and_undo_restores_byte_for_byte(self) -> None:
+        self.put("notes/alpha-note.md", "# alpha note\n")
+        self.put(REL, profile().replace(line(1), LINKED))
+        before = self.get(REL)
+        self.propose()
+        [item] = pending_moves(self)
+        code, out = self.accept(str(item["id"]))
+        self.assertEqual(code, 0, out)
+        groups = item["groups"]
+        self.assertIn(f"{sum(len(g['lines']) for g in groups)} Gotchas lines moved", out)
+        self.assertIn(LINKED, self.get(groups[0]["file"]))
+        for g in groups:
+            text = self.get(g["file"])
+            self.assertIn("triggers: [" + ", ".join(g["triggers"]), text)
+            self.assertIn("repos: [demo]\n", text)
+            for moved in g["lines"]:
+                self.assertIn(moved, text)
+                self.assertNotIn(moved, self.get(REL))
+        view = DiskVault(self.cfg)
+        pack = packs.render_pack(view, packs.Caps(), "repo", "demo", packs.all_cards(view))
+        self.assertLessEqual(len(pack), packs.Caps().pack_chars)
+        self.assertNotIn("Juno truncated", pack)
+        self.assertEqual(packfit.cut_lines(view, packs.Caps(), "demo", "Gotchas"), [])
+        self.assertEqual(self.ok("rule", "pending"), "Juno: no pending rule candidates.\n")
+        wid = out.split("(write ")[1].split(";")[0]
+        self.ok("undo", wid)
+        self.assertEqual(self.get(REL), before)
+        for g in groups:
+            self.assertFalse(os.path.exists(self.vp(g["file"])))
+
+    def test_approval_needs_the_user_to_choose_the_id(self) -> None:
+        self.put(REL, profile())
+        before = self.get(REL)
+        self.propose()
+        [item] = pending_moves(self)
+        self.refused("rule", "accept", str(item["id"]))
+        self.assertEqual(self.get(REL), before)
+        self.assertEqual(writelog.read(self.cfg), [])
+
+    def test_a_changed_line_refuses_the_move_and_writes_nothing(self) -> None:
+        self.put(REL, profile())
+        self.propose()
+        [item] = pending_moves(self)
+        changed = profile().replace(line(2), line(2).replace("alpha02", "beta02"))
+        self.put(REL, changed)
+        self.assertEqual(self.accept(str(item["id"]))[0], 2)
+        self.assertEqual(self.get(REL), changed)
+        self.assertEqual(writelog.read(self.cfg), [])
+
+    def test_the_weekly_report_and_the_session_end_run_queue_the_move(self) -> None:
+        from juno.adapters import learnio, ledgerio
+
+        self.put(REL, profile())
+        out = self.ok("report")
+        self.assertIn("1 Gotchas overflow moves proposed", out)
+        self.assertEqual(len(pending_moves(self)), 1)
+        self.ok("rule", "reject", str(pending_moves(self)[0]["id"]))
+        self.put(REL, profile(34))
+        result, _ = learnio.apply(self.cfg, ledgerio.fold(self.cfg, SID), None, "digest", [])
+        self.assertEqual(result["overflow_candidates"], 1)
+
+    def test_a_profile_back_under_budget_drops_its_open_move(self) -> None:
+        self.put(REL, profile())
+        self.propose()
+        self.put(REL, profile(5))
+        self.propose()
+        self.assertEqual(pending_moves(self), [])
+
+    def test_a_move_whose_line_was_edited_is_replaced_by_the_next_run(self) -> None:
+        self.put(REL, profile())
+        self.propose()
+        [old] = pending_moves(self)
+        self.put(REL, profile().replace(line(2), line(2).replace("alpha02", "beta02")))
+        self.assertEqual(self.propose(), 1)
+        [new] = pending_moves(self)
+        self.assertNotEqual(new["id"], old["id"])
+        self.assertEqual(self.accept(str(new["id"]))[0], 0)
+
+    def test_definition_of_done_a_6900_char_section_fits_after_the_weekly_run_and_approval(
+        self,
+    ) -> None:
+        self.put(REL, profile(16))
+        self.assertGreater(len(vaultfmt.section(self.get(REL), "Gotchas")), 6900)
+        weekly = {"JUNO_DISABLE": "1", "CLAUDE_CODE_SESSION_ID": "", "JUNO_TEST_INTERACTIVE": ""}
+        self.assertEqual(self.juno("report", env=weekly)[0], 0)
+        [item] = pending_moves(self)
+        self.assertEqual(self.accept(str(item["id"]))[0], 0)
+        view = DiskVault(self.cfg)
+        pack = packs.render_pack(view, packs.Caps(), "repo", "demo", packs.all_cards(view))
+        self.assertLess(len(pack), 4500)
+        self.assertNotIn("Juno truncated", pack)
+        out = self.juno("doctor")[1]
+        self.assertFalse([x for x in out.splitlines() if "pack fit" in x and "demo" in x])
+
+
+class OverflowInjection(HookCase):
+    def test_moved_lines_inject_when_their_trigger_matches(self) -> None:
+        from juno.adapters import overflowio, queues
+
+        self.write(REL, profile())
+        cfg = config.load(self.env)
+        overflowio.propose(cfg, "weekly")
+        [item] = queues.pending(cfg, queues.RULES)
+        env = dict(self.env, CLAUDE_CODE_SESSION_ID=SID, JUNO_TEST_INTERACTIVE="1")
+        ledgerio.append(
+            config.load(env),
+            SID,
+            {"ev": "prompt", "pid": "pid00001", "part": 0, "text": f"accept {item['id']}"},
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["rule", "accept", str(item["id"])], env), 0)
+        target = item["groups"][0]["file"]
+
+        def bash(command: str, tid: str) -> str:
+            payload = self.payload(
+                "PreToolUse", tool_name="Bash", tool_input={"command": command}, tool_use_id=tid
+            )
+            return self.context(self.hook("pre_tool_use", payload))
+
+        hit = bash("grep -rn alpha01 src", "t1")
+        self.assertIn(f"[Knowledge · {target}]", hit)
+        self.assertIn(line(1)[2:80], hit)
+        self.assertNotIn(f"[Knowledge · {target}]", bash("ls -la", "t2"))

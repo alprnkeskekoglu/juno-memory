@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import armsio, reportio
+from juno.adapters import armsio, overflowio, reportio, store
 from juno.cmd import arm, decay
 from juno.core import isoweek, report, reportfmt
 from juno.core.errors import Refused
@@ -48,8 +48,23 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     except TimeoutError:
         sys.stderr.write("Juno: refused: another report is running\n")
         return 2
+    queued = propose_overflow(cfg, now)
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True, default=str))
     else:
         print(f"Juno: weekly report {label} written to {rel}")
+        if queued:
+            print(
+                f"Juno: {queued} Gotchas overflow moves proposed (the pack cuts their lines); "
+                "see `juno rule pending`"
+            )
     return 0
+
+
+def propose_overflow(cfg: config.Config, now: float) -> int:
+    """The weekly run queues a move for each profile whose Gotchas the pack cuts (#85)."""
+    try:
+        return overflowio.propose(cfg, "weekly", now)
+    except Exception as exc:
+        store.log_error(cfg, "report.overflow", exc)
+        return 0

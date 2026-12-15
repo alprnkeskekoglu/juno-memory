@@ -387,3 +387,41 @@ class FitBlocks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverflowMove(unittest.TestCase):
+    """#85: after the planned Gotchas move, the pack fits and carries no cut marker."""
+
+    def test_after_the_move_the_pack_fits_without_a_cut_marker(self) -> None:
+        from juno.core import overflow, packfit
+
+        lines = [
+            f"- Gotcha {n:02d} tool{n:02d}x " + " ".join(f"word{n}{k}" for k in range(30))
+            for n in range(1, 31)
+        ]
+        view = vault()
+        view.files["projects/a.md"] = "# a\n\n## Gotchas\n" + "\n".join(lines) + "\n"
+        caps = Caps()
+        before = packs.render_pack(view, caps, "repo", "a", packs.all_cards(view))
+        self.assertIn("Juno truncated", before)
+
+        def vet(line: str) -> tuple[list[str], str]:
+            return [line.split()[3]], ""
+
+        plan = overflow.plan(view, caps, "a", vet, view.exists)
+        assert plan is not None
+        moved = [x for g in plan.groups for x in g.lines]
+        self.assertEqual(moved, packfit.cut_lines(view, caps, "a", "Gotchas"))
+        self.assertEqual(plan.kept, [])
+        view.files["projects/a.md"] = overflow.without_lines(view.files["projects/a.md"], moved)[0]
+        for g in plan.groups:
+            self.assertLessEqual(len(g.lines), overflow.PER_FILE)
+            view.files[g.file] = "---\ntriggers: [" + ", ".join(g.triggers) + "]\n---\n"
+            view.files[g.file] += "\n".join(g.lines) + "\n"
+        after = packs.render_pack(view, caps, "repo", "a", packs.all_cards(view))
+        self.assertLessEqual(len(after), caps.pack_chars)
+        self.assertNotIn("Juno truncated", after)
+        self.assertEqual(packfit.cut_lines(view, caps, "a", "Gotchas"), [])
+        for line in lines:
+            if line not in moved:
+                self.assertIn(line, after)

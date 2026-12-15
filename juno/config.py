@@ -153,6 +153,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
             "promote",
             "backfill",
             "procedures",
+            "overflow",
         ],
         "promote_days": 7,
         "promote_days_global": 14,

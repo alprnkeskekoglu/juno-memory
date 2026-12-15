@@ -5,13 +5,20 @@ from juno.core.vaultfmt import injected_rules, section
 
 Check = tuple[str, str, str]
 Cut = tuple[int, bool, bool]
+Move = tuple[str, int, int]  # a queued overflow move (#85): candidate id, lines, files
 
 
-def next_step(name: str, cut: Cut) -> str:
+def next_step(name: str, cut: Cut, move: Move | None = None) -> str:
     count, duplicates, ranked = cut
     rel = shlex.quote(f"projects/{name}.md")
     said = f"{count} Gotchas lines do not reach the session"
     said += " (positional estimate, ranked trim is on). " if ranked else ". "
+    if move:
+        cid, lines, files = move
+        return said + (
+            f"Juno proposed moving {lines} of them into {files} triggered knowledge files "
+            f"(candidate {cid}); after the user approves, `juno rule accept {cid}` moves them"
+        )
     if duplicates:
         return said + (
             f"Next: `juno consolidate {rel} --section Gotchas` lists the near-duplicates to merge"
@@ -29,6 +36,7 @@ def pack_fit_checks(
     pack_chars: int,
     subagent_chars: int,
     cuts: Mapping[str, Cut] | None = None,
+    moves: Mapping[str, Move] | None = None,
 ) -> list[Check]:
     out: list[Check] = []
     for name, text in sorted(profiles.items()):
@@ -39,7 +47,7 @@ def pack_fit_checks(
                 said += f"{pack_chars}; the oldest lines are cut. "
                 cut = (cuts or {}).get(name) if sec == "Gotchas" else None
                 if cut and cut[0]:
-                    said += next_step(name, cut)
+                    said += next_step(name, cut, (moves or {}).get(name))
                 else:
                     said += (
                         f"`juno consolidate {shlex.quote(f'projects/{name}.md')} --section {sec}` "

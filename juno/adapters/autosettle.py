@@ -178,6 +178,27 @@ def staged_write(p: Pass, item: Item) -> str | None:
     return WROTE if state == "accepted" else HELD
 
 
+def overflow_move(p: Pass, item: Item) -> str | None:
+    """A Gotchas overflow move (#85): the profile write and its knowledge files, one run row each
+    and one settled approval. Every check runs again; a refusal writes nothing."""
+    from juno.adapters import overflowio  # late: heavy, only for this kind
+
+    extra: dict[str, object] = {
+        "actor": autonomy.ACTOR,
+        "run": p.run,
+        "auto_kind": "overflow",
+        "candidate": item["id"],
+    }
+    res, _ = overflowio.apply(
+        p.cfg, p.seg, item, gate.auto_evidence("overflow", item), extra, engine=True
+    )
+    if not res.changed:
+        return None
+    p.counts["overflow"] = p.counts.get("overflow", 0) + 1
+    p.left -= 1
+    return WROTE
+
+
 def learn_pref(p: Pass, item: Item) -> str | None:
     """A rule candidate quoting a sentence the user typed becomes a learned preference (CONTEXT
     only, adapters/prefsio.py); it never becomes a rule here."""
@@ -189,6 +210,8 @@ def rule_kind(item: Item) -> str:
         return "staged"
     if candidates.is_triggers(item):
         return "triggers"
+    if candidates.is_overflow(item):
+        return "overflow"
     return "import" if candidates.in_import_batch(item) else "prefs"
 
 
@@ -260,6 +283,7 @@ def run_pass(cfg: config.Config, seg: Segment) -> Pass | None:
         (queues.THREADS, {"threads": thread}, lambda _: "threads"),
         (queues.RULES, {"triggers": triggers}, rule_kind),
         (queues.RULES, {"staged": staged_write}, rule_kind),
+        (queues.RULES, {"overflow": overflow_move}, rule_kind),
         (queues.RULES, {"prefs": learn_pref}, rule_kind),
     ]
     for queue, handlers, kind in plan:

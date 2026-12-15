@@ -3,8 +3,9 @@
 Kinds: `triggers` (knowledge trigger proposals), `import` (native-memory candidates), `threads`
 (thread close suggestions), `staged` (refused writes whose evidence was already anchored: refused
 for the run cap or a busy vault), `prefs` (a rule candidate quoting a sentence the user typed is
-noted as a learned preference, CONTEXT only) and `promote` (a preference the user was shown and
-kept becomes a rule). `backfill` is a name only: its queue does not exist yet. A rule candidate
+noted as a learned preference, CONTEXT only), `promote` (a preference the user was shown and
+kept becomes a rule) and `overflow` (the Gotchas lines a repo pack cuts move into triggered
+knowledge files, #85). `backfill` is a name only: its queue does not exist yet. A rule candidate
 is never accepted as a rule directly: the user is asked, or it goes through `prefs` first."""
 
 import os
@@ -14,8 +15,18 @@ from typing import Any
 
 from juno.core import fold
 
-KINDS = ("triggers", "import", "threads", "staged", "prefs", "promote", "backfill", "procedures")
-SETTLED = ("triggers", "import", "threads", "staged", "prefs", "promote")
+KINDS = (
+    "triggers",
+    "import",
+    "threads",
+    "staged",
+    "prefs",
+    "promote",
+    "backfill",
+    "procedures",
+    "overflow",
+)
+SETTLED = ("triggers", "import", "threads", "staged", "prefs", "promote", "overflow")
 ACTOR = "auto"
 RUN_PREFIX = "auto-"
 EVIDENCE_PREFIX = "auto:"

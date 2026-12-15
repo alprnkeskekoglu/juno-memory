@@ -128,7 +128,29 @@ def literal_run_id(case: WriteCase) -> None:
     )
 
 
+OVERFLOW_ID = "r0f0f0f"
+
+
+def queued_overflow(case: WriteCase) -> None:
+    """#85: the weekly run queued the Gotchas move; the user chose its id."""
+    from juno.adapters import overflowio, queues
+    from tests.test_gotchas_fit import profile
+
+    case.put("projects/alpha.md", profile())
+    overflowio.propose(case.cfg, "weekly")
+    queues.update(case.cfg, queues.RULES, lambda q: q[0].update(id=OVERFLOW_ID))
+    case.prompt(f"yes, move them: {OVERFLOW_ID}", "pid00009")
+
+
 EXTRA_ROWS = (
+    Row(
+        "overflow move",
+        "juno rule accept",
+        "pack fit",
+        "juno rule accept",
+        ("rule", "accept", OVERFLOW_ID),
+        queued_overflow,
+    ),
     Row(
         "iris sentence",
         "juno job",

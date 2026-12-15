@@ -293,13 +293,76 @@ class Switches(Case):
                 "promote",
                 "backfill",
                 "procedures",
+                "overflow",
             ],
         )
         self.assertEqual(
             set(autonomy.SETTLED),
-            {"triggers", "import", "threads", "staged", "prefs", "promote"},
+            {"triggers", "import", "threads", "staged", "prefs", "promote", "overflow"},
         )
         self.assertEqual(autonomy.enabled_kinds(False, autonomy.KINDS), ())
+
+
+class Overflow(Case):
+    """#85: a queued Gotchas overflow move is applied at the start, reported and undone."""
+
+    REL = "projects/demo.md"
+
+    def setUp(self) -> None:
+        super().setUp()
+        from juno.adapters import overflowio
+        from tests.test_gotchas_fit import profile
+
+        self.write(self.REL, profile())
+        self.before = self.read(self.REL)
+        self.assertEqual(overflowio.propose(self.cfg(), "session-end"), 1)
+        [self.item] = queues.pending(self.cfg(), queues.RULES)
+
+    def files(self) -> list[str]:
+        return [str(g["file"]) for g in self.item["groups"]]
+
+    def test_the_move_is_applied_reported_with_an_undo_id_and_undone_byte_for_byte(self) -> None:
+        text = self.start()
+        rows = self.writes()
+        self.assertEqual(len(rows), 1 + len(self.files()))
+        parent = rows[0]
+        self.assertEqual((parent["verb"], parent["file"]), ("move", self.REL))
+        self.assertEqual({r["actor"] for r in rows}, {"auto"})
+        self.assertEqual({r["run"] for r in rows}, {parent["run"]})
+        self.assertEqual({r.get("link") for r in rows[1:]}, {parent["id"]})
+        self.assertEqual(parent["evidence"], f"auto:overflow:{self.item['id']}")
+        self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "accepted"})
+        self.assertEqual(self.status()["auto"]["kinds"], {"overflow": 1})
+        self.assertIn("(overflow 1)", text)
+        self.assertIn(f"juno undo --run {parent['run']}", text)
+        for rel in self.files():
+            self.assertTrue(os.path.exists(self.vp(rel)))
+        self.assertNotEqual(self.read(self.REL), self.before)
+        code, out = self.verb("undo", "--run", parent["run"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.read(self.REL), self.before)
+        for rel in self.files():
+            self.assertFalse(os.path.exists(self.vp(rel)))
+
+    def test_a_move_whose_lines_changed_stays_pending_and_writes_nothing(self) -> None:
+        line = self.item["groups"][0]["lines"][0]
+        self.write(self.REL, self.before.replace(line, line + " edited"))
+        self.start()
+        self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "pending"})
+        self.assertEqual(self.writes(), [])
+
+    def test_a_target_file_made_since_keeps_the_move_pending(self) -> None:
+        self.write(self.files()[-1], "# mine\n")
+        self.start()
+        self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "pending"})
+        self.assertEqual(self.read(self.REL), self.before)
+        self.assertEqual(self.writes(), [])
+
+    def test_without_the_kind_the_move_waits_for_the_user(self) -> None:
+        self.set_config('[autonomy]\nkinds = ["triggers"]\n')
+        self.assertNotIn("Juno settled", self.start())
+        self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "pending"})
+        self.assertEqual(self.read(self.REL), self.before)
 
 
 class Imports(Case):

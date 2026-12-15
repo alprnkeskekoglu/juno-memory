@@ -17,6 +17,7 @@ DAY = 86400
 
 TRIGGERS_KIND = "triggers"
 STAGED_KIND = "staged"
+OVERFLOW_KIND = "overflow"
 STAGED_DAYS = 7
 PROPOSE_BATCH = "triggers-propose"
 PROPOSE_MAX = 200
@@ -46,6 +47,37 @@ def is_triggers(item: Item) -> bool:
 
 def is_staged(item: Item) -> bool:
     return item.get("kind") == STAGED_KIND
+
+
+def is_overflow(item: Item) -> bool:
+    return item.get("kind") == OVERFLOW_KIND
+
+
+def overflow_id(rel: str, lines: list[str]) -> str:
+    return digest_id("r", OVERFLOW_KIND, rel, *lines)
+
+
+def add_overflow(queue: list[Item], item: Item) -> str:
+    """Queue one Gotchas overflow move (#85): "queued", "open" (the profile already has a pending
+    one, even when its section grew since) or "known" (this very move was decided before)."""
+    rel = item["file"]
+    if any(is_overflow(i) and i.get("file") == rel for i in pending(queue)):
+        return "open"
+    if any(i["id"] == item["id"] and i.get("status") in ("accepted", "rejected") for i in queue):
+        return "known"
+    queue[:] = [i for i in queue if i["id"] != item["id"]]
+    queue.append(item)
+    return "queued"
+
+
+def stale_overflow(queue: list[Item], current: set[str], now: float) -> int:
+    """Pending overflow moves of profiles that are no longer over the budget: gone."""
+    gone = 0
+    for item in pending(queue):
+        if is_overflow(item) and item.get("file") not in current:
+            item.update(status="gone", decided_t=now)
+            gone += 1
+    return gone
 
 
 HELD_DAYS = 14
@@ -156,7 +188,10 @@ def ordinary_pending(items: list[Item]) -> list[Item]:
     return [
         i
         for i in pending(items)
-        if not in_import_batch(i) and not in_proposal_batch(i) and not is_staged(i)
+        if not in_import_batch(i)
+        and not in_proposal_batch(i)
+        and not is_staged(i)
+        and not is_overflow(i)
     ]
 
 
@@ -289,6 +324,14 @@ def rules_nudge(items: list[Item]) -> str:
             said = (
                 f"- {item['id']} · {item.get('file')} · {item.get('rule')} · proposed from the "
                 "file's title and body, not from a prompt"
+            )
+            lines.append(clip(inject.neutralize(said), 600))
+            continue
+        if is_overflow(item):
+            said = (
+                f"- {item['id']} · {item.get('file')} · {item.get('rule')} · proposed because the "
+                "section is over the pack budget, not from a prompt; `juno rule pending` lists "
+                "the lines, files and triggers"
             )
             lines.append(clip(inject.neutralize(said), 600))
             continue
