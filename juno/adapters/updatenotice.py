@@ -125,9 +125,7 @@ def cards_pending(cfg: config.Config) -> bool:
 def decisions_pending(cfg: config.Config) -> bool:
     from juno.adapters import decisionmoveio
 
-    if not os.path.isdir(os.path.join(cfg.vault, "decisions")):
-        return False
-    plan = decisionmoveio.plan_for(cfg)
+    plan = decisionmoveio.plan_for(cfg)  # acknowledgements move even with no folder left
     return bool(plan.moves or plan.drops or decisionmoveio.acks_to_move(cfg, plan))
 
 
