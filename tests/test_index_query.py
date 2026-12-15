@@ -305,7 +305,7 @@ class QueryNoise(VaultCase):
             core.TICKET_SCORE, [r["score"] for r in self.search("ABC-2222220 maestro")]
         )
 
-    def test_urls_are_not_searched(self) -> None:
+    def test_url_words_never_match_one_by_one(self) -> None:
         self.assertEqual(
             self.paths(
                 "https://dispatcher-example.slack.com/archives/D0AAAAAAAAA/p1792659366028639"
@@ -313,7 +313,8 @@ class QueryNoise(VaultCase):
             [],
         )
         self.assertEqual(self.paths("bak www.example.com/archives"), [])
-        self.assertEqual(core.query_tokens("see https://a.b/c?x=1 now"), ["see", "now"])
+        terms = core.query_terms("see https://a.b/c?x=1 now")
+        self.assertEqual((terms.words, terms.urls), (["see", "now"], ["a", "c"]))
 
     def test_stub_cards_never_match(self) -> None:
         self.write(

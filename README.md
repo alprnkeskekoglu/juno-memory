@@ -435,7 +435,7 @@ Work as usual; Juno runs in the background. When you want something from it:
 
 | You want to | Do |
 |---|---|
-| find past work | ask in your own words ("what did we decide on X?"), `/juno <question>` in Claude, or `juno search <words>` (with the `tr` or `multi` preset, Turkish words also search their English glossary terms, and the added terms are printed) |
+| find past work | ask in your own words ("what did we decide on X?"), `/juno <question>` in Claude, or `juno search <words>` (with the `tr` or `multi` preset, Turkish words also search their English glossary terms, and the added terms are printed; a dotted name such as `config.toml` or `v1.2.3`, or a URL's host, ranks the notes that write it that way first) |
 | make search know your own words | `juno glossary add "auth = authentication = login" --evidence "<your words>"` (`juno glossary list`, `juno glossary remove N --evidence "<your words>"`): each line of `glossary.md` is a synonym group, so one of its words also searches the others. Juno also learns groups at session end: when a search wording found nothing and the next one did, or you named a thing with another word than the notes use, it adds up to 3 checked groups (`juno undo --run <id>` takes them back, `[glossary] learn = false` turns it off) |
 | teach Claude a workflow | `/juno:learn` after it worked (or with notes, a URL or a folder), then `/juno-<slug>` to repeat it |
 | see and manage procedures | `juno procedures list`, `pin`, `archive`, `restore`, `merges` |

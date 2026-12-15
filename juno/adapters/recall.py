@@ -10,7 +10,7 @@ import re
 
 from juno import config
 from juno.adapters import store
-from juno.core import glossary
+from juno.core import fold, glossary
 
 TOP = 3
 HEAD = (
@@ -20,15 +20,25 @@ HEAD = (
     "search. Search only if they do not settle it."
 )
 TR_PAST = r"\w+(?:m[ıiuü]şt[ıiuü]k?|[ıiuü]?yord[uü]k?|y?[dt][ıiuü]k?\?|[ıiuü]?yd[ıiuü]k?)"  # noqa: RUF001
-RECALL_RE = re.compile(
-    r"(?i)(?:^/juno\b|\b(?:geçen (?:sefer|hafta|ay)|daha önce|en son|hatırl\w*|ne karar\w*|"  # noqa: RUF001
+CUES = (
+    r"geçen (?:sefer|hafta|ay)|daha önce|en son|hatırl\w*|ne karar\w*|"  # noqa: RUF001
     r"neydi|nasıldı|kararımız|last time|did we|we decided|remind me|what was|how did we|"  # noqa: RUF001
-    r"earlier we|previously)\b|\b" + TR_PAST + r"(?!\w))"
+    r"earlier we|previously"
 )
+RECALL_RE = re.compile(r"(?i)(?:^/juno\b|\b(?:" + CUES + r")\b|\b" + TR_PAST + r"(?!\w))")
+CUE_RE = re.compile(r"(?i)\b(?:" + CUES + r")\b")
 
 
 def is_recall(text: str) -> bool:
     return bool(RECALL_RE.search(text))
+
+
+def dropped(cfg: config.Config, typed: str, preset: str) -> set[str]:
+    """The folded words recall leaves out of its search (#1235): the cue words this prompt
+    holds and the configured stopwords. A past-tense verb that made the prompt a recall prompt
+    stays: it often names what was done (`çözmüştük`)."""
+    cues = (w for m in CUE_RE.finditer(typed) for w in m.group().split())
+    return {fold.fold(w, preset) for w in (*cues, *cfg.language_list("stopwords"))}
 
 
 def block(cfg: config.Config, typed: str, budget: int) -> str:
@@ -49,7 +59,9 @@ def block(cfg: config.Config, typed: str, budget: int) -> str:
     found = userglossary.expand(glossaryio.load(cfg), query, preset, english)
     query = " ".join([query, *english, *(t for terms in found.values() for t in terms)])
     try:
-        hits = indexquery.search(db, query, limit=TOP, spread=True, preset=preset)
+        hits = indexquery.search(
+            db, query, limit=TOP, spread=True, preset=preset, drop=dropped(cfg, typed, preset)
+        )
     except (sqlite3.Error, OSError, ValueError) as exc:
         store.log_error(cfg, "recall", exc)
         return ""
