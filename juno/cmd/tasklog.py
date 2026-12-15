@@ -20,7 +20,7 @@ def clean_row(cfg: config.Config, section: object, key: object, line: object) ->
     if not (isinstance(section, str) and isinstance(key, str) and isinstance(line, str)):
         raise Refused("section, key and line must be strings", FORMAT)
     taskdigest.check_section(section)
-    taskdigest.check_key(key)
+    key = taskdigest.check_key(key)
     taskdigest.check_text(line)
     return Row(section, key, gate.scan_line(cfg, line, "line", writegate.TASK_LINE_MAX))
 

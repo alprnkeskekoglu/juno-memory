@@ -218,7 +218,7 @@ class Validation(LogCase):
             self.refused(bad, "a", "some text here", "section")
 
     def test_key_rules(self) -> None:
-        for bad in ("Upper", "-lead", "a b", "k" * 41, ""):
+        for bad in ("-lead", "a b", "ac 1", "ac/1", "\u212a1", "k" * 41, ""):
             self.refused("Plan", bad, "some text here", "key")
 
     def test_text_rules(self) -> None:
@@ -249,6 +249,72 @@ class Validation(LogCase):
     def test_needs_either_form(self) -> None:
         self.assertEqual(self.log()[0], 2)
         self.assertEqual(self.log("--section", "Plan")[0], 2)
+
+
+class KeyCase(LogCase):
+    """Keys that differ only in case are one key, stored lowercase (#88)."""
+
+    def criteria(self) -> list[str]:
+        return self.task().split("## Criteria\n")[1].split("\n\n")[0].rstrip("\n").split("\n")
+
+    def test_single_row_upper_key_is_stored_lowercase(self) -> None:
+        self.put("tasks/ABC-100.md", HAND)
+        code, out = self.one("Criteria", "AC1", "first criterion text")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.criteria(), [f"- [ac1] first criterion text · {TODAY}"])
+
+    def test_batch_row_upper_key_is_stored_lowercase(self) -> None:
+        self.put("tasks/ABC-100.md", HAND)
+        rows = [
+            {"section": "Criteria", "key": "AC1", "line": "first criterion text"},
+            {"section": "Tests", "key": "Case-12", "line": "case twelve passed"},
+        ]
+        code, out = self.log("--batch-file", self.batch(rows))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.criteria(), [f"- [ac1] first criterion text · {TODAY}"])
+        self.assertIn(f"## Tests\n- [case-12] case twelve passed · {TODAY}\n", self.task())
+
+    def test_upper_key_updates_the_existing_row_and_undo_restores_it(self) -> None:
+        self.put("tasks/ABC-100.md", HAND)
+        self.assertEqual(self.one("Criteria", "ac1", "first criterion text")[0], 0)
+        self.assertEqual(self.one("Criteria", "ac2", "second criterion text")[0], 0)
+        before = self.task()
+        code, out = self.one("Criteria", "AC1", "first criterion reworded")
+        self.assertEqual(code, 0, out)
+        self.assertIn("(0 added, 1 replaced;", out)
+        self.assertEqual(
+            self.criteria(),
+            [
+                f"- [ac1] first criterion reworded · {TODAY}",
+                f"- [ac2] second criterion text · {TODAY}",
+            ],
+        )
+        self.assertEqual(self.juno("undo", self.wid(out))[0], 0)
+        self.assertEqual(self.task(), before)
+
+    def test_lowercase_key_is_kept_byte_for_byte(self) -> None:
+        self.assertEqual(self.one("Plan", "k-1.x_y", "some text here")[0], 0)
+        self.assertIn(f"- [k-1.x_y] some text here · {TODAY}", self.task())
+
+    def test_case_variants_in_one_batch_are_a_repeated_pair(self) -> None:
+        self.put("tasks/ABC-100.md", HAND)
+        rows = [
+            {"section": "Criteria", "key": "ac1", "line": "first criterion text"},
+            {"section": "Criteria", "key": "AC1", "line": "first criterion again"},
+        ]
+        code, out = self.log("--batch-file", self.batch(rows))
+        self.assertEqual(code, 2, out)
+        self.assertIn("row 2", out)
+        self.assertEqual(self.task(), HAND)
+
+    def test_invalid_characters_are_still_refused(self) -> None:
+        self.put("tasks/ABC-100.md", HAND)
+        for bad in ("ac 1", "ac/1", "AC/1"):
+            code, out = self.one("Criteria", bad, "first criterion text")
+            self.assertEqual(code, 2, out)
+            self.assertIn("key", out)
+        self.assertEqual(self.task(), HAND)
+        self.assertEqual(self.writes(), 0)
 
 
 class Evidence(LogCase):

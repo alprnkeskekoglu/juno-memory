@@ -140,6 +140,22 @@ class HandSession(TicketCase):
         self.assertIn("created: ", text)
         self.assertNotIn("status:", text)
 
+    def test_upper_case_keys_from_the_model_are_stored_lowercase(self) -> None:
+        self.session()
+        data = extract(
+            line("Criteria", "AC1", AC1, "sums to the original charge to the cent"),
+            line("Criteria", "AC2", AC2, "Currencies with zero decimals"),
+            line("Tests", "Outcome", OUTCOME, "4 cases passed, 1 blocked"),
+        )
+        row = self.go(data)
+        self.assertEqual(self.sections(row)["ticket"], "ok", row)
+        self.assertNotIn("key", row["ticket"].get("dropped", {}))
+        today = self.today()
+        self.assertEqual(
+            self.body("Criteria"), [f"- [ac1] {AC1} · {today}", f"- [ac2] {AC2} · {today}"]
+        )
+        self.assertEqual(self.body("Tests"), [f"- [outcome] {OUTCOME} · {today}"])
+
     def test_cause_section_only_when_given(self) -> None:
         self.session()
         cause = "Rounding per line item before summing, introduced by https://github.com/acme/billing-api/pull/12"

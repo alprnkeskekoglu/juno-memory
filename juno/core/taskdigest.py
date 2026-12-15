@@ -30,12 +30,15 @@ def check_section(name: str) -> str:
 
 
 def check_key(key: str) -> str:
-    if not KEY_RE.fullmatch(key):
+    """The key in lowercase: keys that differ only in case are one key (`AC1` is `ac1`).
+    Non-ASCII is refused before lowering, as `lower()` maps some of it onto ASCII letters."""
+    low = key.lower()
+    if not (key.isascii() and KEY_RE.fullmatch(low)):
         raise Refused(
-            f"key {key!r} must be 1-40 lowercase letters, digits, '.', '_' or '-', "
-            "starting with a letter or digit"
+            f"key {key!r} must be 1-40 ASCII letters, digits, '.', '_' or '-', "
+            "starting with a letter or digit (stored lowercase)"
         )
-    return key
+    return low
 
 
 def check_text(text: str) -> None:
