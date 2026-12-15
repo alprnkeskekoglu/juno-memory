@@ -1,8 +1,10 @@
 import json
 import os
 import unittest
+from unittest import mock
 
 from juno.adapters import queues
+from juno.cmd import backlog as backlog_cmd
 from tests.support.write import WriteCase
 
 QUOTE = "put the invoice export cleanup on my work list for next week"
@@ -114,18 +116,21 @@ class Add(BacklogCase):
         outside = os.path.join(self.sb.root, "elsewhere.md")
         with open(outside, "w", encoding="utf-8") as handle:
             handle.write(BODY)
-        code, out = self.juno(
-            "backlog",
-            "add",
-            "--quote",
-            QUOTE,
-            "--title",
-            "Outside body",
-            "--priority",
-            "p1",
-            "--body-file",
-            outside,
-        )
+        # On Linux the sandbox itself sits under /tmp, so a stand-in takes the /tmp root's place.
+        roots = [os.path.join(self.sb.root, "tmp"), os.path.realpath(self.sb.state)]
+        with mock.patch.object(backlog_cmd, "body_roots", lambda cfg: roots):
+            code, out = self.juno(
+                "backlog",
+                "add",
+                "--quote",
+                QUOTE,
+                "--title",
+                "Outside body",
+                "--priority",
+                "p1",
+                "--body-file",
+                outside,
+            )
         self.assertEqual(code, 2)
         self.assertIn("/tmp or the Juno state dir", out)
         self.assertEqual(self.add(body=BODY.replace("## Why", "## Reason"))[0], 2)
