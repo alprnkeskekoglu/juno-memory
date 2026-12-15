@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from juno import config
-from juno.adapters import cardwrite, knowledgetriggers, learnkinds, store, usageio
+from juno.adapters import cardwrite, knowledgetriggers, learnkinds, overflowio, store, usageio
 from juno.adapters.learnkinds.base import STATE_TAIL, Ctx
 from juno.core import extract, extract_prompt
 from juno.core.ledger import Segment
@@ -101,6 +101,10 @@ def apply(
         commands=commands or [],
     )
     ctx.result["run"] = ctx.run
+    try:
+        ctx.result["overflow_candidates"] = overflowio.propose(cfg, "session-end", ctx.now)
+    except Exception as exc:
+        store.log_error(cfg, "card-learn.overflow", exc)
     sections = dict.fromkeys(learnkinds.KEYS, "none")
     ctx.result["extract_error"] = None
     try:

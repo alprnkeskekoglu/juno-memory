@@ -13,11 +13,11 @@ from juno.core import (
     privacy,
     rulepolicy,
     topics,
-    vaultfmt,
     writegate,
 )
 from juno.core.errors import CAP, CONFLICT, EVIDENCE, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
+from juno.core.overflow import moved_provenance
 
 URL_RE = re.compile(r"^https?://[^\s·]{4,200}$")
 MAX_URLS = 2
@@ -144,23 +144,6 @@ def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
 
     queues.update(cfg, queues.RULES, settle)
     return gateio.report(res, "triggers set in")
-
-
-# The line's own date: a ` · YYYY-MM-DD` field, never a date written inside its text.
-LINE_DATE_RE = re.compile(r" · (20\d\d-[01]\d-[0-3]\d)(?= · |$)")
-
-
-def moved_provenance(
-    profile: list[str], moved: list[str], src: str, today: str
-) -> tuple[str, str, list[str]]:
-    """valid_from, verified and sources of a file made from moved Gotchas lines: the lines keep
-    the age and provenance they had in the profile (a move is not a new check)."""
-    fields, _ = vaultfmt.parse_frontmatter("\n".join(profile))
-    verified = vaultfmt.field_str(fields, "verified") or today
-    dates = [d for line in moved for d in LINE_DATE_RE.findall(line.rstrip())]
-    valid_from = min([*dates, verified])
-    sources = [*vaultfmt.field_items(fields, "sources"), src]
-    return valid_from, verified, list(dict.fromkeys(x for x in sources if x))
 
 
 def do_move(cfg: config.Config, args: argparse.Namespace) -> int:

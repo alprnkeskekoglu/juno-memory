@@ -388,6 +388,11 @@ def do_pending(cfg: config.Config, args: argparse.Namespace) -> int:
                 f"{i['id']} · {i.get('file')} · {i.get('rule')} · src: proposed from the file"
             )
             continue
+        if candidates.is_overflow(i):
+            from juno.core import overflow  # late: overflow only
+
+            lines += overflow.pending_lines(i)
+            continue
         topic = f" (new topic, triggers: {', '.join(i['triggers'])})" if i.get("triggers") else ""
         src = (
             f"src: {i.get('source')} (native memory, batch {nativememory.BATCH})"
@@ -531,6 +536,10 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
                 for item in items:
                     if candidates.is_triggers(item):
                         said.append(accept_triggers(cfg, item))
+                    elif candidates.is_overflow(item):
+                        from juno.adapters import overflowio  # late: overflow only
+
+                        said.append(overflowio.accept(cfg, seg, item))
                     else:
                         done.append((item, accept_one(cfg, item)))
                     queues.mark([item], "accepted", time.time())

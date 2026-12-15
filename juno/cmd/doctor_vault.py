@@ -224,6 +224,7 @@ def vault_checks(cfg: config.Config) -> list[Check]:
         cfg.get_int("caps", "pack_chars"),
         cfg.get_int("caps", "subagent_global_rules_chars"),
         gotchas_cuts(cfg, view, sorted(profiles)),
+        overflow_moves(cfg),
     )
     out += index_checks(cfg)
     resolution = retire.resolve(scan_metas(cfg.vault, unreadable))
@@ -255,6 +256,19 @@ def gotchas_cuts(
         items = [(n, x) for n, x in enumerate(body.splitlines(), 1) if x.startswith("- ")]
         cut = packfit.cut_lines(view, caps, name, "Gotchas")
         found[name] = (len(cut), bool(consolidate.near_groups(items, preset)), ranked)
+    return found
+
+
+def overflow_moves(cfg: config.Config) -> dict[str, doctor_fit.Move]:
+    """Profile name -> the queued Gotchas overflow move for it (#85)."""
+    found: dict[str, doctor_fit.Move] = {}
+    for item in queues.pending(cfg, queues.RULES):
+        rel = str(item.get("file") or "")
+        if not candidates.is_overflow(item) or not rel.startswith("projects/"):
+            continue
+        groups = [g for g in item.get("groups") or [] if isinstance(g, dict)]
+        lines = sum(len(g.get("lines") or []) for g in groups)
+        found[rel[len("projects/") : -len(".md")]] = (str(item["id"]), lines, len(groups))
     return found
 
 
