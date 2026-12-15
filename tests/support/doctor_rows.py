@@ -149,10 +149,31 @@ def glossary(text: str) -> Setup:
     return setup
 
 
+def skills_over_budget(case: WriteCase) -> None:
+    """A tested procedure exported model-invocable, then a budget its listing no longer fits."""
+    from juno.adapters import skillsync
+
+    case.put(
+        "procedures/deploy.md",
+        "---\ntitle: Deploy staging\nupdated: 2026-01-01\nsource: abcd1234\nverified: test\n---"
+        "\n\n## Steps\n\n1. Run make deploy-staging\n2. Run ./scripts/smoke.sh\n",
+    )
+    skillsync.reconcile(case.cfg)
+    case.set_config("[skills]\nlisting_chars = 10")
+
+
 GLOSSARY_REMOVE = ("glossary", "remove", "2", "--evidence", QUOTE)
 
 
 EXTRA_ROWS = (
+    Row(
+        "skill listing",
+        "juno procedures sync",
+        "skills",
+        "over the 10 of",
+        ("procedures", "sync"),
+        skills_over_budget,
+    ),
     Row(
         "overflow move",
         "juno rule accept",

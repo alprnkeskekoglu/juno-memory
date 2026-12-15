@@ -118,6 +118,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "export": True,
         "max_exported": 24,
         "description_chars": 200,
+        "listing_chars": 2500,
         "model_invocation": "earned",
     },
     "recall": {"auto": True},
@@ -478,6 +479,24 @@ class Config:
         return roots[:1]
 
 
+RANGES: dict[tuple[str, str], tuple[int, int]] = {
+    ("skills", "max_exported"): (1, 50),
+    ("skills", "description_chars"): (60, 500),
+    ("skills", "listing_chars"): (0, 20000),
+}
+
+
+def clamp(values: dict[str, dict[str, Any]], warnings: list[str]) -> None:
+    for (section, key), (low, high) in RANGES.items():
+        value = values[section][key]
+        if not low <= value <= high:
+            values[section][key] = min(max(value, low), high)
+            warnings.append(
+                f"config: {section}.{key} {value} is out of range {low}-{high}; "
+                f"{values[section][key]} used"
+            )
+
+
 def merge_values(
     data: Mapping[str, Any], warnings: list[str]
 ) -> tuple[dict[str, dict[str, Any]], set[tuple[str, str]]]:
@@ -504,6 +523,7 @@ def merge_values(
     if values["language"]["reply"] not in replylang.SETTINGS:
         warnings.append("config: language.reply is unknown; 'auto' used")
         values["language"]["reply"] = "auto"
+    clamp(values, warnings)
     return values, explicit
 
 

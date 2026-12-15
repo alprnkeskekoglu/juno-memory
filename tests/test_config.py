@@ -22,7 +22,8 @@ handoff.timeout_seconds handoff.digest_chars handoff.ticket_chars handoff.extrac
 procedures.min_grounded procedures.grounded_share procedures.review_fails
 procedures.retire_runs procedures.stale_days procedures.archive_days procedures.review_days
 procedures.max_active
-skills.export skills.max_exported skills.description_chars skills.model_invocation
+skills.export skills.max_exported skills.description_chars skills.listing_chars
+skills.model_invocation
 recall.auto greeting.show glossary.learn
 threads.scan threads.stale_days threads.keep_days threads.gh threads.gh_owner threads.gh_calls
 threads.gh_timeout_seconds triggers.stoplist triggers.warn_share triggers.refuse_share triggers.min_prompts links.linked_block keys.weight keys.model packs.purpose packs.ranked_trim decay.window_days
