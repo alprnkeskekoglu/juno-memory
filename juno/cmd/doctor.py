@@ -3,6 +3,7 @@ import json
 import os
 import stat
 import subprocess
+import time
 import tomllib
 from collections.abc import Mapping
 from typing import Any
@@ -10,8 +11,8 @@ from typing import Any
 from juno import config, paths
 from juno.adapters import fs, interpreter, keysbackfill, ledgerio, store, vault, voiceimport
 from juno.cmd import common, doctor_vault, init, write
+from juno.core import dashboard_learning, interp, migrate, replylang, settings_merge, shim, tomlio
 from juno.core import doctor_summary as ds
-from juno.core import interp, migrate, settings_merge, shim, tomlio
 
 Check = tuple[str, str, str]
 KEYS_COVERAGE = 0.8
@@ -343,6 +344,27 @@ def check_output_style(cfg: config.Config, settings: str) -> list[Check]:
     ]
 
 
+def check_reply_language(cfg: config.Config) -> list[Check]:
+    """How often the Stop hook found a reply outside `[language] reply` in 7 days."""
+    want = cfg.reply_language()
+    if not want:
+        return []
+    lang = replylang.name(want)
+    drifts = dashboard_learning.ledger_events(cfg.state, time.time(), "lang_drift")
+    if not drifts:
+        return [
+            ("PASS", "reply language", f"replies are checked for {lang}; none flagged in 7 days")
+        ]
+    return [
+        (
+            "INFO",
+            "reply language",
+            f"{drifts} replies in 7 days were not in {lang}; each got a one-line reminder on "
+            "the next prompt ([language] reply)",
+        )
+    ]
+
+
 def collect(args: argparse.Namespace, cfg: config.Config) -> list[Check]:
     first = check_interpreter(cfg)
     if first[0][0] == "FAIL" and "needs Python" in first[0][2]:
@@ -363,6 +385,7 @@ def collect(args: argparse.Namespace, cfg: config.Config) -> list[Check]:
         out += check_stale(cfg)
         out += check_iris(cfg)
         out += voiceimport.doctor_line(cfg)
+        out += check_reply_language(cfg)
     return out
 
 

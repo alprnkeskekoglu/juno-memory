@@ -3,7 +3,7 @@ from typing import Any
 from juno import config, hookcore
 from juno.adapters import ledgerio, recall, repos, shadowio, status, store, topicsio, voiceio
 from juno.adapters.vaultview import DiskVault
-from juno.core import correctioncue, fold, inject, pinned, prompts
+from juno.core import correctioncue, fold, inject, pinned, prompts, replylang
 from juno.core.ledger import Segment
 from juno.core.redact import chunks, redact
 from juno.handlers import delivery
@@ -79,6 +79,15 @@ def pins_for(cfg: config.Config, seg: Segment) -> str:
     )
 
 
+def lang_line(cfg: config.Config, seg: Segment) -> str:
+    """Once per drift the Stop hook logged: ask for the expected reply language."""
+    want = seg.lang_due
+    if not want or not cfg.reply_language():
+        return ""
+    ledgerio.record(cfg, seg, {"ev": "lang_note"})
+    return replylang.note(want)
+
+
 def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None:
     sid = payload.get("session_id")
     prompt = payload.get("prompt")
@@ -88,13 +97,15 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     view = DiskVault(cfg)
     cap = cfg.get_int("caps", "hook_output_chars")
     pins = pins_for(cfg, seg)
+    drift = lang_line(cfg, seg)
     if prompts.is_learn_command(prompt):
         ledgerio.record(cfg, seg, {"ev": "learn_cmd", "pid": payload.get("prompt_id")})
     if prompts.invoked_skill(prompt):
         ledgerio.record(cfg, seg, {"ev": "proc_used", "slug": prompts.invoked_skill(prompt)})
     if prompts.is_synthetic(prompt):
         status.update(cfg, seg)
-        return output(cfg, "UserPromptSubmit", pins) if pins else None
+        head = "\n\n".join(t for t in (pins, drift) if t)
+        return output(cfg, "UserPromptSubmit", head) if head else None
     own = prompts.user_text(prompt) if prompt.strip() else prompt
     typed = redact(prompts.strip_pastes(own))
     tickets = repos.tickets_from(cfg).find(typed)
@@ -111,6 +122,7 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     budget = (
         cap
         - (len(pins) + 2 if pins else 0)
+        - (len(drift) + 2 if drift else 0)
         - len(cue)
         - 2
         - (len(notice) + 2 if notice else 0)
@@ -133,5 +145,6 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     recalled = recall.block(cfg, typed, left) if main_session(payload) else ""
     status.update(cfg, seg)
     shadowio.observe(cfg, seg, view, typed, own, nosave, tickets, before, delivered)
-    text = "\n\n".join(t for t in (pins, notice, cue, voice, delivered, topic_text, recalled) if t)
+    parts = (pins, drift, notice, cue, voice, delivered, topic_text, recalled)
+    text = "\n\n".join(t for t in parts if t)
     return output(cfg, "UserPromptSubmit", inject.trim(text, cap, "the vault"))

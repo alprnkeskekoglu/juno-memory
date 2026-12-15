@@ -3,6 +3,7 @@
 Pure over what it is handed (procedure rows from `juno procedures list`, write-log rows), plus
 two read-only counts from the state dir: refused vault writes (`refusals.jsonl`) and the
 `unsaved_claim` notices of the Stop hook (session ledgers). Missing files count as zero.
+`ledger_events` also counts the Stop hook's `lang_drift` events for `juno doctor`.
 """
 
 import json
@@ -20,7 +21,6 @@ ORDER = ("review", "active", "stale")
 CARD_RUN = "card-"
 AUTO_RUN = "auto-"
 FOLDER = "procedures/"
-CLAIM = b'"unsaved_claim"'
 
 
 def procedures(rows: Rows | None) -> Block:
@@ -96,12 +96,14 @@ def refused(state: str, now: float) -> int:
     return total
 
 
-def unsaved_claims(state: str, now: float) -> int:
+def ledger_events(state: str, now: float, ev: str) -> int:
+    """`ev` records of the last 7 days across the session ledgers (a byte prefilter first)."""
     folder = os.path.join(state, "ledgers")
     try:
         names = [n for n in os.listdir(folder) if n.endswith(".jsonl")]
     except OSError:
         return 0
+    needle = json.dumps(ev).encode()
     total = 0
     for name in names:
         path = os.path.join(folder, name)
@@ -110,11 +112,13 @@ def unsaved_claims(state: str, now: float) -> int:
                 continue
         except OSError:
             continue
-        hits = b"\n".join(x for x in (fs.read_bytes(path) or b"").splitlines() if CLAIM in x)
-        total += sum(
-            1 for r in json_rows(hits) if r.get("ev") == "unsaved_claim" and recent(r, now)
-        )
+        hits = b"\n".join(x for x in (fs.read_bytes(path) or b"").splitlines() if needle in x)
+        total += sum(1 for r in json_rows(hits) if r.get("ev") == ev and recent(r, now))
     return total
+
+
+def unsaved_claims(state: str, now: float) -> int:
+    return ledger_events(state, now, "unsaved_claim")
 
 
 def safety(state: str, now: float) -> Block:
