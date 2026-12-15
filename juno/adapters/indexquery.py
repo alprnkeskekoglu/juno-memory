@@ -2,13 +2,27 @@ import sqlite3
 from typing import Any
 
 from juno.adapters import index
+from juno.core import glossary, trstem
 from juno.core import search as core
-from juno.core import trstem
 
 OVERFETCH_MAX = 200
 MATCH = "passages MATCH ?"
 NOT_STUB = "passages.heading NOT LIKE ?"
 NO_KEYS = "{title heading body} : "
+
+
+def glossary_wording(query: str, preset: str, english: dict[str, list[str]]) -> str:
+    """The glossary's English words for a Turkish wording, as one more wording ("" when there
+    are none beyond the words already typed). Each Turkish word and its added words go into
+    `english` (#93)."""
+    typed = {t.casefold() for t in core.query_tokens(query, preset)}
+    terms: list[str] = []
+    for word, found in glossary.for_search(query, preset).items():
+        added = [t for t in found if t not in typed]
+        if added:
+            english.setdefault(word, added)
+            terms += added
+    return " ".join(dict.fromkeys(terms))
 
 
 def has_match(conn: sqlite3.Connection, term: str, where: list[str], params: list[Any]) -> bool:

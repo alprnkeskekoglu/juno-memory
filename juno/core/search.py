@@ -378,3 +378,22 @@ def dedupe(rows: list[Row], seen: set[str], ticket_keys: list[object]) -> list[C
         keys[key] = len(cands)
         cands.append((rel, head, raw, key, -score, (day, bool(sup))))
     return cands
+
+
+MERGED_MAX = 12
+
+
+def merge(per_query: list[list[dict[str, Any]]], limit: int) -> list[dict[str, Any]]:
+    """Each wording's hits taken in turn (its best first), each passage once: a second wording
+    adds what the first missed instead of repeating it. At most `limit` per wording, 12 in all."""
+    cap = limit if len(per_query) == 1 else min(limit * len(per_query), MERGED_MAX)
+    seen: set[tuple[str, str]] = set()
+    out: list[dict[str, Any]] = []
+    for rank in range(max((len(h) for h in per_query), default=0)):
+        for hits in per_query:
+            if rank < len(hits) and len(out) < cap:
+                key = (str(hits[rank]["relpath"]), str(hits[rank].get("heading") or ""))
+                if key not in seen:
+                    seen.add(key)
+                    out.append(hits[rank])
+    return out

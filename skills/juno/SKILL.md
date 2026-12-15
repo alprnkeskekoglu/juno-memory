@@ -31,7 +31,7 @@ When the question names a time ("last week", "geçen hafta", "in October"), conv
 Every tool call is a round trip the user waits for: aim for one or two, at most 4.
 
 0. If the context already holds a `Juno recall` block (the prompt hook searched before you started) and it settles the question, answer from it now, with no tool call.
-1. Otherwise run ONE search with 2-4 wordings in the same command: synonyms, the other language when the preset is `tr`, the identifier alone; `--repo` or `--ticket` when the user named one.
+1. Otherwise run ONE search with 2-4 wordings in the same command: synonyms, the identifier alone; `--repo` or `--ticket` when the user named one. For a Turkish wording Juno adds the glossary's English words itself and prints them as `(added English ...)`; add an English wording only for the domain words it did not translate.
 2. If the snippets settle the question, answer now.
 3. Otherwise Read the 1-3 files whose snippets do not settle it, all in one turn (parallel Read calls), at `<vault>/<relpath>`, `<vault>` being that path. Grep or Glob the vault for an exact identifier (an error string, a config key, a path) in that same turn when one matters; Grep and Glob are for reading the vault only.
 4. Search again only when the first search found nothing: new wordings, or `--archive`.

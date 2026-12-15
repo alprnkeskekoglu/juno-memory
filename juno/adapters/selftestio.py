@@ -8,6 +8,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, index, indexquery
+from juno.core import search as search_core
 from juno.core import selftest as core
 
 STATE_FILE = "selftest.json"
@@ -59,25 +60,34 @@ def search(
 ) -> list[dict[str, Any]]:
     """The retrieval `juno search <query> --limit K` runs, with no filters.
 
-    Keep the arguments in step with juno/cmd/search.py, including the Turkish stem fallback.
+    Keep the arguments in step with juno/cmd/search.py, including the Turkish stem fallback and
+    the glossary's English wording, merged the same way.
     """
-    return indexquery.search(
+    preset = cfg.get_str("language", "preset")
+    common: dict[str, Any] = {
+        "repo": None,
+        "ticket": None,
+        "limit": limit,
+        "spread": True,
+        "archive": False,
+        "preset": preset,
+        "ticket_files": bool(cfg.get_list("jira", "prefixes")),
+        "keys_weight": cfg.get_float("keys", "weight"),
+        "since": None,
+        "until": None,
+    }
+    hits = indexquery.search(
         db,
         query,
-        repo=None,
-        ticket=None,
-        limit=limit,
         corrections={} if corr is None else corr,
-        spread=True,
-        archive=False,
-        preset=cfg.get_str("language", "preset"),
-        ticket_files=bool(cfg.get_list("jira", "prefixes")),
-        keys_weight=cfg.get_float("keys", "weight"),
-        since=None,
-        until=None,
         stems={},
         unmatched=[],
+        **common,
     )
+    extra = indexquery.glossary_wording(query, preset, {})
+    if not extra or extra == query:
+        return hits
+    return search_core.merge([hits, indexquery.search(db, extra, **common)], limit)
 
 
 def synced_db(cfg: config.Config) -> str:

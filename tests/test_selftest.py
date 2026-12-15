@@ -210,6 +210,20 @@ class Run(SelftestCase):
         )
         self.assertTrue(res["hit1"])
 
+    def test_glossary_wording_answers_like_juno_search(self) -> None:
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write('\n[language]\npreset = "tr"\n')
+        self.put("notes/tr.md", "# Not\n\njob alarmını sessize aldık\n")
+        self.put("notes/card.md", "# Card\n\nWe silenced the noisy job alert.\n")
+        self.add("job alarmını sessize aldık", "--expect", "notes/card.md")
+        seen = json.loads(self.sb.cli("search", "job alarmını sessize aldık", "--json")[1])
+        self.assertIn("english", seen)
+        res = self.run_json()["results"][0]
+        self.assertEqual(res["returned"], len(seen["results"]))
+        self.assertEqual(
+            res["rank"], [r["relpath"] for r in seen["results"]].index("notes/card.md") + 1
+        )
+
     def test_text_output_and_json_shape(self) -> None:
         self.add("zebra migration", "--expect", "notes/alpha.md", "--sentence", "ten minutes")
         out = self.st("run")[1]
