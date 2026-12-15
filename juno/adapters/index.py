@@ -16,7 +16,7 @@ SCHEMA_VERSION = 3
 SQLITE_HEADER = b"SQLite format 3\x00"
 MAX_READ_BYTES = 1 << 20
 LOCK_SECONDS = 10.0
-INDEXED_SKIP_KINDS = frozenset({"generated", "config"})
+INDEXED_SKIP_KINDS = frozenset({"generated", "config", "glossary"})
 REBUILD_CODES = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 SCHEMA = """

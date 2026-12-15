@@ -244,6 +244,55 @@ class GlossarySearch(SandboxCase):
         self.assertNotIn("english", self.search("silence noisy job alert"))
 
 
+class UserGlossarySearch(SandboxCase):
+    """The user's glossary.md (#105) next to the built-in one: both apply, each word once."""
+
+    CARD = GlossarySearch.CARD
+    HUSH = "notes/hush.md"
+    preset = GlossarySearch.preset
+    write = GlossarySearch.write
+    search = GlossarySearch.search
+    paths = GlossarySearch.paths
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertEqual(self.sb.cli("init", *self.sb.install_args())[0], 0)
+        self.write(
+            self.CARD,
+            "# Handoffs\n\n## 2026-10-02 10:15 · - · silence a noisy job alert · 0a1b2c01\n"
+            "We silenced a noisy job alert for the export and snoozed it for a week.\n",
+        )
+        self.write("notes/tr.md", "# Not\n\njob alarmını sessize aldık, sonra açtık\n")
+        self.write(self.HUSH, "# Hush\n\nThe pager hush window is two hours.\n")
+        self.write("glossary.md", "- sessize = silence = hush\n")
+
+    def test_both_expansions_apply_each_word_once(self) -> None:
+        self.preset("tr")
+        data = self.search("job alarmını sessize aldık", "--limit", "3")
+        self.assertEqual(data["english"], {"sessize": ["silence", "mute", "quiet"]})
+        self.assertEqual(data["synonyms"], {"sessize": ["hush"]})
+        self.assertIn(self.CARD, self.paths(data))
+        self.assertIn(self.HUSH, self.paths(data))
+        out = self.sb.cli("search", "job alarmını sessize aldık")[1]
+        self.assertIn('(added English "silence", "mute", "quiet" for "sessize")', out)
+        self.assertIn('(added "hush" for "sessize")', out)
+
+    def test_user_terms_apply_under_every_preset(self) -> None:
+        for name in ("none", "multi"):
+            with self.subTest(preset=name):
+                self.preset(name)
+                data = self.search("sessize")
+                self.assertIn(self.HUSH, self.paths(data))
+                self.assertIn("hush", data["synonyms"]["sessize"])
+
+    def test_without_the_file_results_are_unchanged(self) -> None:
+        self.preset("tr")
+        os.unlink(os.path.join(self.sb.vault, "glossary.md"))
+        data = self.search("job alarmını sessize aldık", "--limit", "3")
+        self.assertNotIn("synonyms", data)
+        self.assertNotIn(self.HUSH, self.paths(data))
+
+
 class GlossaryBenchmark(SandboxCase):
     """Ten Turkish/English query pairs over the synthetic 600-file English vault."""
 

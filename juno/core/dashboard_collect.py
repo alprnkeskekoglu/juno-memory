@@ -323,10 +323,12 @@ def health_queues(src: Sources) -> Block:
 
 
 def vault_markdown(vault: str) -> int:
+    """The markdown files the index should hold: not glossary.md (#105), which it skips."""
     total = 0
-    for _base, dirs, files in os.walk(vault):
+    for base, dirs, files in os.walk(vault):
         dirs[:] = [d for d in dirs if d not in SKIP_TOP and not d.startswith(".")]
-        total += sum(1 for f in files if f.endswith(".md"))
+        root = base == vault
+        total += sum(1 for f in files if f.endswith(".md") and not (root and f == "glossary.md"))
     return total
 
 

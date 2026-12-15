@@ -56,6 +56,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "pitfall": ("pitfall", "record a recurring mistake"),
     "idea": ("idea", "save or update an idea"),
     "capture": ("capture", "put a loose item in the inbox"),
+    "glossary": ("glossary", "add, remove or list your synonym groups for search and recall"),
     "self": ("self_", "record a line about the user from their words"),
     "fix": ("fix", "correct one vault line"),
     "link": ("link", "add reasoned links to a note or knowledge file"),

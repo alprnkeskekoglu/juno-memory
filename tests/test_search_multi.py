@@ -77,5 +77,43 @@ class GlossaryWording(Base):
         self.assertEqual(len(got), len(set(got)))
 
 
+class SynonymWording(Base):
+    """The user glossary's synonyms (#105) are one more wording, merged the same way."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.put("glossary.md", "- auth = authentication = login\n")
+        self.put("notes/sso.md", "# SSO\n\nThe authentication service renews tokens.\n")
+        for n in range(4):
+            self.put(f"notes/auth-{n}.md", f"# Auth {n}\n\nThe auth flag {n} is on.\n")
+
+    def results(self, *argv: str) -> list[tuple[str, str]]:
+        code, out = self.juno("search", *argv, "--json")
+        self.assertEqual(code, 0, out)
+        return [(r["relpath"], r["heading"]) for r in json.loads(out)["results"]]
+
+    def test_each_passage_once_and_limit_per_wording(self) -> None:
+        for limit in (1, 2, 3):
+            with self.subTest(limit=limit):
+                got = self.results("auth", "--limit", str(limit))
+                self.assertEqual(len(got), len(set(got)))
+                self.assertLessEqual(len(got), 2 * limit)
+                self.assertTrue(got[0][0].startswith("notes/auth-"), got)
+                self.assertIn("notes/sso.md", [r for r, _ in got])
+
+    def test_a_typed_synonym_wording_is_not_searched_twice(self) -> None:
+        with mock.patch.object(indexquery, "search", wraps=indexquery.search) as spy:
+            got = self.results("auth", "authentication login", "--limit", "2")
+        self.assertEqual(spy.call_count, 2)  # each typed wording is the other's synonyms
+        self.assertEqual(len(got), len(set(got)))
+
+    def test_synonyms_of_several_wordings_are_all_printed(self) -> None:
+        self.put("glossary.md", "- auth = authentication\n- deploy = release\n")
+        code, out = self.juno("search", "auth", "deploy")
+        self.assertEqual(code, 0, out)
+        self.assertIn('(added "authentication" for "auth")', out)
+        self.assertIn('(added "release" for "deploy")', out)
+
+
 if __name__ == "__main__":
     unittest.main()

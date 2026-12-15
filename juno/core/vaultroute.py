@@ -9,6 +9,7 @@ HINTS = {
     "threads": "juno thread add",
     "idea": "juno idea",
     "inbox": "juno capture",
+    "glossary": "juno glossary add / juno glossary remove",
     "self": "juno self",
     "rule": "juno rule",
     "backlog": "juno backlog",

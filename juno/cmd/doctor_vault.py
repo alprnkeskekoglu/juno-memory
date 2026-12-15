@@ -11,6 +11,7 @@ from juno.adapters import (
     cardjob,
     decisionmoveio,
     firesio,
+    glossaryio,
     hubsio,
     learned,
     ledgerio,
@@ -32,6 +33,7 @@ from juno.core import (
     consolidate,
     doctor_decisions,
     doctor_fit,
+    doctor_glossary,
     doctor_handoffs,
     doctor_hubs,
     doctor_language,
@@ -330,9 +332,10 @@ def content_checks(
     }
     acks = privacyack.read(cfg)
     prefixes = cfg.privacy_prefixes()
+    private = {**files, "glossary.md": glossaryio.read(cfg)[0]}  # not content, still scanned
     scanned = {
         rel: ack_core.without_acked(text, ack_core.hashes(acks, rel), prefixes)
-        for rel, text in files.items()
+        for rel, text in private.items()
     }
     out = dv.privacy_checks(scanned, prefixes)
     out += [("INFO", "privacy", ack_core.count_line(acks))] if acks else []
@@ -366,6 +369,7 @@ def content_checks(
     }
     out += doctor_topics.noisy(loud, limit, commands)
     out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
+    out += doctor_glossary.checks(glossaryio.load(cfg))
     pending_threads = len(queues.pending(cfg, queues.THREADS))
     out += dv.thread_checks(
         view.read("threads.md"),

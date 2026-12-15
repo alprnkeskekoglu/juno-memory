@@ -48,6 +48,42 @@ class Block(Base):
             recall.block(self.cfg, typed, 4000)
         self.assertEqual(spy.call_args.args[1], f"{typed} error bug timeout")
 
+    def test_the_hook_adds_the_user_glossary_terms(self) -> None:
+        index.sync(self.cfg)
+        self.put("glossary.md", "- auth = authentication = login\n")
+        typed = "what was the login fix last time"
+        with mock.patch.object(indexquery, "search", return_value=[]) as spy:
+            recall.block(self.cfg, typed, 4000)
+        self.assertEqual(spy.call_args.args[1], f"{typed} auth authentication")
+
+    def test_user_terms_follow_the_glossary_terms_each_word_once(self) -> None:
+        index.sync(self.cfg)
+        self.put("glossary.md", "- zaman aşımı = timeout = deadline\n")
+        typed = "deploy sırasında zaman aşımı hatası neydi"
+        with mock.patch.object(indexquery, "search", return_value=[]) as spy:
+            recall.block(self.cfg, typed, 4000)
+        self.assertEqual(spy.call_args.args[1], f"{typed} error bug timeout deadline")
+
+    def test_user_terms_keep_the_caps(self) -> None:
+        index.sync(self.cfg)
+        lines = "".join(
+            f"- key{k} = " + " = ".join(f"w{k}x{n}" for n in range(9)) + "\n" for k in range(3)
+        )
+        self.put("glossary.md", lines)
+        typed = "key0 key1 key2 neydi"
+        with mock.patch.object(indexquery, "search", return_value=[]) as spy:
+            recall.block(self.cfg, typed, 4000)
+        added = spy.call_args.args[1].removeprefix(typed).split()
+        self.assertEqual(len(added), 16)
+        self.assertEqual(added[:8], [f"w0x{n}" for n in range(8)])
+
+    def test_a_user_synonym_reaches_the_note(self) -> None:
+        index.sync(self.cfg)
+        typed = "remind me about resend"
+        self.assertNotIn("knowledge/retry.md", recall.block(self.cfg, typed, 4000))
+        self.put("glossary.md", "- resend = retries\n")
+        self.assertIn("knowledge/retry.md · Retry policy", recall.block(self.cfg, typed, 4000))
+
     def test_off_or_no_room_gives_nothing(self) -> None:
         index.sync(self.cfg)
         self.assertEqual(recall.block(self.cfg, "export job retry neydi?", 100), "")

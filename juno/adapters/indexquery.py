@@ -2,7 +2,7 @@ import sqlite3
 from typing import Any
 
 from juno.adapters import index
-from juno.core import glossary, trstem
+from juno.core import glossary, trstem, userglossary
 from juno.core import search as core
 
 OVERFETCH_MAX = 200
@@ -22,6 +22,23 @@ def glossary_wording(query: str, preset: str, english: dict[str, list[str]]) -> 
         if added:
             english.setdefault(word, added)
             terms += added
+    return " ".join(dict.fromkeys(terms))
+
+
+def synonym_wording(
+    query: str,
+    preset: str,
+    groups: userglossary.Glossary,
+    synonyms: dict[str, list[str]],
+    skip: str = "",
+) -> str:
+    """The user glossary's synonyms for a wording, as one more wording ("" when there are none
+    beyond the words typed and the words in `skip`, the glossary wording). Each matched term and
+    its added words go into `synonyms` (#105). Search it with `any_term`: one synonym is enough."""
+    terms: list[str] = []
+    for term, found in userglossary.expand(groups, query, preset, skip.split()).items():
+        synonyms.setdefault(term, found)
+        terms += found
     return " ".join(dict.fromkeys(terms))
 
 
@@ -202,6 +219,7 @@ def search(
     until: str | None = None,
     stems: dict[str, list[str]] | None = None,
     unmatched: list[str] | None = None,
+    any_term: bool = False,
 ) -> list[dict[str, Any]]:
     tokens = core.query_tokens(query, preset)
     wanted = core.query_ticket_files(query) if ticket_files else []
@@ -239,6 +257,8 @@ def search(
         shown = tokens + [w for ws in fixes.values() for w in ws]
         rows: list[Any] = []
         modes = core.match_modes(tokens, fixes)
+        if any_term:
+            modes = modes[-1:]  # a synonym wording: any one of its words is a match
         found_stems: dict[str, list[str]] = {}
 
         def run(match: str) -> list[Any]:

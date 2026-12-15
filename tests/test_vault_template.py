@@ -15,11 +15,13 @@ DIRS = """
 rules rules/repos rules/topics self decisions knowledge procedures projects tasks handoffs notes backlog ideas
 archive archive/handoffs archive/decisions archive/decayed _generated _generated/reports protocol
 """.split()
-FILES = "core.md juno-brain.toml inbox.md threads.md pitfalls.md rules/global.md".split()
+FILES = (
+    "core.md juno-brain.toml inbox.md threads.md pitfalls.md glossary.md rules/global.md".split()
+)
 PROTOCOLS = "handoffs rules vault-files links ideas backlog".split()
 ALLOWED_VERBS = set(
     "rule backlog search stale thread card knowledge note decision project procedure pitfall "
-    "idea capture self fix link forget undo task cap consolidate privacy prefs".split()
+    "idea capture self fix link forget undo task cap consolidate privacy prefs glossary".split()
 )
 
 
