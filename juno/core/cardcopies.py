@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from juno.core import fold
+from juno.core import cardfmt, fold
 
 Card = Mapping[str, Any]
 Check = tuple[str, str, str]
@@ -44,6 +44,16 @@ def misfiled(cards: Sequence[Card], profiles: Collection[str] = ()) -> list[Card
     """Cards in a repo's handoff file while their own `Repos:` line lacks that repo."""
     repos = repo_stems(cards, profiles)
     return [c for c in cards if c.get("valid") and stem(c) in repos and not names_file(c)]
+
+
+def move_target(card: Card, hidden: Collection[str] = ()) -> str:
+    """The handoff file `juno migrate --cards` moves a misfiled card to: the file of the first
+    repo it names; "" when that is no handoff file name, its own file or a hidden file."""
+    repos = [fold.safe_name(str(r)) for r in card.get("repos") or []]
+    dest = f"handoffs/{repos[0]}.md" if repos else ""
+    if not cardfmt.HANDOFF_NAME_RE.fullmatch(dest.removeprefix("handoffs/")):
+        return ""
+    return "" if dest == str(card["path"]) or dest in hidden else dest
 
 
 def extras(group: Sequence[Card]) -> list[Card]:

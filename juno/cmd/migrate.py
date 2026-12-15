@@ -10,7 +10,7 @@ from juno.adapters import fs, migratesteps, protocolio, store, vault
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import common, doctor_vault, init, migratedecisions, migratenotes
 from juno.cmd.common import say
-from juno.core import cardcopies, cardfmt, cardsettle, doctor_handoffs, fold, migrate, vaultfmt
+from juno.core import cardcopies, cardsettle, doctor_handoffs, fold, migrate, vaultfmt
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -82,13 +82,9 @@ def move_misfiled(
     moved: list[tuple[str, str, str]] = []
     for card in cardcopies.misfiled(cards, profiles):
         repos = [fold.safe_name(r) for r in cast(list[str], card["repos"])]
-        dest = f"handoffs/{repos[0]}.md" if repos else ""
+        dest = cardcopies.move_target(card, hidden)
         src, seg = str(card["path"]), str(card["seg"])
-        if (
-            not cardfmt.HANDOFF_NAME_RE.fullmatch(dest.removeprefix("handoffs/"))
-            or dest == src
-            or dest in hidden
-        ):
+        if not dest:
             say(f"cards: {src}: card {seg} names no repo file it can move to")
             continue
         found = cardsettle.spans(texts[src], seg)
