@@ -4,6 +4,7 @@ import time
 import unittest
 
 from juno import config
+from juno.handlers.user_prompt_submit import CUE_LINE
 from tests.support.hooks import OTHER_SID, SID, HookCase, git
 
 TASK = (
@@ -222,7 +223,7 @@ class Prompts(HookCase):
             self.payload("UserPromptSubmit", prompt="never skip ABC-100 checks"),
         )
         text = self.context(out)
-        self.assertTrue(text.startswith("If this is a lasting correction"))
+        self.assertTrue(text.startswith("If the user is correcting you"))
         self.assertIn("=== Juno pack: ticket ABC-100 ===", text)
         self.assertIn("ticket decision line", text)
         prompt = [e for e in self.ledger() if e["ev"] == "prompt"][0]
@@ -287,6 +288,50 @@ class Prompts(HookCase):
             ),
             "",
         )
+
+    def cue_text(self, prompt: str, pid: str = "p1") -> str:
+        payload = self.payload("UserPromptSubmit", prompt=prompt, prompt_id=pid)
+        return self.context(self.hook("user_prompt_submit", payload))
+
+    def test_cue_fires_on_an_imperative_correction_with_the_scoped_nudge(self) -> None:
+        text = self.cue_text("don't open PRs as draft")
+        self.assertEqual(text, CUE_LINE)
+        self.assertIn("Descriptions of how a team, a tool or another person works", text)
+        self.assertNotIn("my exact words", text)
+
+    def assert_team_description_gets_no_cue(self) -> None:
+        prompts = (
+            "the team's review prompt always posts a summary comment",
+            "takımın review promptu her zaman özet yorum atıyor",
+        )
+        for i, prompt in enumerate(prompts):
+            with self.subTest(prompt=prompt):
+                self.assertNotIn("juno rule add", self.cue_text(prompt, f"d{i}"))
+        self.assertTrue(self.cue_text("asla draft açma", "on").startswith(CUE_LINE))
+
+    def test_no_cue_on_a_description_of_another_teams_process(self) -> None:
+        self.assert_team_description_gets_no_cue()
+
+    def test_no_cue_on_a_description_of_another_teams_process_tr(self) -> None:
+        self.set_config('[language]\npreset = "tr"\n')
+        self.assertEqual(config.load(self.env).get_str("language", "preset"), "tr")
+        self.assert_team_description_gets_no_cue()
+
+    def test_no_cue_from_code_spans_fences_or_pastes(self) -> None:
+        prompts = (
+            "what does `never` do in this signature?",
+            "look at this\n```\nnever retry; always log\n```\nthanks",
+            "check this <pasted_content>don't retry, always log</pasted_content> please",
+        )
+        for i, prompt in enumerate(prompts):
+            with self.subTest(prompt=prompt):
+                self.assertNotIn("juno rule add", self.cue_text(prompt, f"c{i}"))
+
+    def test_preset_none_cue_is_unchanged(self) -> None:
+        self.set_config('[language]\npreset = "none"\n')
+        self.assertEqual(config.load(self.env).get_str("language", "preset"), "none")
+        text = self.cue_text("the team's review prompt always posts a summary comment")
+        self.assertEqual(text, CUE_LINE)
 
 
 class SessionEvents(HookCase):
