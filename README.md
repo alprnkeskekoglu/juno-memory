@@ -156,7 +156,7 @@ flowchart TD
 - **PostToolUse.** It also records a `juno-<slug>` skill Claude invoked. A repo is touched by `cd`, a path or a tool call; its pack holds current decisions, gotchas, how to run, the last cards and open threads.
 - **SubagentStart.** Subagents can read the vault and run read-only verbs, never write.
 - **SubagentStop.** While a subagent's Bash call runs, the main session's vault writes wait; when the subagent finishes, its calls stop counting, background ones included.
-- **Stop.** When the last message says something was saved to memory and no write happened, it asks Claude to write it or correct itself.
+- **Stop.** When the last message says something was saved to memory and no write happened, it asks Claude to write it or correct itself. When a reply that should be Turkish (`[language] reply`) is clearly in English, it logs that, and your next prompt gets one line asking Claude to answer in Turkish; `juno doctor` counts these over 7 days.
 
 </details>
 
@@ -508,6 +508,7 @@ Settings live in `juno.toml`. Every key has a default and nothing is required; t
 | `[jira] base_url` | `""` | used only to build ticket links |
 | `[repos] roots` | `["~/projects", "~/code", "~/src"]` (optional) | folders whose subfolders are repos. Without it any git repo a session works in counts, except your home folder, the vault, scratch folders (temp dirs, dot-folders under home, `[repos] ignore_paths` globs such as `"**/_worktrees/**"`) and `[repos] exclude` |
 | `[language] preset` | `multi` | `multi` hears every supported language at once (English and Turkish cues, Turkish folding); `none` is English only, `tr` Turkish-first |
+| `[language] reply` | `auto` | the language replies are checked for at Stop: `auto` means Turkish with preset `tr` and no check with `none` or `multi`; `tr` checks under any preset; `off` turns it off |
 | `[handoff] mode` | `end` | `end` writes the card at session end; `reminder` only reminds the assistant |
 | `[caps] run_max` | `100` | vault writes allowed per session |
 | `[thresholds] silent_days`, `silent_sessions` | `3`, `3` | doctor speaks up when that many meaningful sessions in that many days left no card, stub or write; `0` turns it off |

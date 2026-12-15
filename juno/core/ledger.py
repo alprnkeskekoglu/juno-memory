@@ -110,6 +110,8 @@ class Segment:
         self.cards: list[str] = []
         self.since_stop: list[str] = []
         self.voice_reg: str | None = None
+        self.draft_turn: int | None = None  # the turn whose prompt asked for text to send
+        self.lang_due: str | None = None  # a judged reply drifted from it, not yet nudged
         self.voice_auto = False
         self.voice_samples: list[Record] = []
         self.voice_fixes: list[Record] = []
@@ -380,6 +382,16 @@ class Segment:
     def on_voice_ask(self, rec: Record) -> None:
         self.voice_reg = str(rec.get("reg") or "voice")
         self.voice_auto = bool(rec.get("auto"))
+        self.draft_turn = self.turns
+
+    def on_lang_drift(self, rec: Record) -> None:
+        self.lang_due = str(rec.get("want") or "")[:8] or None
+
+    def on_lang_note(self, rec: Record) -> None:
+        self.lang_due = None
+
+    def on_lang_ok(self, rec: Record) -> None:
+        self.lang_due = None
 
     def on_voice(self, rec: Record) -> None:
         self.voice_samples.append(rec)

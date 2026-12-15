@@ -6,7 +6,7 @@ from juno import config, paths
 
 SPEC_KEYS = """
 runtime.python runtime.plugin_root paths.vault paths.state paths.claude_dir
-language.preset language.correction_cues language.decision_cues language.user_cues language.self_cues language.stopwords
+language.preset language.reply language.correction_cues language.decision_cues language.user_cues language.self_cues language.stopwords
 jira.base_url jira.prefixes jira.projects jira.no_ticket_branches repos.roots repos.overview_roots
 repos.exclude repos.ignore_paths caps.hook_output_chars caps.core_chars caps.global_rules_chars caps.global_rule_lines
 caps.scoped_rule_lines caps.overview_chars caps.pack_chars caps.max_full_packs caps.last_message_chars

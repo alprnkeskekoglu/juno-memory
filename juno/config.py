@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import paths
-from juno.core import fold, voicecues
+from juno.core import fold, replylang, voicecues
 
 LAUNCH_PATH = "~/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -14,6 +14,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "paths": {"vault": paths.DEFAULT_VAULT, "state": "", "claude_dir": "~/.claude"},
     "language": {
         "preset": "multi",
+        "reply": "auto",
         "correction_cues": [],
         "decision_cues": [],
         "user_cues": [],
@@ -435,6 +436,12 @@ class Config:
             return self.get_list("language", key)
         return list(PRESETS[self.get_str("language", "preset")][key])
 
+    def reply_language(self) -> str:
+        """The language replies are checked for by the Stop hook ('' when none)."""
+        return replylang.expected(
+            self.get_str("language", "reply"), self.get_str("language", "preset")
+        )
+
     def voice_list(self, key: str) -> list[str]:
         if ("voice", key) in self.explicit:
             return self.get_list("voice", key)
@@ -493,6 +500,9 @@ def merge_values(
     if values["language"]["preset"] not in PRESETS:
         warnings.append("config: language.preset is unknown; 'multi' used")
         values["language"]["preset"] = "multi"
+    if values["language"]["reply"] not in replylang.SETTINGS:
+        warnings.append("config: language.reply is unknown; 'auto' used")
+        values["language"]["reply"] = "auto"
     return values, explicit
 
 
