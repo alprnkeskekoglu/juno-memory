@@ -1,5 +1,6 @@
 """Shared pieces of the doctor contract test (tests/test_doctor_contract.py): the row type, the
-typed quote, and the rows added since the main table filled the module (language, empty handoffs, rule scope)."""
+typed quote, and the rows added since the main table filled the module (language, empty handoffs,
+rule scope, rule duplicates)."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -47,6 +48,15 @@ def repo_rule(case: WriteCase) -> None:
     case.put(
         "rules/global.md",
         '- 2026-01-01 · typed prompt runs alpha tests first · src: user abcd1234 · "q"\n',
+    )
+
+
+def duplicate_rules(case: WriteCase) -> None:
+    case.put(
+        "rules/global.md",
+        '- 2026-01-01 · Keep typed prompt summaries under five lines · src: user abcd1234 · "q"\n'
+        "- 2026-01-02 · Always keep typed prompt summaries under five lines · "
+        'src: user abcd1234 · "q"\n',
     )
 
 
@@ -174,6 +184,14 @@ EXTRA_ROWS = (
         "name only one",
         ("rule", "move", "--from", "global", "--to", "repo:alpha", "--quote", QUOTE, "1"),
         repo_rule,
+    ),
+    Row(
+        "rule duplicates",
+        "juno rule remove",
+        "rules duplicates",
+        "say the same in other words",
+        ("rule", "remove", "--scope", "global", "--quote", QUOTE, "2"),
+        duplicate_rules,
     ),
     Row(
         "language fix",

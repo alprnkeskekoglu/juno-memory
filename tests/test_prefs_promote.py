@@ -318,6 +318,29 @@ class Promote(Base):
             self.start(sid=sid(4))
         self.assertEqual([e.text for e in self.live_rules()], [HOSTILE_RULE])
 
+    def test_a_preference_that_restates_a_rule_in_other_words_waits(self) -> None:
+        """#86: promotion goes through the near-duplicate check of `rule add`."""
+        cid = self.make(scope="repo:myrepo")
+        restated = "Always push straight to main when the tests pass"
+        self.write(
+            "rules/repos/myrepo.md",
+            f"# Rules: repo:myrepo\n\n- 2026-01-01 · {restated} · src: unquoted\n",
+        )
+        self.expose(cid, HOSTILE_RULE)
+        with self.clock(10):
+            self.start(sid=sid(3))
+        self.assertEqual([e.text for e in self.live_rules()], [restated])
+        self.assertFalse(self.promoted())
+        with self.clock(10):
+            code, out = self.verb("prefs")
+        self.assertEqual(code, 0, out)
+        self.assertIn("a rule in other words is already in the rules file", out)
+        self.assertIn("rule 1 of rules/repos/myrepo.md", out)
+        self.write("rules/repos/myrepo.md", "# Rules: repo:myrepo\n")
+        with self.clock(11):
+            self.start(sid=sid(4))
+        self.assertEqual([e.text for e in self.live_rules()], [HOSTILE_RULE])
+
     def test_a9_without_the_core_md_sentence_nothing_is_promoted(self) -> None:
         self.write("core.md", self.read("core.md").replace(SENTENCE, ""))
         self.assertFalse(prefsio.rules_allow(self.cfg()))

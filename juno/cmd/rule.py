@@ -8,7 +8,7 @@ from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, staging
 from juno.adapters import status as status_io
 from juno.cmd import write
 from juno.cmd.write import Refused
-from juno.core import candidates, fold, nativememory, rulepolicy, staged, topics
+from juno.core import candidates, fold, nativememory, ruledup, rulepolicy, staged, topics
 from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, LENGTH, MISSING, USAGE
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry, rule_entries, rule_scope, set_pinned
@@ -35,6 +35,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         pin.add_argument("--scope", required=True)
         pin.add_argument("--quote", required=True)
         pin.add_argument("index", type=int)
+    change = sub.add_parser("change", help="reword rule N of a scope in place")
+    change.add_argument("--scope", required=True)
+    change.add_argument("--quote", required=True, help="verbatim words the user typed or chose")
+    change.add_argument("index", type=int)
+    change.add_argument("rule")
     move = sub.add_parser("move", help="move rule N between scopes")
     move.add_argument("--from", dest="source", required=True)
     move.add_argument("--to", dest="target", required=True)
@@ -84,7 +89,9 @@ def triggers_note(triggers: list[str] | None) -> str:
     return "\ntriggers: " + ", ".join(triggers) if triggers else ""
 
 
-def caps_hit(cfg: config.Config, scope: rulepolicy.Scope, text: str, rule: str) -> bool:
+def caps_hit(
+    cfg: config.Config, scope: rulepolicy.Scope, text: str, rule: str, skip: int = 0
+) -> bool:
     return rulepolicy.check_caps(
         scope.name,
         scope.relpath,
@@ -92,6 +99,9 @@ def caps_hit(cfg: config.Config, scope: rulepolicy.Scope, text: str, rule: str) 
         cfg.get_int("caps", scope.cap_key),
         cfg.get_int("caps", "global_rules_chars"),
         rule,
+        write.preset(cfg),
+        cfg.language_list("stopwords"),
+        skip,
     )
 
 
@@ -243,6 +253,37 @@ def do_pin(cfg: config.Config, args: argparse.Namespace) -> int:
         return pin_entry(cfg, seg, scope, text, entry, pin, quote)
 
 
+def do_change(cfg: config.Config, args: argparse.Namespace) -> int:
+    """Reword rule N in place (#86): the line keeps its place and pin mark, and takes the new
+    text with the quote as its source; refused when the new text restates another rule."""
+    seg = write.guard(cfg)
+    scope = rulepolicy.parse_scope(args.scope)
+    rule = rule_text(cfg, args.rule)
+    quote = write.clean_line(cfg, fold.nfc(args.quote), "quote")
+    pid = write.match_quote(cfg, seg, quote, rule)
+    with write.locked(cfg):
+        text = read(cfg, scope.relpath)
+        entry = rulepolicy.entry_at(text, scope.relpath, args.index)
+        if entry.text is None:
+            raise Refused(
+                f"rule {args.index} in {scope.relpath} is not a well-formed rule line", FORMAT
+            )
+        if entry.text == rule:
+            print(f"Juno: rule {args.index} in {scope.relpath} already says this; nothing written")
+            return 0
+        if caps_hit(cfg, scope, text, rule, skip=args.index):
+            raise Refused(
+                f"another rule of {scope.relpath} already says this; remove rule {args.index} "
+                "with `juno rule remove`",
+                CONFLICT,
+            )
+        line = set_pinned(rulepolicy.rule_line(write.today(), rule, pid, quote), entry.pinned)
+        write_text(cfg, scope.relpath, rulepolicy.replace_line(text, entry.number, line))
+    ledgerio.record(cfg, seg, {"ev": "rule_changed", "scope": scope.name})
+    print(f"Juno: rule {args.index} changed in {scope.relpath}:\n{entry.line}\n->\n{line}")
+    return 0
+
+
 def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     source = rulepolicy.parse_source(args.source)
@@ -265,7 +306,17 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         write.match_quote(cfg, seg, quote, " ".join([entry.text, *named]))
         dst_text = read(cfg, target.relpath)
         triggers = rulepolicy.topic_triggers(target.name, dst_text, args.triggers, preset)
-        if caps_hit(cfg, target, dst_text, entry.text):
+        try:
+            present = caps_hit(cfg, target, dst_text, entry.text)
+        except ruledup.NearDuplicate as near:
+            raise Refused(
+                f"rule {near.near.index} of {target.relpath} already says nearly the same: "
+                f'"{near.near.entry.text}"; keep one: remove rule {args.index} from '
+                f"{source.relpath} with `juno rule remove`, or reword the rule in "
+                f"{target.relpath} with `juno rule change`",
+                CONFLICT,
+            ) from None
+        if present:
             raise Refused(
                 f"the rule is already present in {target.relpath}; remove it from "
                 f"{source.relpath} with `juno rule remove`",
@@ -357,20 +408,34 @@ def imported(item: queues.Item) -> bool:
     return item.get("batch") == nativememory.BATCH
 
 
-Accepted = tuple[str, str, bool, list[str] | None]
+# (scope, line, present, triggers); present is "" (written), PRESENT or why a near duplicate
+# was not written (#86).
+Accepted = tuple[str, str, str, list[str] | None]
+PRESENT = "present"
 
 
 def report_accepted(cfg: config.Config, seg: Segment, item: queues.Item, result: Accepted) -> None:
     scope, line, present, triggers = result
     relpath = rulepolicy.parse_scope(scope).relpath
-    if present:
+    if present == PRESENT:
         print(f"Juno: rule candidate {item['id']} already present in {relpath}: {item['rule']}")
+    elif present:
+        print(f"Juno: rule candidate {item['id']} not added: {present}")
     else:
         added(cfg, seg, scope, str(item["rule"]), str(item["id"]))
         print(
             f"Juno: rule candidate {item['id']} added to {relpath}:\n{line}"
             f"{triggers_note(triggers)}"
         )
+
+
+def present_in(cfg: config.Config, scope: rulepolicy.Scope, text: str, rule: str) -> str:
+    """PRESENT, the near-duplicate refusal as text (the candidate is settled, not written), or
+    "" when the rule is new."""
+    try:
+        return PRESENT if caps_hit(cfg, scope, text, rule) else ""
+    except ruledup.NearDuplicate as near:
+        return str(near)
 
 
 def accept_one(cfg: config.Config, item: queues.Item) -> Accepted:
@@ -382,7 +447,7 @@ def accept_one(cfg: config.Config, item: queues.Item) -> Accepted:
             raise Refused(f"rule candidate {item['id']} has no valid import source", MISSING)
         text = read(cfg, scope.relpath)
         line = rulepolicy.import_line(write.today(), rule, source)
-        present = caps_hit(cfg, scope, text, rule)
+        present = present_in(cfg, scope, text, rule)
         if not present:
             write_text(cfg, scope.relpath, rulepolicy.append_line(text, scope.name, line, None))
         return scope.name, line, present, None
@@ -408,7 +473,7 @@ def accept_one(cfg: config.Config, item: queues.Item) -> Accepted:
     )
     triggers = rulepolicy.topic_triggers(scope.name, text, raw, write.preset(cfg))
     line = rulepolicy.rule_line(write.today(), rule, pid, quote)
-    present = caps_hit(cfg, scope, text, rule)
+    present = present_in(cfg, scope, text, rule)
     if not present:
         write_text(cfg, scope.relpath, rulepolicy.append_line(text, scope.name, line, triggers))
     return scope.name, line, present, triggers
@@ -508,6 +573,7 @@ ACTIONS = {
     "remove": do_remove,
     "pin": do_pin,
     "unpin": do_pin,
+    "change": do_change,
     "move": do_move,
     "triggers": do_triggers,
     "pending": do_pending,

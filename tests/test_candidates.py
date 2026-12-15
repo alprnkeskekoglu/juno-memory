@@ -9,6 +9,7 @@ from juno.core import candidates
 from tests.support import PYTHON
 from tests.support.cardcase import KEY, SEG8, CardCase, card
 from tests.support.hooks import SID
+from tests.test_extract import ExtractCase
 
 GH = """#!{python}
 import json, os, sys
@@ -356,3 +357,32 @@ class ThreadScan(CardCase):
         self.assertEqual(row["status"], "failed")
         self.assertEqual(row["thread_scan"]["queued"], 1)
         self.assertEqual(SEG8, SID[:8])
+
+
+RESTATED = "Run make lint before committing"
+
+
+class NearDuplicateRuleCandidates(ExtractCase):
+    """#86: a candidate that restates a rule of its own scope file in other words is dropped as
+    a duplicate, not queued as a new rule."""
+
+    QUOTE = "always run make lint before you commit"
+
+    def test_a_restating_candidate_is_counted_as_a_duplicate(self) -> None:
+        self.start(self.QUOTE)
+        self.write(
+            "rules/global.md",
+            '- 2026-01-01 · Always run make lint before every commit · src: user abcd1234 · "x"\n',
+        )
+        row = self.ext(rules=[{"rule": RESTATED, "scope": "global", "quote": self.QUOTE}])
+        self.assertEqual((row["rules"]["duplicate"], row["rules"]["queued"]), (1, 0))
+        self.assertEqual(queues.pending(self.cfg(), queues.RULES), [])
+
+    def test_a_rule_that_only_shares_a_word_does_not_block_it(self) -> None:
+        self.start(self.QUOTE)
+        self.write(
+            "rules/global.md",
+            '- 2026-01-01 · Write commit messages in English · src: user abcd1234 · "x"\n',
+        )
+        row = self.ext(rules=[{"rule": RESTATED, "scope": "global", "quote": self.QUOTE}])
+        self.assertEqual((row["rules"]["duplicate"], row["rules"]["queued"]), (0, 1))
