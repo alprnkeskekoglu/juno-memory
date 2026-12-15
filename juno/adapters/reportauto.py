@@ -5,6 +5,7 @@ import time
 
 from juno import config, paths
 from juno.adapters import cardjob, fs, store
+from juno.adapters.noticeack import Notice, confirmed
 from juno.core import isoweek
 
 ATTEMPT_FILE = "report-attempt.json"
@@ -49,20 +50,21 @@ def spawn(cfg: config.Config, label: str) -> None:
     )
 
 
-def tick(cfg: config.Config, now: float | None = None) -> str:
+def tick(cfg: config.Config, now: float | None = None) -> Notice | None:
+    """Last week's report line until it is confirmed (`noticeack`); a missing report is spawned
+    at most once per RETRY_SECONDS."""
     now = time.time() if now is None else now
     label = isoweek.last_week(now)
     target = os.path.join(cfg.vault, *report_rel(label).split("/"))
-    marker = os.path.join(cfg.state, NOTIFIED_FILE)
     if os.path.isfile(target):
-        if store.read_text(marker).strip() == label:
-            return ""
-        fs.ensure_private_dir(cfg.state)
-        fs.atomic_write(marker, (label + "\n").encode(), 0o600)
-        return f"Juno: weekly report {label} ready: {report_rel(label)}"
+        if confirmed(cfg, NOTIFIED_FILE) == label:
+            return None
+        return Notice(
+            NOTIFIED_FILE, label, f"Juno: weekly report {label} ready: {report_rel(label)}"
+        )
     if has_history(cfg) and not attempted(cfg, label, now):
         fs.ensure_private_dir(cfg.state)
         row = json.dumps({"week": label, "t": now})
         fs.atomic_write(os.path.join(cfg.state, ATTEMPT_FILE), (row + "\n").encode(), 0o600)
         spawn(cfg, label)
-    return ""
+    return None

@@ -155,18 +155,22 @@ def auto_name(cfg: config.Config, main: str) -> str | None:
     return name
 
 
-def auto_repo(cfg: config.Config, main: str, top: str) -> tuple[str, str] | None:
+def auto_repo(
+    cfg: config.Config, main: str, top: str, remember: bool = True
+) -> tuple[str, str] | None:
     if scratch(cfg, os.path.realpath(top)):
         return None
     name = auto_name(cfg, main)
     if not name or root_dir(cfg, name):
         return None
-    knownrepos.record(cfg, name, main)
+    if remember:
+        knownrepos.record(cfg, name, main)
     return name, top
 
 
-def detect_repo(cfg: config.Config, path: str) -> tuple[str, str] | None:
-    """The repo a path belongs to: by a `[repos] roots` entry, else by its git main worktree."""
+def detect_repo(cfg: config.Config, path: str, remember: bool = True) -> tuple[str, str] | None:
+    """The repo a path belongs to: by a `[repos] roots` entry, else by its git main worktree
+    (recorded in `repos.json` unless `remember` is false: doctor's dry render)."""
     real = os.path.realpath(path)
     if guarded(cfg, real):
         return None
@@ -183,7 +187,7 @@ def detect_repo(cfg: config.Config, path: str) -> tuple[str, str] | None:
         if store.is_within(main, root):
             hit = root_repo(cfg, main, root)
             return (hit[0], dirs[2]) if hit else None
-    return auto_repo(cfg, main, dirs[2])
+    return auto_repo(cfg, main, dirs[2], remember)
 
 
 def repo_dir(cfg: config.Config, name: str) -> str | None:
@@ -220,7 +224,7 @@ def repo_ticket(cfg: config.Config, worktree: str) -> str | None:
     return ticket or tickets.split_dirname(os.path.basename(worktree.rstrip(os.sep)))[1]
 
 
-def repos_for(cfg: config.Config, paths: list[str]) -> dict[str, str | None]:
+def repos_for(cfg: config.Config, paths: list[str], remember: bool = True) -> dict[str, str | None]:
     found: dict[str, str | None] = {}
     seen_dirs: set[str] = set()
     for path in paths:
@@ -228,7 +232,7 @@ def repos_for(cfg: config.Config, paths: list[str]) -> dict[str, str | None]:
         if key in seen_dirs:
             continue
         seen_dirs.add(key)
-        hit = detect_repo(cfg, path)
+        hit = detect_repo(cfg, path, remember)
         if hit and hit[0] not in found:
             found[hit[0]] = repo_ticket(cfg, hit[1])
     return found

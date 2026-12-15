@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import time
@@ -5,8 +6,8 @@ import unittest
 from unittest import mock
 
 from juno import config
-from juno.adapters import cardjob, healthio, ledgerio, writelog
-from juno.core import health
+from juno.adapters import cardjob, healthio, ledgerio, noticeack, writelog
+from juno.core import health, isoweek
 from tests.support.hooks import SID, HookCase
 
 DAY = 86400
@@ -133,15 +134,21 @@ class SessionStartNotice(Seeded):
     def test_next_week_same_cause_shows_again_and_other_cause_shows_at_once(self) -> None:
         self.seed()
         self.assertIn(self.LINE, self.start())
-        marker = os.path.join(self.sb.state, "health-notified")
-        with open(marker, encoding="utf-8") as handle:
-            token = handle.read().strip()
-        with open(marker, "w", encoding="utf-8") as handle:
-            handle.write(token.rsplit(":", 1)[0] + ":1999-W01\n")
+        shown = os.path.join(self.sb.state, noticeack.FILE)
+
+        def confirm_as(token: str) -> None:  # as if an earlier line was confirmed (`noticeack`)
+            with open(shown, "w", encoding="utf-8") as handle:
+                handle.write("{}")
+            with open(os.path.join(self.sb.state, "health-notified"), "w") as handle:
+                handle.write(token + "\n")
+
+        week = isoweek.week_label(datetime.date.today())
+        confirm_as("no session end recorded:1999-W01")
         self.assertIn(self.LINE, self.start())
-        with open(marker, "w", encoding="utf-8") as handle:
-            handle.write("some other cause:" + token.rsplit(":", 1)[1] + "\n")
+        confirm_as("some other cause:" + week)
         self.assertIn(self.LINE, self.start())
+        confirm_as("no session end recorded:" + week)
+        self.assertNotIn(self.LINE, self.start())
 
     def test_off_means_no_line_no_field_no_warn(self) -> None:
         self.threshold("silent_sessions = 0")

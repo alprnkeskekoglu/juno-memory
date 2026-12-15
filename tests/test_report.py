@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from juno import config
-from juno.adapters import reportauto
+from juno.adapters import noticeack, reportauto
 from juno.core import isoweek, report
 from juno.core.errors import Refused
 from tests.support.hooks import HookCase
@@ -160,18 +160,23 @@ class Auto(HookCase):
         self.assertEqual(self.spawned(NOW + 60), [])
         self.assertEqual(len(self.spawned(NOW + 7 * 3600)), 1)
 
-    def test_ready_report_adds_the_line_once(self) -> None:
+    def test_ready_report_offers_the_line_until_it_is_confirmed(self) -> None:
         self.write(f"_generated/reports/{LABEL}.md", "# Weekly report\n")
         first = reportauto.tick(self.cfg(), NOW)
-        self.assertEqual(first, f"Juno: weekly report {LABEL} ready: _generated/reports/{LABEL}.md")
-        self.assertEqual(reportauto.tick(self.cfg(), NOW + 60), "")
+        assert first is not None
+        self.assertEqual(
+            first.line, f"Juno: weekly report {LABEL} ready: _generated/reports/{LABEL}.md"
+        )
+        self.assertEqual(reportauto.tick(self.cfg(), NOW + 60), first)
+        noticeack.confirm(self.cfg(), first)
+        self.assertIsNone(reportauto.tick(self.cfg(), NOW + 120))
 
     def test_session_start_skips_after_compact(self) -> None:
         self.write(f"_generated/reports/{isoweek.last_week(time.time())}.md", "# r\n")
         fresh = self.context(self.hook("session_start"))
         self.assertIn("weekly report", fresh)
         label = isoweek.last_week(time.time())
-        os.unlink(os.path.join(self.sb.state, reportauto.NOTIFIED_FILE))
+        os.unlink(os.path.join(self.sb.state, noticeack.FILE))  # due again but for the compact
         compact = self.payload("SessionStart", source="compact")
         self.assertNotIn(label, self.context(self.hook("session_start", compact)))
 

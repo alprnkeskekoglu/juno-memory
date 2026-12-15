@@ -7,7 +7,7 @@ import unittest
 from typing import Any
 
 from juno import config
-from juno.adapters import checks, ledgerio
+from juno.adapters import checks, ledgerio, noticeack
 from juno.adapters import stalerun as runs
 from juno.cmd import stalefix as cmd
 from juno.cmd import write
@@ -488,22 +488,31 @@ class Scheduling(StaleCase):
 
 
 class Notice(StaleCase):
-    def test_line_is_shown_once_per_run(self) -> None:
-        self.assertEqual(runs.notice(self.cfg()), "")
+    def text(self) -> str:
+        found = runs.notice(self.cfg())
+        return found.line if found else ""
+
+    def test_line_is_offered_per_run_until_confirmed(self) -> None:
+        self.assertIsNone(runs.notice(self.cfg()))
         out, _ = self.run_job([self.world.wrong_entry()])
-        line = runs.notice(self.cfg())
         self.assertEqual(
-            line,
+            self.text(),
             f"Juno: stale fixer {day(0)}: 1 lines fixed, 0 archived, 3 unsure "
             f"(juno undo --run {out.row['run']}; juno stale for the rest)",
         )
-        self.assertEqual(runs.notice(self.cfg()), "")
+        found = runs.notice(self.cfg())
+        assert found is not None
+        noticeack.confirm(self.cfg(), found)
+        self.assertIsNone(runs.notice(self.cfg()))
 
     def test_a_failed_run_prints_its_reason_once(self) -> None:
         cmd.execute(config.load(dict(self.sb.env, CLAUDECODE="1")), cmd.Options(), Calls(""))
-        self.assertIn("refused: inside a Claude session", runs.notice(self.cfg()))
+        self.assertIn("refused: inside a Claude session", self.text())
+        found = runs.notice(self.cfg())
+        assert found is not None
+        noticeack.confirm(self.cfg(), found)
         cmd.execute(config.load(dict(self.sb.env, CLAUDECODE="1")), cmd.Options(), Calls(""))
-        self.assertEqual(runs.notice(self.cfg()), "")
+        self.assertIsNone(runs.notice(self.cfg()))
 
 
 class Pure(unittest.TestCase):

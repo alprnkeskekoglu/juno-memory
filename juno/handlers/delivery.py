@@ -27,8 +27,17 @@ def deferred_packs(seg: Segment) -> Wanted:
 
 
 def deliver_packs(
-    cfg: config.Config, view: VaultView, seg: Segment, wanted: Wanted, budget: int, query: str = ""
+    cfg: config.Config,
+    view: VaultView,
+    seg: Segment,
+    wanted: Wanted,
+    budget: int,
+    query: str = "",
+    record: bool = True,
 ) -> str:
+    """The packs that fit `budget`, full or as a pointer, each recorded in the ledger (`record`
+    false: doctor's dry render). A pack with no room even for its pointer is still recorded as a
+    deferred pointer, so the next prompt delivers it."""
     caps = Caps.from_config(cfg)
     side = armsio.side_of(cfg, seg.sid, "linked")
     if side:
@@ -66,6 +75,10 @@ def deliver_packs(
             if deferred:
                 text += DEFERRED
             if used + len(text) + 2 > budget:
+                if deferred and record:
+                    ledgerio.record(
+                        cfg, seg, {"ev": "pack", "key": pack_key, "mode": mode, "shown": False}
+                    )
                 continue
         parts.append(text)
         used += len(text) + 2
@@ -77,6 +90,8 @@ def deliver_packs(
         if mode == "full" and plan and plan.seg:
             held = not plan.show or f"[Next · {plan.seg}]" not in text
             event["next_held" if held else "next_shown"] = plan.seg
-        ledgerio.record(cfg, seg, event)
-    shadowio.append_trim(cfg, seg, ranking.on, ranking.log)
+        if record:
+            ledgerio.record(cfg, seg, event)
+    if record:
+        shadowio.append_trim(cfg, seg, ranking.on, ranking.log)
     return "\n\n".join(parts)
