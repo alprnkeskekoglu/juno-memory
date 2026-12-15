@@ -8,7 +8,7 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import fs, ledgerio, store
-from juno.core import ledger, privacy
+from juno.core import privacy, sessionkey
 from juno.core.ledger import Segment
 
 SESSION_VARS = (
@@ -33,10 +33,11 @@ def cards_dir(cfg: config.Config) -> str:
 
 
 def job_paths(cfg: config.Config, sid: object) -> tuple[str, str] | None:
-    if not ledger.safe_id(sid):
+    found = sessionkey.key(sid)
+    if found is None:
         return None
     directory = cards_dir(cfg)
-    return os.path.join(directory, f"{sid}.job.json"), os.path.join(directory, f"{sid}.lock")
+    return os.path.join(directory, f"{found}.job.json"), os.path.join(directory, f"{found}.lock")
 
 
 def read_job(cfg: config.Config, sid: object) -> dict[str, Any]:
@@ -172,7 +173,8 @@ def skip_reason(cfg: config.Config, seg: Segment) -> str | None:
 
 
 def needs_stub(seg: Segment) -> bool:
-    return seg.meaningful and seg.dirty and not seg.nosave and not seg.private
+    """A card is owed and no stub stands in for it yet (a stub keeps `dirty`, ledger.on_stub)."""
+    return seg.meaningful and seg.dirty and not seg.stubbed and not seg.nosave and not seg.private
 
 
 def child_env(cfg: config.Config, token: str) -> dict[str, str]:
@@ -227,15 +229,15 @@ def start_run(cfg: config.Config, sid: str, reason: str, transcript: str | None)
 def on_session_end(
     cfg: config.Config, payload: dict[str, Any], started: float, now: float | None = None
 ) -> str | None:
-    sid = payload.get("session_id")
-    if ledgerio.ledger_path(cfg, sid) is None:
+    sid = sessionkey.key(payload.get("session_id"))
+    if sid is None:
         return "bad session id"
-    assert isinstance(sid, str)
     mode = cfg.get_str("handoff", "mode")
+    reason = str(payload.get("reason"))[:20]
     if mode != "end":
+        ledgerio.append(cfg, sid, {"ev": "end", "reason": reason, "skip": f"handoff mode {mode}"})
         log_decision(cfg, sid, "end", "skipped", f"handoff mode {mode}")
         return f"handoff mode {mode}"
-    reason = str(payload.get("reason"))[:20]
     seg = ledgerio.fold(cfg, sid)
     skip = skip_reason(cfg, seg)
     if skip is None and (now or time.monotonic()) - started > SESSION_END_DEADLINE:
@@ -272,10 +274,9 @@ def on_compact(
     """PreCompact: note where the transcript stood and, in mode `run`, card the work so far.
 
     Never writes an `end` record. Returns the skip reason, or None when a job started."""
-    sid = payload.get("session_id")
-    if ledgerio.ledger_path(cfg, sid) is None:
+    sid = sessionkey.key(payload.get("session_id"))
+    if sid is None:
         return "bad session id"
-    assert isinstance(sid, str)
     if payload.get("agent_id"):
         log_decision(cfg, sid, "compact", "skipped", "subagent")
         return "subagent"
@@ -346,7 +347,9 @@ def already_ran(cfg: config.Config, seg: Segment) -> bool:
 
 
 def late_transcript(cfg: config.Config, seg: Segment) -> str | None:
-    if cfg.get_str("handoff", "mode") != "end" or skip_reason(cfg, seg) or already_ran(cfg, seg):
+    if cfg.get_str("handoff", "mode") != "end" or seg.stubbed:
+        return None
+    if skip_reason(cfg, seg) or already_ran(cfg, seg):
         return None
     return find_transcript(cfg, seg)
 

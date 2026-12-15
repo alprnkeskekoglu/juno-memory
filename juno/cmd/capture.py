@@ -16,11 +16,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     text = gate.scan_line(cfg, args.text, "capture")
-    line = f"- {text} · {seg.sid[:8]} · {write.today()}"
+    line = f"- {text} · {seg.seg8} · {write.today()}"
     with write.locked(cfg):
         old = gate.read(cfg, REL)
         new, _ = writegate.add_item(old, line, write.preset(cfg), base="# Inbox\n\n")
-        res = gate.commit(cfg, seg, "capture", REL, new, f"segment {seg.sid[:8]}")
+        res = gate.commit(cfg, seg, "capture", REL, new, f"segment {seg.seg8}")
     return gateio.report(res, "captured in")
 
 

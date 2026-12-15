@@ -7,6 +7,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store
+from juno.core import sessionkey
 
 USAGE_FILE = "usage.jsonl"
 DAY = 86400
@@ -22,7 +23,10 @@ def path(state: str) -> str:
 def append(state: str, sid: str, rels: Iterable[str], ev: str) -> None:
     now = round(time.time(), 3)
     data = "".join(
-        json.dumps({"t": now, "sid8": sid[:8], "rel": rel, "ev": ev}, separators=(",", ":")) + "\n"
+        json.dumps(
+            {"t": now, "sid8": sessionkey.seg8(sid), "rel": rel, "ev": ev}, separators=(",", ":")
+        )
+        + "\n"
         for rel in dict.fromkeys(rels)
     ).encode("utf-8")
     if not data:
@@ -90,7 +94,7 @@ def read_touches(state: str, sid: str) -> list[tuple[float, str]] | None:
     found = [
         (float(r["t"]), str(r["rel"]))
         for r in read_rows(state)
-        if r["ev"] == "read" and r.get("sid8") == sid[:8]
+        if r["ev"] == "read" and r.get("sid8") == sessionkey.seg8(sid)
     ]
     return found or None
 

@@ -236,7 +236,7 @@ def commit(
         {
             "id": wid,
             "sid": seg.sid,
-            "seg": seg.sid[:8],
+            "seg": seg.seg8,
             "t": round(time.time(), 3),
             "verb": verb,
             "file": rel,

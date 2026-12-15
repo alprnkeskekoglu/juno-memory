@@ -295,7 +295,7 @@ def build_digest(
 ) -> str:
     preset = seg.rules.preset
     parts = [
-        f"Segment {seg.sid[:8]}; title: {seg.title or '-'}; repos: {', '.join(seg.repos) or '-'}; "
+        f"Segment {seg.seg8}; title: {seg.title or '-'}; repos: {', '.join(seg.repos) or '-'}; "
         f"tickets: {', '.join(seg.tickets) or '-'}; {seg.edit_total} edits, {seg.tools} tool "
         f"calls, {seg.turns} user turns.",
         "Typed user prompts (oldest first):\n" + typed_prompts(seg),

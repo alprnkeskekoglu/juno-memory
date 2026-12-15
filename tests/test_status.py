@@ -125,12 +125,18 @@ class Files(SandboxCase):
         os.unlink(os.path.join(self.sb.state, "status", SID + ".json"))
         self.assertEqual(io.read_status(self.sb.state, SID), got)
 
-    def test_unsafe_session_id_writes_only_shared(self) -> None:
-        for sid in ("../../etc/x", None, ""):
+    def test_missing_session_id_writes_only_shared(self) -> None:
+        for sid in (None, ""):
             io.write_status(self.sb.state, build(sid))
         self.assertFalse(os.path.exists(os.path.join(self.sb.state, "status")))
-        self.assertIsNone(status.session_status_path(self.sb.state, "a/b"))
         self.assertTrue(os.path.exists(os.path.join(self.sb.state, "status.json")))
+
+    def test_unsafe_session_id_gets_a_hashed_file_in_status(self) -> None:
+        io.write_status(self.sb.state, build("../../etc/x"))
+        path = status.session_status_path(self.sb.state, "../../etc/x") or ""
+        self.assertEqual(os.path.dirname(path), os.path.join(self.sb.state, "status"))
+        self.assertTrue(os.path.exists(path))
+        self.assertNotEqual(path, status.session_status_path(self.sb.state, "a/b"))
 
     def test_crash_keeps_both_files(self) -> None:
         io.write_status(self.sb.state, build())

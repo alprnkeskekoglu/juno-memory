@@ -41,7 +41,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
     if path is None:
         return [], {"path": len(items)}
     text, written, dropped = extract_place.apply_pitfalls(
-        store.read_text(path), items, ctx.digest or "", ctx.seg.sid[:8], today()
+        store.read_text(path), items, ctx.digest or "", ctx.seg.seg8, today()
     )
     if text is None:
         return [], dropped

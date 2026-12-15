@@ -471,7 +471,9 @@ class SessionEnd(Base):
         self.assertEqual([e for e in self.ledger() if e["ev"] == "end"], [])
         self.set_config('[handoff]\nmode = "reminder"\n')
         self.end()
-        self.assertEqual([e for e in self.ledger() if e["ev"] == "end"], [])
+        ends = [e for e in self.ledger() if e["ev"] == "end"]  # marks the end for the stub pass
+        self.assertEqual([e["skip"] for e in ends], ["handoff mode reminder"])
+        self.assertEqual(cardjob.read_job(self.cfg(), SID), {})
 
     def test_past_the_internal_deadline_records_skip_and_spawns_nothing(self) -> None:
         self.edit()

@@ -62,7 +62,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             "date": day,
             "repos": gateio.listing(gateio.names(args.repos, "repo")),
             "tickets": gateio.listing(gateio.names(args.tickets, "ticket")),
-            "source": seg.sid[:8],
+            "source": seg.seg8,
         }
     )
     content = head + "\n" + text + "\n"
@@ -78,12 +78,12 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             if any(canon(target) == same for target, _ in specs):
                 raise Refused("a file cannot link to itself", CONFLICT)
             new = linkline.with_links(gate.read(cfg, same) or "", specs, canon)
-            res = gate.commit(cfg, seg, "link", same, new, f"segment {seg.sid[:8]}")
+            res = gate.commit(cfg, seg, "link", same, new, f"segment {seg.seg8}")
             return gateio.report(res, "already recorded; links written to")
         if same:
             print(f"Juno: already recorded in {same}; nothing written")
             return 0
-        res = gate.commit(cfg, seg, "note", rel, content, f"segment {seg.sid[:8]}")
+        res = gate.commit(cfg, seg, "note", rel, content, f"segment {seg.seg8}")
     code = gateio.report(res, "note written to")
     hint = decision_hint(text, gateio.names(args.tickets, "ticket"))
     if hint:

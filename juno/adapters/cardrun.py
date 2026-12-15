@@ -132,7 +132,7 @@ def build_with_commands(
     text = digest.build_digest(
         seg,
         facts,
-        cardwrite.existing_card(cfg, targets, seg.sid[:8]),
+        cardwrite.existing_card(cfg, targets, seg.seg8),
         cfg.get_int("handoff", "digest_chars"),
         cfg.language_list("user_cues"),
         cfg.language_list("self_cues"),
@@ -179,7 +179,7 @@ def prompt_for(
     target = targets[0]
     return cardfmt.build_prompt(
         name="Juno",
-        seg8=seg.sid[:8],
+        seg8=seg.seg8,
         key=str(target["key"]),
         repos=list(target["repos"]),
         tickets=list(target["tickets"]),
@@ -208,17 +208,17 @@ def write_valid_card(
 ) -> list[str]:
     chosen, body = cardfmt.split_file_line(card_text)
     body, out["links_unlinked"] = cardfmt.fix_links(body)
-    body = cardfmt.normalise_heading(body, seg.sid[:8], str(targets[0]["key"]), stamp)
+    body = cardfmt.normalise_heading(body, seg.seg8, str(targets[0]["key"]), stamp)
     prefixes = cfg.privacy_prefixes()
     acked = privacyack.hashes(cfg)
     key = str(targets[0]["key"])
     try:
-        body = cardfmt.validate_card(body, seg.sid[:8], key, stamp, prefixes, acked)
+        body = cardfmt.validate_card(body, seg.seg8, key, stamp, prefixes, acked)
     except cardfmt.Failed as exc:
-        masked, counts = cardfmt.mask_private(body, seg.sid[:8], str(exc), prefixes, acked)
+        masked, counts = cardfmt.mask_private(body, seg.seg8, str(exc), prefixes, acked)
         if not counts:
             raise
-        body = cardfmt.validate_card(masked, seg.sid[:8], key, stamp, prefixes, acked)
+        body = cardfmt.validate_card(masked, seg.seg8, key, stamp, prefixes, acked)
         out["masked"] = counts
     body = autolink.link_card(cfg, body)
     if not naming and not seg.card_files and key == "-":

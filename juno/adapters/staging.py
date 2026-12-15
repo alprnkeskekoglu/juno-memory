@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from juno import config
 from juno.adapters import gate, ledgerio, queues, replay
-from juno.core import candidates, privacy, staged
+from juno.core import candidates, privacy, sessionkey, staged
 from juno.core.digest import clip
 from juno.core.errors import CAP, EVIDENCE, PRIVACY, Refused
 from juno.core.ledger import Segment
@@ -79,7 +79,7 @@ def stage(cfg: config.Config, verb: str, args: argparse.Namespace, error: Refuse
         return ""
     if any(len(t) > staged.FIELD_CHARS or privacy.scan(t, gate.prefixes(cfg)) for t in texts):
         return ""
-    anchor = f"segment {sid[:8]}"
+    anchor = f"segment {sessionkey.seg8(sid)}"
     if error.code != EVIDENCE and spec.user_only is not None:
         try:
             anchor = gate.anchor(cfg, seg, args.evidence, spec.user_only)
@@ -96,7 +96,7 @@ def stage(cfg: config.Config, verb: str, args: argparse.Namespace, error: Refuse
         "reason": clip(str(error), staged.REASON_CHARS),
         "anchor": anchor,
         "sid": sid,
-        "seg8": sid[:8],
+        "seg8": sessionkey.seg8(sid),
     }
     if full:
         item["cap"] = error.kind  # a held thread: a free slot writes it (#75)
@@ -142,9 +142,9 @@ def hold_threads(cfg: config.Config, seg: Segment, held: list[dict[str, str]]) -
             "target": target_of(spec, fields),
             "reason_kind": CAP,
             "reason": "threads.md is full" if kind == "file" else f"{found['tag']} is full",
-            "anchor": f"segment {seg.sid[:8]}",
+            "anchor": f"segment {seg.seg8}",
             "sid": seg.sid,
-            "seg8": seg.sid[:8],
+            "seg8": seg.seg8,
             "cap": kind,
         }
         if enqueue(cfg, seg, item)[0] == "queued":

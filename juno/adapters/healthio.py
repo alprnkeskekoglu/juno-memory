@@ -14,20 +14,24 @@ from juno.adapters import (
     store,
     writelog,
 )
-from juno.core import health, isoweek
+from juno.core import health, isoweek, sessionkey
 
 NOTIFIED_FILE = "health-notified"
 
 
 def meaningful_sids(cfg: config.Config, now: float, days: int, current: str) -> list[str]:
+    """Meaningful segments of the window. One that may still be open (no `end` since its last
+    start, quiet for less than `stub_open_seconds`) owes no card yet and does not count; it
+    counts again once it is that quiet."""
     found: list[str] = []
     for sid in ledgerio.ledger_ids(cfg):
         if sid == current or sid.startswith(checks.JOB_PREFIX):
             continue
-        if (
-            now - ledgerio.mtime(cfg, sid) <= days * health.DAY
-            and ledgerio.fold(cfg, sid).meaningful
-        ):
+        stamp = ledgerio.mtime(cfg, sid)
+        if now - stamp > days * health.DAY:
+            continue
+        seg = ledgerio.fold(cfg, sid)
+        if seg.meaningful and not ledgerio.maybe_live(cfg, seg, stamp, now):
             found.append(sid)
     return found
 
@@ -48,6 +52,7 @@ def write_times(cfg: config.Config) -> list[float]:
 def inputs(cfg: config.Config, current: str = "", now: float | None = None) -> health.Inputs:
     now = time.time() if now is None else now
     days = healthcache.window_days(cfg)
+    current = sessionkey.key(current) or current
     return health.Inputs(
         now=now,
         days=days,

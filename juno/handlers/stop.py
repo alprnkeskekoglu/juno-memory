@@ -23,7 +23,7 @@ def should_remind(cfg: config.Config, seg: Segment, payload: dict[str, Any]) -> 
 
 
 def reminder_text(cfg: config.Config, seg: Segment) -> str:
-    id8 = seg.sid[:8]
+    id8 = seg.seg8
     lines = [
         f"Juno: the handoff card for segment {id8} is due (repos: {', '.join(seg.repos) or '-'}; "
         f"tickets: {', '.join(seg.tickets) or '-'}; {seg.edit_total} edits, "

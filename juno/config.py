@@ -73,6 +73,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "stale_days": 60,
         "profile_min_cards": 3,
         "stub_quiet_seconds": 1800,
+        "stub_open_seconds": 86400,
         "hook_error_repeat": 3,
         "hook_error_window_hours": 24,
         "fire_warn_7d": 300,

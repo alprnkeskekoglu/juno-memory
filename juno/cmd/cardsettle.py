@@ -8,7 +8,7 @@ from collections.abc import Callable
 from juno import config
 from juno.adapters import cardjob, gate, ledgerio
 from juno.cmd import write
-from juno.core import cardfmt, cardsettle, compact, vaultfmt
+from juno.core import cardfmt, cardsettle, compact, sessionkey, vaultfmt
 from juno.core.errors import BUSY, CONFLICT, FORMAT, MISSING, SESSION, USAGE, Refused
 from juno.core.ledger import Segment
 
@@ -37,9 +37,9 @@ def handoffs(cfg: config.Config, seg8: str) -> tuple[Found, dict[str, str]]:
 def check_segment(cfg: config.Config, seg: Segment, seg8: str) -> None:
     if not cardsettle.SEG8_RE.match(seg8):
         raise Refused("a segment id is 8 lowercase hex characters, e.g. 3ac07d49", FORMAT)
-    if seg.sid[:8] == seg8:
+    if seg.seg8 == seg8:
         raise Refused("that is this session's segment: run `juno card` without --segment", SESSION)
-    sids = [s for s in ledgerio.ledger_ids(cfg) if s.startswith(seg8)]
+    sids = [s for s in ledgerio.ledger_ids(cfg) if sessionkey.seg8(s) == seg8]
     if len(sids) > 1:
         raise Refused(f"segment {seg8} matches {len(sids)} sessions", CONFLICT)
     old = ledgerio.fold(cfg, sids[0]) if sids else None
@@ -50,7 +50,7 @@ def check_segment(cfg: config.Config, seg: Segment, seg8: str) -> None:
 
 
 def refuse_unsaved(cfg: config.Config, seg8: str) -> None:
-    for sid in (s for s in ledgerio.ledger_ids(cfg) if s.startswith(seg8)):
+    for sid in (s for s in ledgerio.ledger_ids(cfg) if sessionkey.seg8(s) == seg8):
         old = ledgerio.fold(cfg, sid)
         if old.private or old.nosave:
             raise Refused(

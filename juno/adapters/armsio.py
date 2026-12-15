@@ -5,7 +5,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs
-from juno.core import arms
+from juno.core import arms, sessionkey
 
 DIR = "arms"
 LOG = "log.jsonl"
@@ -90,6 +90,8 @@ def latest_arm(cfg: config.Config, feature: str) -> dict[str, Any] | None:
 
 
 def arms_for(cfg: config.Config, sid: str) -> dict[str, str]:
+    """The arm sides of a session, bucketed on its session key (a raw id and its key agree)."""
+    sid = sessionkey.key(sid) or ""
     if not sid:
         return {}
     return {name: arms.assign(salt, sid, frac) for name, (salt, frac) in running(cfg).items()}

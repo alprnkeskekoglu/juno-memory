@@ -6,6 +6,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs
+from juno.core import sessionkey
 
 TTL_SECONDS = 600
 DEFAULT_TIMEOUT = 120.0
@@ -23,8 +24,8 @@ def safe(value: object) -> str:
 
 
 def agent_prefix(payload: dict[str, Any]) -> str | None:
-    """`<sid>.<agent_id>.`, the name prefix of every marker one subagent owns, or None."""
-    sid, agent = safe(payload.get("session_id")), safe(payload.get("agent_id"))
+    """`<session key>.<agent_id>.`, the name prefix of every marker one subagent owns, or None."""
+    sid, agent = sessionkey.key(payload.get("session_id")), safe(payload.get("agent_id"))
     return f"{sid}.{agent}." if sid and agent else None
 
 
@@ -116,7 +117,10 @@ def expires(path: str) -> float:
 
 def active(cfg: config.Config, sid: str, now: float | None = None) -> bool:
     stamp = time.time() if now is None else now
-    prefix = SAFE.sub("", sid)[:64] + "."
+    found = sessionkey.key(sid)
+    if found is None:
+        return False
+    prefix = found + "."
     try:
         names = os.listdir(directory(cfg))
     except OSError:

@@ -2,7 +2,7 @@ import hashlib
 import re
 from typing import Any
 
-from juno.core import fold, inject, nativememory, vaultfmt
+from juno.core import fold, inject, nativememory, sessionkey, vaultfmt
 from juno.core.digest import clip
 
 PENDING_CAP = 12
@@ -113,7 +113,7 @@ def add_triggers(
             "rule": f"add triggers to {rel}: {', '.join(triggers)}",
             "source": "session-end",
             "sid": sid,
-            "seg8": sid[:8],
+            "seg8": sessionkey.seg8(sid),
             "t": now,
             "status": "pending",
         }
@@ -217,7 +217,7 @@ def add_rules(
                 id=rule_id(sid, cand["rule"], preset),
                 t=now,
                 sid=sid,
-                seg8=sid[:8],
+                seg8=sessionkey.seg8(sid),
                 status="pending",
             )
             queue.append(cand)
@@ -262,7 +262,7 @@ def add_proposals(queue: list[Item], proposals: list[dict[str, str]], sid: str, 
             "evidence": prop["evidence"],
             "source": "session-end",
             "sid": sid,
-            "seg8": sid[:8],
+            "seg8": sessionkey.seg8(sid),
             "t": now,
             "status": "pending",
         }
@@ -286,7 +286,7 @@ def add_backlog(
             id=backlog_id(sid, item["slug"], item["log"], preset),
             t=now,
             sid=sid,
-            seg8=sid[:8],
+            seg8=sessionkey.seg8(sid),
             status="pending",
         )
         queue.append(item)

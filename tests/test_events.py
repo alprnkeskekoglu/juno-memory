@@ -371,7 +371,7 @@ class SessionEvents(HookCase):
     def test_previous_segment_stub_is_written_once_and_announced(self) -> None:
         from tests.test_ledger import write_ledger
 
-        write_ledger(self.sb.state, OTHER_SID, 20, age=7200)
+        write_ledger(self.sb.state, OTHER_SID, 20, age=7200, ended=True)
         first = self.context(
             self.hook("session_start", self.payload("SessionStart", source="startup"))
         )
@@ -393,7 +393,7 @@ class SessionEvents(HookCase):
         from juno.adapters import cardjob
         from tests.test_ledger import write_ledger
 
-        write_ledger(self.sb.state, OTHER_SID, 20, age=7200)
+        write_ledger(self.sb.state, OTHER_SID, 20, age=7200, ended=True)
         cfg = config.load(dict(self.env))
         error = "invalid: private data (id)"
         job = {"sid": OTHER_SID, "status": "failed", "error": error, "t": time.time()}

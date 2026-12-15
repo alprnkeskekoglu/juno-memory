@@ -29,14 +29,14 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     vetted = triggervet.vet(cfg, found) if found else triggervet.Vetted([])
     found = vetted.kept
     shown = ", ".join(found[: topics.MAX_TRIGGERS]) or "-"
-    line = f"- {text} · triggers: {shown} · {evidence}; segment {seg.sid[:8]} · {write.today()}"
+    line = f"- {text} · triggers: {shown} · {evidence}; segment {seg.seg8} · {write.today()}"
     with write.locked(cfg):
         current = gate.read(cfg, REL)
         rows = current.splitlines()
         near = pitfalldup.find(rows, text, evidence, write.preset(cfg))
         if near is not None:
             rows[near] = pitfalldup.merge(
-                rows[near], text, found, evidence, seg.sid[:8], write.today(), write.preset(cfg)
+                rows[near], text, found, evidence, seg.seg8, write.today(), write.preset(cfg)
             )
             new = writegate.join(rows)
         else:

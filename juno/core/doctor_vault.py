@@ -8,6 +8,7 @@ from typing import Any
 
 from juno.core import cardcopies, doctor_threads, linkcheck, pitfalldup, privacy, threadscan, topics
 from juno.core.doctor_runs import number as num
+from juno.core.doctor_runs import seg8 as seg8_of
 from juno.core.doctor_stale import stale_cache_checks as stale_cache_checks
 from juno.core.vaultfmt import (
     CARD_HEAD_RE,
@@ -552,7 +553,7 @@ def learning_checks(
             (
                 "WARN",
                 "learning",
-                f"card run {str(row.get('sid'))[:8]} extraction: {row['extract_error']}",
+                f"card run {seg8_of(row.get('sid'))} extraction: {row['extract_error']}",
             )
         )
     return out

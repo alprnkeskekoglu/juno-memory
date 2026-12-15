@@ -5,11 +5,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import fold, prompts
+from juno.core import fold, prompts, sessionkey
 from juno.core.detect import Tickets
 
 MAX_LINE_BYTES = 4000
-SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 SHRINKABLE = ("repos", "edits", "tickets", "cmd_tickets", "keys")
 SIGNALS = ("write", "rule", "staged", "cue")
 NOT_DECISIONS = ("card", "undo")
@@ -30,7 +29,8 @@ class Rules:
 
 
 def safe_id(sid: object) -> bool:
-    return isinstance(sid, str) and SAFE_ID.match(sid) is not None
+    """A session id Juno can key state on (`sessionkey.key`): any non-empty string."""
+    return sessionkey.key(sid) is not None
 
 
 SURROGATES = re.compile("[\ud800-\udfff]")
@@ -127,7 +127,8 @@ class Segment:
         self.last_t: float | None = None
         self.cwd: str | None = None
         self.transcript: str | None = None
-        self.ended: Record | None = None
+        self.ended: Record | None = None  # the `end` record of the latest start, if any
+        self.stubbed = False  # a stub card stands in for the card still owed
 
     @property
     def edit_total(self) -> int:
@@ -180,7 +181,9 @@ class Segment:
             or self.since_tools >= self.rules.dirty_tool_calls
         ):
             self.dirty = True
-        if rec.get("ev") == "card" or rec.get("card"):
+        if rec.get("ev") == "card" and rec.get("stub"):
+            self.on_stub(rec)
+        elif rec.get("ev") == "card" or rec.get("card"):
             self.clear_card(rec.get("card") or rec.get("path"))
 
     def reopen(self) -> None:
@@ -189,11 +192,29 @@ class Segment:
 
     def clear_card(self, path: object) -> None:
         self.dirty = False
+        self.stubbed = False
         self.since_turns = self.since_tools = 0
         if path:
             self.cards.append(str(path))
 
+    def on_stub(self, rec: Record) -> None:
+        """The stub pass wrote a stub card: the segment still owes its real card, so `dirty`
+        stays and the real card later replaces the stub in the same file."""
+        self.stubbed = True
+        if rec.get("path"):
+            self.cards.append(str(rec["path"]))
+
+    @property
+    def seg8(self) -> str:
+        return sessionkey.seg8(self.sid)
+
+    def live(self) -> None:
+        """Work after an `end` or a stub: the session runs again (resumed), so neither holds."""
+        self.ended = None
+        self.stubbed = False
+
     def on_start(self, rec: Record) -> None:
+        self.live()
         self.cwd = rec.get("cwd") or self.cwd
         if isinstance(rec.get("transcript"), str) and rec["transcript"]:
             self.transcript = rec["transcript"]
@@ -226,6 +247,7 @@ class Segment:
             return
         self.raw_prompts[pid] = self.raw_prompts.get(pid, "") + text
         if rec.get("part", 0) == 0:
+            self.live()
             self.turns += 1
             self.prompt_turn[pid] = self.turns
             self.since_turns += 1
@@ -278,6 +300,7 @@ class Segment:
         return list(self.prompts.items()) + answers
 
     def on_tool(self, rec: Record) -> None:
+        self.live()
         self.tools += 1
         self.since_tools += 1
         hits = None if rec.get("agent") else self.main_tickets

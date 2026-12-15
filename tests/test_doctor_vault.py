@@ -4,7 +4,7 @@ import time
 import unittest
 
 from juno.adapters import queues
-from juno.core import doctor_fit, doctor_profiles, doctor_runs
+from juno.core import doctor_fit, doctor_profiles, doctor_runs, sessionkey
 from juno.core import doctor_vault as dv
 from tests.support import timing
 from tests.support.write import SID, WriteCase
@@ -247,7 +247,7 @@ class Pure(unittest.TestCase):
         out = doctor_runs.card_run_checks(rows, "end", now)
         self.assertEqual(out[0][0], "WARN")
         self.assertIn("1 ok, 1 failed, 0 skipped, $0.10", out[0][2])
-        self.assertIn("abcdefgh failed", out[1][2])
+        self.assertIn(f"{sessionkey.seg8('abcdefgh12')} failed", out[1][2])
         self.assertEqual(doctor_runs.card_run_checks([], "end", now)[0][0], "INFO")
         learning = dv.learning_checks(rows, {"rules": 1, "threads": 2, "backlog": 3}, now)
         self.assertIn("2 queued", learning[0][2])

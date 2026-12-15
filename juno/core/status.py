@@ -1,18 +1,19 @@
 import os
-import re
 import time
 from collections.abc import Mapping
 from typing import Any
 
+from juno.core import sessionkey
+
 STATUS_VERSION = 1
 SESSION_FILE_SECONDS = 86400
-SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 def session_status_path(state_dir: str, sid: object) -> str | None:
-    if not isinstance(sid, str) or not SAFE_ID.match(sid):
+    found = sessionkey.key(sid)
+    if found is None:
         return None
-    return os.path.join(state_dir, "status", sid + ".json")
+    return os.path.join(state_dir, "status", found + ".json")
 
 
 def build_status(

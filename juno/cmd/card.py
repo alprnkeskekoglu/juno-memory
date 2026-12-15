@@ -153,18 +153,18 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     )
     fresh = [k for k in linked if k not in seg.tickets]
     target = cardtarget.pick(seg, linked, tickets, repos)
-    card = build(cfg, args, target, seg.sid[:8])
+    card = build(cfg, args, target, seg.seg8)
     rel = str(target["path"])
     if args.dry_run:
         name = rel.rsplit("/", 1)[-1][:-3]
-        new = cardfmt.place_card(gate.read(cfg, rel) or "", seg.sid[:8], card, name)
-        return preview(cfg, seg, {rel: (card, new)}, seg.sid[:8])
+        new = cardfmt.place_card(gate.read(cfg, rel) or "", seg.seg8, card, name)
+        return preview(cfg, seg, {rel: (card, new)}, seg.seg8)
     if fresh:
         ledgerio.append(cfg, seg.sid, {"ev": "keys", "keys": fresh})
     name = rel.rsplit("/", 1)[-1][:-3]
     with write.locked(cfg):
-        new = cardfmt.place_card(gate.read(cfg, rel) or "", seg.sid[:8], card, name)
-        res = gate.commit(cfg, seg, "card", rel, new, f"segment {seg.sid[:8]}", card=True)
+        new = cardfmt.place_card(gate.read(cfg, rel) or "", seg.seg8, card, name)
+        res = gate.commit(cfg, seg, "card", rel, new, f"segment {seg.seg8}", card=True)
     handoffcompact.after_card(cfg, seg, [rel])
     return gateio.report(res, "card written to")
 

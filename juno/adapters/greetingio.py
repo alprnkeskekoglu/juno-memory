@@ -8,7 +8,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store
-from juno.core import greeting
+from juno.core import greeting, sessionkey
 
 LOCK_TIMEOUT = 0.3  # a hook must not wait: no lock, no greeting
 
@@ -57,7 +57,7 @@ def add(cfg: config.Config, lines: list[str], sid: str, now: float | None = None
     now = time.time() if now is None else now
     with fs.locked(path(cfg) + ".lock", LOCK_TIMEOUT * 10):
         data = load(cfg)
-        new = [{"text": t, "t": now, "sid": sid[:8]} for t in lines]
+        new = [{"text": t, "t": now, "sid": sessionkey.seg8(sid)} for t in lines]
         data["pool"] = greeting.fresh([*new, *data["pool"]], now)
         save(cfg, data)
     return len(new)

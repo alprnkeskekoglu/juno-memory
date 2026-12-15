@@ -15,7 +15,7 @@ from juno.adapters import (
     voiceio,
 )
 from juno.adapters.vaultview import DiskVault
-from juno.core import packs, prompts, rank, toolrec, vaultfmt
+from juno.core import packs, prompts, rank, sessionkey, toolrec, vaultfmt
 from juno.core.ledger import Record, Segment
 from juno.core.redact import chunks
 from juno.handlers import delivery
@@ -56,7 +56,7 @@ def mark_write(
         ):
             from juno.adapters.stubs import has_card_for
 
-            if has_card_for(real, sid[:8]):
+            if has_card_for(real, sessionkey.seg8(sid)):
                 rec["card"] = "handoffs/" + parts[1]
         return
     hit = repos.detect_repo(cfg, real)

@@ -95,7 +95,7 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
                 return 0
             lines[near] = line
             gate.commit(
-                cfg, seg, "thread", "threads.md", writegate.join(lines), f"segment {seg.sid[:8]}"
+                cfg, seg, "thread", "threads.md", writegate.join(lines), f"segment {seg.seg8}"
             )
             print(f"Juno: near-duplicate thread updated in threads.md:\n{line}")
             return 0
@@ -114,7 +114,7 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
                 )
         body = current if current.strip() else "# Threads\n\n"
         text_out = body.rstrip("\n") + "\n" + line + "\n"
-        gate.commit(cfg, seg, "thread", "threads.md", text_out, f"segment {seg.sid[:8]}")
+        gate.commit(cfg, seg, "thread", "threads.md", text_out, f"segment {seg.seg8}")
     print(f"Juno: thread opened in threads.md:\n{line}")
     return 0
 

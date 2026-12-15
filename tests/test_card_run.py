@@ -366,6 +366,7 @@ class LateRun(CardCase):
     def setUp(self) -> None:
         super().setUp()
         self.dirty()
+        self.end()
         self.projects_root = os.path.join(self.sb.root, "claude-projects")
         os.makedirs(os.path.join(self.projects_root, "proj"))
         self.transcript = os.path.join(self.projects_root, "proj", SID + ".jsonl")

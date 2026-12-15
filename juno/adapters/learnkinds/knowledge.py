@@ -92,7 +92,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
         ctx.digest or "",
         list(seg.repos),
         lambda rel: vault_text(cfg, rel),
-        sid8=seg.sid[:8],
+        sid8=seg.seg8,
         card_files=ctx.card_files,
         today=today(),
         profile_path=profile_path,
