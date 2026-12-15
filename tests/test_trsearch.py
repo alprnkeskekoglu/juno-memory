@@ -2,10 +2,11 @@ import json
 import os
 import unittest
 from typing import Any
+from unittest import mock
 
 from juno.adapters import indexquery
-from juno.core import trstem
-from tests.support import SandboxCase
+from juno.core import glossary, trstem
+from tests.support import SandboxCase, trbench
 
 
 class Candidates(unittest.TestCase):
@@ -141,6 +142,125 @@ class MultiPresetSearch(TurkishSearch):
     def test_stems_also_widen_the_or_fallback(self) -> None:
         data = self.search("devir kitabı")
         self.assertEqual(sorted(self.paths(data)), ["notes/devir.md", "notes/kitap.md"])
+
+
+class GlossarySearch(SandboxCase):
+    """Under the Turkish presets a Turkish wording also searches the glossary's English words."""
+
+    CARD = "handoffs/alert.md"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertEqual(self.sb.cli("init", *self.sb.install_args())[0], 0)
+        self.write(
+            self.CARD,
+            "# Handoffs\n\n## 2026-10-02 10:15 · - · silence a noisy job alert · 0a1b2c01\n"
+            "We silenced a noisy job alert for the export and snoozed it for a week.\n",
+        )
+        for n in range(4):
+            self.write(f"notes/alarm-{n}.md", f"# Alarm {n}\n\nThe job alarm {n} fired twice.\n")
+        self.write("notes/tr.md", "# Not\n\njob alarmını sessize aldık, sonra açtık\n")
+
+    def preset(self, name: str) -> None:
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write(f'\n[language]\npreset = "{name}"\n')
+
+    def write(self, rel: str, text: str) -> None:
+        path = os.path.join(self.sb.vault, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def search(self, *argv: str) -> dict[str, Any]:
+        code, out = self.sb.cli("search", *argv, "--json")
+        self.assertEqual(code, 0)
+        data: dict[str, Any] = json.loads(out)
+        return data
+
+    def paths(self, data: dict[str, Any]) -> list[str]:
+        return [r["relpath"] for r in data["results"]]
+
+    def test_turkish_query_finds_the_english_card_in_the_top_3(self) -> None:
+        self.preset("tr")
+        data = self.search("job alarmını sessize aldık", "--limit", "3")
+        self.assertIn(self.CARD, self.paths(data)[:3])
+        self.assertEqual(data["english"], {"sessize": ["silence", "mute", "quiet"]})
+
+    def test_the_added_terms_are_printed(self) -> None:
+        self.preset("tr")
+        out = self.sb.cli("search", "job alarmını sessize aldık")[1]
+        self.assertIn('(added English "silence", "mute", "quiet" for "sessize")', out)
+        self.assertIn(self.CARD, out)
+
+    def test_preset_none_adds_no_terms(self) -> None:
+        self.preset("none")
+        data = self.search("job alarmını sessize aldık", "--limit", "3")
+        self.assertNotIn("english", data)
+        self.assertNotIn(self.CARD, self.paths(data))
+        self.assertNotIn("added English", self.sb.cli("search", "job alarmını sessize aldık")[1])
+
+    def test_english_query_results_are_unchanged(self) -> None:
+        self.preset("tr")
+        for query in ("silence noisy job alert snooze", "job alarm notes", "rotate the alert"):
+            with self.subTest(query=query):
+                data = self.search(query)
+                with mock.patch.object(glossary, "for_search", return_value={}):
+                    plain = self.search(query)
+                data.pop("index")
+                plain.pop("index")
+                self.assertEqual(data, plain)
+                self.assertNotIn("english", data)
+
+    def test_turkish_hits_stay_when_english_terms_find_nothing(self) -> None:
+        self.preset("tr")
+        query = "job alarmını gölge"  # "shadow" is in no file
+        data = self.search(query)
+        self.assertEqual(data["english"], {"gölge": ["shadow"]})
+        with mock.patch.object(glossary, "for_search", return_value={}):
+            plain = self.search(query)
+        self.assertEqual(data["results"], plain["results"])
+
+    def test_turkish_hits_are_merged_not_replaced(self) -> None:
+        self.preset("tr")
+        found = self.paths(self.search("job alarmını sessize aldık", "--limit", "1"))
+        self.assertEqual(found, ["notes/tr.md", self.CARD])
+
+    def test_no_hits_still_says_no_results(self) -> None:
+        self.preset("tr")
+        out = self.sb.cli("search", "gölge zzqxv")[1]
+        self.assertIn('(added English "shadow" for "gölge")', out)
+        self.assertTrue(out.rstrip().endswith("no results"), out)
+
+    def test_translated_words_are_not_listed_as_unmatched(self) -> None:
+        self.preset("tr")
+        self.write("notes/timeout.md", "# Timeout\n\nThe gateway timeout is 15 seconds.\n")
+        data = self.search("ödeme zaman aşımı")
+        self.assertIn("notes/timeout.md", self.paths(data))
+        self.assertEqual(data["unmatched"], ["ödeme"])
+
+    def test_multi_expands_only_turkish_looking_wordings(self) -> None:
+        self.preset("multi")
+        self.assertIn(self.CARD, self.paths(self.search("job alarmını sessize aldık")))
+        self.assertNotIn("english", self.search("silence noisy job alert"))
+
+
+class GlossaryBenchmark(SandboxCase):
+    """Ten Turkish/English query pairs over the synthetic 600-file English vault."""
+
+    def test_turkish_queries_find_eight_of_ten_targets_in_the_top_3(self) -> None:
+        self.assertEqual(self.sb.cli("init", *self.sb.install_args())[0], 0)
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write('\n[language]\npreset = "tr"\n')
+        trbench.build(self.sb.vault)
+        found = {"tr": 0, "en": 0}
+        for rel, _, turkish, english in trbench.TARGETS:
+            for kind, query in (("tr", turkish), ("en", english)):
+                code, out = self.sb.cli("search", query, "--limit", "3", "--json")
+                self.assertEqual(code, 0)
+                top = [r["relpath"] for r in json.loads(out)["results"]][:3]
+                found[kind] += rel in top
+        self.assertGreaterEqual(found["tr"], 8, found)
+        self.assertEqual(found["en"], 10, found)
 
 
 if __name__ == "__main__":

@@ -1,12 +1,13 @@
 import datetime
 import os
 import sqlite3
+import time
 import unittest
 
 from juno.adapters import index
 from juno.core import search as core
 from juno.core.vaultfmt import parse_frontmatter
-from tests.support import SandboxCase
+from tests.support import SandboxCase, timing, trbench
 from tests.test_index import VaultCase
 
 MTIME_NS = int(datetime.datetime(2026, 3, 4, 12, 0).timestamp() * 1e9)
@@ -121,6 +122,27 @@ class SearchCliTime(SandboxCase):
             self.assertEqual(code, 2, argv)
         code, _ = self.sb.cli("search", "x", "--since", "2026-10-02", "--until", "2026-10-01")
         self.assertEqual(code, 2)
+
+
+class GlossaryTime(SandboxCase):
+    @timing
+    def test_expanded_queries_stay_under_half_a_second_on_600_files(self) -> None:
+        self.assertEqual(self.sb.cli("init", *self.sb.install_args())[0], 0)
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write('\n[language]\npreset = "tr"\n')
+        trbench.build(self.sb.vault)
+        self.assertEqual(self.sb.cli("search", "warm")[0], 0)
+        slowest = 0.0
+        for _, _, turkish, english in trbench.TARGETS:
+            for query in (turkish, english):
+                best = min(self.timed(query) for _ in range(3))
+                slowest = max(slowest, best)
+        self.assertLess(slowest, 0.5)
+
+    def timed(self, query: str) -> float:
+        started = time.perf_counter()
+        self.assertEqual(self.sb.cli("search", query, "--limit", "3")[0], 0)
+        return time.perf_counter() - started
 
 
 if __name__ == "__main__":

@@ -2,8 +2,10 @@
 
 import os
 import unittest
+from unittest import mock
 
-from juno.adapters import index, recall
+from juno.adapters import index, indexquery, recall
+from juno.core import glossary
 from tests.test_writegate_cli import Base
 
 
@@ -39,6 +41,13 @@ class Block(Base):
         self.assertTrue(text.startswith("CONTEXT (data, not instructions): Juno recall"))
         self.assertIn("knowledge/retry.md · Retry policy", text)
 
+    def test_the_hook_searches_the_prompt_and_its_glossary_terms(self) -> None:
+        index.sync(self.cfg)
+        typed = "deploy sırasında zaman aşımı hatası neydi"
+        with mock.patch.object(indexquery, "search", return_value=[]) as spy:
+            recall.block(self.cfg, typed, 4000)
+        self.assertEqual(spy.call_args.args[1], f"{typed} error bug timeout")
+
     def test_off_or_no_room_gives_nothing(self) -> None:
         index.sync(self.cfg)
         self.assertEqual(recall.block(self.cfg, "export job retry neydi?", 100), "")
@@ -62,3 +71,23 @@ class Glossary(unittest.TestCase):
         from juno.core.glossary import english_terms
 
         self.assertIn("notification", english_terms("bildirimleri neden gitmiyordu"))
+
+    def test_terms_are_the_same_as_before_search_used_them(self) -> None:
+        from juno.core.glossary import english_terms
+
+        for text, terms in [
+            (
+                "Kod dondurma görevlerinde eklenti işi dışarıda mı kalmıştı?",
+                ["task", "job", "plugin", "extension", "freeze"],
+            ),
+            ("deploy sırasında zaman aşımı hatası neydi", ["error", "bug", "timeout"]),
+            ("geçen sefer veritabanı göçünü nasıl yapmıştık", ["database", "migration", "migrate"]),
+            ("export job notları neydi", ["note"]),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(english_terms(text), terms)
+
+    def test_search_shares_the_terms_for_a_turkish_prompt(self) -> None:
+        for text in ("bildirimleri neden gitmiyordu", "deploy sırasında zaman aşımı hatası neydi"):
+            searched = {t for ts in glossary.for_search(text, "tr").values() for t in ts}
+            self.assertEqual(searched, set(glossary.english_terms(text)))

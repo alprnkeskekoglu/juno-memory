@@ -8,6 +8,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import index, indexquery
+from juno.core import search as core
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -28,8 +29,12 @@ def render(
     corrections: dict[str, list[str]],
     stems: dict[str, list[str]] | None = None,
     unmatched: list[str] | None = None,
+    english: dict[str, list[str]] | None = None,
 ) -> str:
     lines = []
+    for word, terms in (english or {}).items():
+        quoted = ", ".join(f'"{t}"' for t in terms)
+        lines.append(f'(added English {quoted} for "{word}")')
     for tok, words in (stems or {}).items():
         quoted = ", ".join(f'"{w}"' for w in words)
         lines.append(f'(searched stems {quoted} for "{tok}")')
@@ -44,26 +49,13 @@ def render(
         lines.append("  " + item["snippet"])
     if unmatched and hits:
         lines.append("unmatched: " + ", ".join(unmatched))
-    return "\n".join(lines) or "no results"
+    if not hits:
+        lines.append("no results")
+    return "\n".join(lines)
 
 
-MERGED_MAX = 12
-
-
-def merge(per_query: list[list[dict[str, Any]]], limit: int) -> list[dict[str, Any]]:
-    """Each wording's hits taken in turn (its best first), each passage once: a second wording
-    adds what the first missed instead of repeating it. At most `limit` per wording, 12 in all."""
-    cap = limit if len(per_query) == 1 else min(limit * len(per_query), MERGED_MAX)
-    seen: set[tuple[str, str]] = set()
-    out: list[dict[str, Any]] = []
-    for rank in range(max((len(h) for h in per_query), default=0)):
-        for hits in per_query:
-            if rank < len(hits) and len(out) < cap:
-                key = (str(hits[rank]["relpath"]), str(hits[rank].get("heading") or ""))
-                if key not in seen:
-                    seen.add(key)
-                    out.append(hits[rank])
-    return out
+MERGED_MAX = core.MERGED_MAX
+merge = core.merge
 
 
 def bad_day(value: str | None) -> bool:
@@ -105,30 +97,41 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         )
     corrections: dict[str, list[str]] = {}
     stems: dict[str, list[str]] = {}
+    english: dict[str, list[str]] = {}
     unmatched: list[str] = []
     per_query: list[list[dict[str, Any]]] = []
     empty: list[str] = []
+    preset = cfg.get_str("language", "preset")
+    common: dict[str, Any] = {
+        "repo": args.repo,
+        "ticket": args.ticket,
+        "limit": args.limit,
+        "spread": True,
+        "archive": args.archive,
+        "preset": preset,
+        "ticket_files": bool(cfg.get_list("jira", "prefixes")),
+        "keys_weight": cfg.get_float("keys", "weight"),
+        "since": args.since,
+        "until": args.until,
+    }
     for query in args.query:
         found = indexquery.search(
             db,
             query,
-            repo=args.repo,
-            ticket=args.ticket,
-            limit=args.limit,
             corrections=corrections,
-            spread=True,
-            archive=args.archive,
-            preset=cfg.get_str("language", "preset"),
-            ticket_files=bool(cfg.get_list("jira", "prefixes")),
-            keys_weight=cfg.get_float("keys", "weight"),
-            since=args.since,
-            until=args.until,
             stems=stems,
             unmatched=unmatched if len(args.query) == 1 else [],
+            **common,
         )
         per_query.append(found)
         if not found:
             empty.append(query)
+        extra = indexquery.glossary_wording(query, preset, english)
+        if extra and extra not in args.query:
+            per_query.append(indexquery.search(db, extra, **common))
+    if english:
+        translated = tuple(core.fold_text(w, preset).casefold() for k in english for w in k.split())
+        unmatched = [t for t in unmatched if not t.casefold().startswith(translated)]
     hits = merge(per_query, args.limit)
     if args.json:
         queries = args.query[0] if len(args.query) == 1 else args.query
@@ -137,11 +140,13 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             data["corrections"] = corrections
         if stems:
             data["stems"] = stems
+        if english:
+            data["english"] = english
         if unmatched and hits:
             data["unmatched"] = unmatched
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
-        text = render(hits, corrections, stems, unmatched)
+        text = render(hits, corrections, stems, unmatched, english)
         if hits and empty and len(args.query) > 1:
             text += "\nno results for: " + ", ".join(f'"{q}"' for q in empty)
         print(text)

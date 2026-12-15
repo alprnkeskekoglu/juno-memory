@@ -1,7 +1,10 @@
 """Several wordings in one `juno search`: merged, each passage once, the empty ones named."""
 
+import json
 import unittest
+from unittest import mock
 
+from juno.adapters import indexquery
 from juno.cmd import search
 from tests.test_writegate_cli import Base
 
@@ -39,6 +42,39 @@ class Cli(Base):
         self.assertEqual(code, 0, out)
         self.assertNotIn("no results for", out)
         self.assertTrue(out.startswith("notes/queue.md"))
+
+
+class GlossaryWording(Base):
+    """The glossary's English words for a Turkish wording are one more wording, merged the
+    same way (#93)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.set_config('\n[language]\npreset = "tr"\n')
+        self.put("notes/tr.md", "# Not\n\njob alarmını sessize aldık\n")
+        self.put("notes/card.md", "# Card\n\nWe silenced the noisy job alert.\n")
+        for n in range(4):
+            self.put(f"notes/quiet-{n}.md", f"# Quiet {n}\n\nA quiet job, run {n}.\n")
+
+    def results(self, *argv: str) -> list[tuple[str, str]]:
+        code, out = self.juno("search", *argv, "--json")
+        self.assertEqual(code, 0, out)
+        return [(r["relpath"], r["heading"]) for r in json.loads(out)["results"]]
+
+    def test_each_passage_once_and_limit_per_wording(self) -> None:
+        for limit in (1, 2, 3):
+            with self.subTest(limit=limit):
+                got = self.results("job alarmını sessize aldık", "--limit", str(limit))
+                self.assertEqual(len(got), len(set(got)))
+                self.assertLessEqual(len(got), 2 * limit)
+                self.assertEqual(got[0][0], "notes/tr.md")
+        self.assertIn("notes/card.md", [r for r, _ in self.results("job alarmını sessize aldık")])
+
+    def test_a_typed_english_wording_is_not_searched_twice(self) -> None:
+        with mock.patch.object(indexquery, "search", wraps=indexquery.search) as spy:
+            got = self.results("sessize", "silence mute quiet", "--limit", "2")
+        self.assertEqual(spy.call_count, 2)
+        self.assertEqual(len(got), len(set(got)))
 
 
 if __name__ == "__main__":
