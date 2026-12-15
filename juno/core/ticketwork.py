@@ -58,8 +58,11 @@ def check_line(raw: object, vault: str) -> tuple[str | None, Row | None, str]:
     text, evidence = text_field(raw.get("text")).replace("·", "-"), text_field(raw.get("evidence"))
     if section not in SECTIONS:
         return "section", None, ""
-    key = key.casefold() if section == "Work" else key
-    if not taskdigest.KEY_RE.fullmatch(key) or not KEYS[section].fullmatch(key):
+    try:
+        key = taskdigest.check_key(key)
+    except Refused:
+        return "key", None, ""
+    if not KEYS[section].fullmatch(key):
         return "key", None, ""
     if PATH_RE.search(URL_RE.sub("", text.replace(vault, "") if vault else text)):
         return "path", None, ""
