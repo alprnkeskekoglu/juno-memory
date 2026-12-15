@@ -3,6 +3,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import ledgerio
+from juno.handlers.user_prompt_submit import CUE_LINE
 from tests.support.hooks import SID, HookCase
 
 HEAD = "RULES (follow, pinned):"
@@ -51,7 +52,7 @@ class Injection(Base):
         self.pin("rules/global.md", "Reply in Turkish", plain=("Plain one",))
         text = self.prompt("that was wrong, never do that")
         self.assertTrue(text.startswith(HEAD + "\n- Reply in Turkish\n\n"), text)
-        self.assertIn("lasting correction", text)
+        self.assertIn("If the user is correcting you", text)
         self.assertNotIn("Plain one", text)
         self.assertNotIn("src:", text.split("\n\n")[0])
 
@@ -98,8 +99,7 @@ class Injection(Base):
         )
         self.assertEqual(
             self.prompt("that was wrong, never do that", pid="p3"),
-            "If this is a lasting correction or preference, add it with `juno rule add` "
-            "using my exact words.",
+            CUE_LINE,
         )
 
     def test_5_long_pins_are_trimmed_with_marker(self) -> None:

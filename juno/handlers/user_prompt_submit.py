@@ -3,7 +3,7 @@ from typing import Any
 from juno import config, hookcore
 from juno.adapters import ledgerio, recall, repos, shadowio, status, store, topicsio, voiceio
 from juno.adapters.vaultview import DiskVault
-from juno.core import fold, inject, pinned, prompts
+from juno.core import correctioncue, fold, inject, pinned, prompts
 from juno.core.ledger import Segment
 from juno.core.redact import chunks, redact
 from juno.handlers import delivery
@@ -18,8 +18,9 @@ NOSAVE_MENTION_LINE = (
     "message."
 )
 CUE_LINE = (
-    "If this is a lasting correction or preference, add it with `juno rule add` "
-    "using my exact words."
+    "If the user is correcting you or stating how you should work from now on, add it with "
+    "`juno rule add` using their exact words. Descriptions of how a team, a tool or another "
+    "person works are not rules."
 )
 
 
@@ -102,7 +103,10 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     preset = cfg.get_str("language", "preset")
     decided = fold.has_cue(typed, cfg.language_list("decision_cues"), preset)
     store_prompt(cfg, seg, payload.get("prompt_id"), typed, tickets, nosave, decided)
-    cue = CUE_LINE if fold.has_cue(typed, cfg.language_list("correction_cues"), preset) else ""
+    corrects = correctioncue.addresses_assistant(
+        typed, cfg.language_list("correction_cues"), preset
+    )
+    cue = CUE_LINE if corrects else ""
     voice = voiceio.on_prompt(cfg, seg, typed, nosave)
     budget = (
         cap

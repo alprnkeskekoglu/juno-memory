@@ -5,10 +5,13 @@ import unittest
 from unittest import mock
 
 from juno.core import protocolsync
+from juno.handlers.user_prompt_submit import CUE_LINE
 from tests.support import REPO
 from tests.support.write import WriteCase
 
 OLD = os.path.join(REPO, "tests", "fixtures", "protocol-vault-files-v1.md")
+OLD_RULES = os.path.join(REPO, "tests", "fixtures", "protocol-rules-v4.md")
+NOT_A_RULE = "Descriptions of how a team, a tool or another person works are not rules"
 NAME = "vault-files.md"
 
 
@@ -52,6 +55,10 @@ class Core(unittest.TestCase):
         # header points at this rule by name.
         with open(os.path.join(REPO, "vault-template", "core.md"), encoding="utf-8") as handle:
             self.assertIn("protocol/vault-files.md", handle.read())
+
+    def test_rules_template_and_prompt_cue_share_the_not_a_rule_sentence(self) -> None:
+        self.assertIn(NOT_A_RULE, template("rules.md"))
+        self.assertIn(NOT_A_RULE, CUE_LINE)
 
     def test_classify(self) -> None:
         new, old = template(), old_text()
@@ -140,6 +147,17 @@ class Sync(WriteCase):
         self.assertTrue(os.path.islink(self.vp(self.rel)))
         with open(target, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), self.old)
+
+    def test_rules_from_1_2_3_gain_the_not_a_rule_sentence(self) -> None:
+        with open(OLD_RULES, encoding="utf-8") as handle:
+            old = handle.read()
+        self.assertNotIn(NOT_A_RULE, old)
+        self.put("protocol/rules.md", old)
+        code, out = self.migrate()
+        self.assertEqual(code, 0, out)
+        self.assertIn("updated protocol/rules.md", out)
+        self.assertIn(NOT_A_RULE, self.get("protocol/rules.md"))
+        self.assertIn("up to date", self.migrate()[1])
 
     def test_registered_old_text_is_updated(self) -> None:
         text = "an older shipped protocol text\n"
