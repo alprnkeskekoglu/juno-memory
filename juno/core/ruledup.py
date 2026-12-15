@@ -16,6 +16,10 @@ rules are the same rule when one of these holds:
 
 The numbers were tuned on the synthetic pairs in tests/test_ruledup.py (rewordings that must
 match, rules that share only a subject word that must not) and checked on a real vault.
+
+Since `always` and `never` are emphasis words, `Never X` is the same rule as `Always X` here; a
+pair whose polarity differs (`NEG_RE` finds a negation in one head, or one detail, only) is a
+reversal, and the refusal says so instead of "nearly the same" (upstream #1182).
 """
 
 import re
@@ -47,6 +51,7 @@ class Near:
     index: int  # the rule number as `juno rule list` counts it
     entry: RuleEntry
     emphasis: bool  # the new text differs only by emphasis words or punctuation
+    reverses: bool = False  # the new text says the opposite (`Never X` against `Always X`)
 
 
 class NearDuplicate(Refused):
@@ -101,7 +106,26 @@ def emphasis_only(a: str, b: str, preset: str) -> bool:
     def plain(text: str) -> list[str]:
         return [w for w in WORD_RE.findall(fold.fold(text, preset)) if w not in EMPHASIS]
 
-    return plain(a) == plain(b) and bool(NEG_RE.search(a)) == bool(NEG_RE.search(b))
+    return plain(a) == plain(b) and negative(a) == negative(b)
+
+
+def negative(text: str) -> bool:
+    return NEG_RE.search(text) is not None
+
+
+def flipped(old: str, new: str) -> bool:
+    """The polarity differs: in the heads, or in the details when both rules have one (so a
+    `no emoji` in the detail of one rule alone does not flip it)."""
+    (head_a, body_a), (head_b, body_b) = _split(old), _split(new)
+    if negative(head_a) != negative(head_b):
+        return True
+    return bool(body_a.strip() and body_b.strip()) and negative(body_a) != negative(body_b)
+
+
+def reverses(old: str, new: str, preset: str, stopwords: Collection[str]) -> bool:
+    """`new` restates `old` with the opposite polarity: `Never X` for `Always X`, `Don't X` for
+    `Do X`."""
+    return flipped(old, new) and same_rule(old, new, preset, stopwords)
 
 
 def find(
@@ -110,12 +134,20 @@ def find(
     """The first rule of the file that `rule` restates; `skip` (a rule number) is left out."""
     for index, entry in enumerate(entries, 1):
         if index != skip and entry.text and same_rule(entry.text, rule, preset, stopwords):
-            return Near(index, entry, emphasis_only(entry.text, rule, preset))
+            emphasis = emphasis_only(entry.text, rule, preset)
+            return Near(index, entry, emphasis, flipped(entry.text, rule))
     return None
 
 
 def refusal(scope: str, relpath: str, near: Near) -> NearDuplicate:
     n = near.index
+    if near.reverses:
+        return NearDuplicate(
+            f"the new rule reverses rule {n} of {relpath} (line {near.entry.number}): "
+            f'"{near.entry.text}"; to replace it, run `juno rule change --scope {scope} --quote '
+            f'"<your words>" {n} "<new text>"`',
+            near,
+        )
     message = (
         f"rule {n} of {relpath} (line {near.entry.number}) already says nearly the same: "
         f'"{near.entry.text}"; to reword it, run `juno rule change --scope {scope} --quote '

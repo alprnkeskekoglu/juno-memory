@@ -207,6 +207,7 @@ def commit(
     engine: bool = False,
     run_cap: bool = True,
     refresh: bool = True,
+    model_check: bool = True,
 ) -> Result:
     replaying = replay.active()
     if replaying:
@@ -217,7 +218,7 @@ def commit(
     path = vault_file(cfg, rel)
     existed = os.path.isfile(path)
     old = store.read_text(path)
-    if not delete and verb != "undo":
+    if not delete and verb != "undo" and model_check:
         new_text = exact_links(cfg, rel, new_text)
         new_text = model_safe(new_text, old, rel)
     if new_text == old and not delete:

@@ -189,5 +189,43 @@ class Doctor(unittest.TestCase):
         self.assertEqual(doctor_ruledup.duplicate_checks(files, "none", self.STOP), [])
 
 
+class Reversal(unittest.TestCase):
+    """A rule that says the opposite of another is the same rule to `same_rule` (emphasis words
+    such as `always` and `never` are dropped), so the refusal names it a reversal (#1182)."""
+
+    STOP = PRESETS["none"]["stopwords"]
+    PAIRS = (
+        ("Always open PRs as draft.", "Never open PRs as draft."),
+        ("Do run the formatter before every commit", "Don't run the formatter before every commit"),
+        ("Run the tests before every push", "Do not run the tests before every push"),
+        ("Open pull requests: always as draft.", "Open pull requests: never as draft."),
+    )
+
+    def test_opposite_polarity_reverses(self) -> None:
+        for a, b in self.PAIRS:
+            self.assertTrue(ruledup.same_rule(a, b, "none", self.STOP), (a, b))
+            self.assertTrue(ruledup.reverses(a, b, "none", self.STOP), (a, b))
+            self.assertTrue(ruledup.reverses(b, a, "none", self.STOP), (b, a))
+
+    def test_same_polarity_and_other_rules_do_not(self) -> None:
+        for a, b in SAME:
+            self.assertFalse(ruledup.reverses(a, b, "none", self.STOP), (a, b))
+        self.assertFalse(ruledup.reverses("Never use tabs", "Prefer spaces", "none", self.STOP))
+
+    def test_refusal_names_the_reversal(self) -> None:
+        with self.assertRaises(ruledup.NearDuplicate) as caught:
+            rulepolicy.check_caps(
+                "global", "rules/global.md", rules("Always open PRs as draft."), 80, 5000,
+                "Never open PRs as draft.", "none", self.STOP,
+            )  # fmt: skip
+        message = str(caught.exception)
+        self.assertTrue(caught.exception.near.reverses)
+        self.assertIn("reverses rule 1 of rules/global.md (line 3)", message)
+        self.assertIn('"Always open PRs as draft."', message)
+        self.assertNotIn("nearly the same", message)
+        self.assertIn('`juno rule change --scope global --quote "<your words>" 1', message)
+        self.assertNotIn("rule pin", message)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -96,6 +96,23 @@ def assign_value_is_secret(value: str) -> bool:
     return (len(value) >= 8 and mixed) or len(value) >= 20  # the key already names a secret (#62)
 
 
+# After `name: ` a word in letters only, lower case or capitalised, followed by another word,
+# opens a sentence: "token: yenilenemeyeceğinden oturum düştü" (upstream #1530).
+PROSE_SEP_RE = re.compile(r":[ \t]+$")
+PROSE_NEXT_RE = re.compile(r"[ \t]+[^\W\d_]{2,}")
+
+
+def assign_is_secret(match: re.Match[str]) -> bool:
+    value = match.group(2)
+    prose = (
+        PROSE_SEP_RE.search(match.group(1)) is not None
+        and value.isalpha()
+        and value[1:].islower()
+        and PROSE_NEXT_RE.match(match.string, match.end()) is not None
+    )
+    return not prose and assign_value_is_secret(value)
+
+
 def url_password_is_secret(value: str) -> bool:
     return not value.startswith(PLACEHOLDER_STARTS) and PLACEHOLDER_RE.fullmatch(value) is None
 
@@ -112,15 +129,19 @@ def basic_value_is_secret(value: str) -> bool:
     return re.fullmatch(r"[\w.@+-]{1,64}:[\x21-\x7e]{4,}", decoded) is not None
 
 
-ASSIGN_KINDS = (
-    ("key=value", ASSIGN_RE, assign_value_is_secret),
-    ("key=value", SETX_RE, assign_value_is_secret),
-    ("key=value", FLAG_RE, assign_value_is_secret),
-    ("key=value", AUTH_RE, assign_value_is_secret),
-    ("url-credentials", URL_CREDENTIALS_RE, url_password_is_secret),
-    ("curl-user", CURL_USER_RE, url_password_is_secret),
-    ("sas-signature", SAS_RE, signature_is_secret),
-    ("basic-auth", BASIC_RE, basic_value_is_secret),
+def on_value(check: Callable[[str], bool]) -> Callable[[re.Match[str]], bool]:
+    return lambda match: check(match.group(2))
+
+
+ASSIGN_KINDS: tuple[tuple[str, re.Pattern[str], Callable[[re.Match[str]], bool]], ...] = (
+    ("key=value", ASSIGN_RE, assign_is_secret),
+    ("key=value", SETX_RE, on_value(assign_value_is_secret)),
+    ("key=value", FLAG_RE, on_value(assign_value_is_secret)),
+    ("key=value", AUTH_RE, on_value(assign_value_is_secret)),
+    ("url-credentials", URL_CREDENTIALS_RE, on_value(url_password_is_secret)),
+    ("curl-user", CURL_USER_RE, on_value(url_password_is_secret)),
+    ("sas-signature", SAS_RE, on_value(signature_is_secret)),
+    ("basic-auth", BASIC_RE, on_value(basic_value_is_secret)),
 )
 
 
@@ -133,7 +154,7 @@ def find_secrets(text: str | None) -> list[str]:
     text = strip_format(text or "")
     kinds = [kind for kind, regex in SECRET_RES if regex.search(text)]
     for kind, regex, is_secret in ASSIGN_KINDS:
-        if kind not in kinds and any(is_secret(m.group(2)) for m in regex.finditer(text)):
+        if kind not in kinds and any(is_secret(m) for m in regex.finditer(text)):
             kinds.append(kind)
     return kinds
 
@@ -148,9 +169,11 @@ def redact(text: str | None) -> str:
     for kind, regex, is_secret in ASSIGN_KINDS:
 
         def sub(
-            match: re.Match[str], kind: str = kind, is_secret: Callable[[str], bool] = is_secret
+            match: re.Match[str],
+            kind: str = kind,
+            is_secret: Callable[[re.Match[str]], bool] = is_secret,
         ) -> str:
-            if is_secret(match.group(2)):
+            if is_secret(match):
                 return match.group(1) + f"[redacted:{kind}]"
             return match.group(0)
 
