@@ -5,7 +5,7 @@ import os
 import time
 import unittest
 
-from juno.adapters import learnnotice, writelog
+from juno.adapters import learnnotice, noticeack, writelog
 from juno.cmd import doctor_vault
 from juno.core import doctor_learning, procfmt, procids, procverify
 from tests.support.cardcase import CardCase
@@ -118,17 +118,21 @@ class Notice(CardCase):
     def test_first_start_seeds_and_later_runs_are_announced_once(self) -> None:
         cfg = self.cfg()
         self.write("procedure", "procedures/old-flow.md", "card-00000001", time.time() - 100)
-        self.assertEqual(learnnotice.notice(cfg), "")
+        self.assertIsNone(learnnotice.notice(cfg))
         self.write("procedure", "procedures/deploy-staging.md", "card-0000abcd", time.time() + 1)
         self.write("knowledge", "knowledge/api.md", "card-0000abcd", time.time() + 1)
         self.write("card", "handoffs/x.md", "card-0000abcd", time.time() + 1)
-        line = learnnotice.notice(cfg)
+        notice = learnnotice.notice(cfg)
+        assert notice is not None
+        line = notice.line
         self.assertIn("procedure 1 (deploy-staging)", line)
         self.assertIn("knowledge 1", line)
         self.assertNotIn("old-flow", line)
         self.assertNotIn("card 1", line)
         self.assertIn("juno undo --run card-0000abcd", line)
-        self.assertEqual(learnnotice.notice(cfg), "")
+        self.assertEqual(learnnotice.notice(cfg), notice)  # offered until confirmed
+        noticeack.confirm(cfg, notice)
+        self.assertIsNone(learnnotice.notice(cfg))
 
     def test_undone_writes_are_not_announced(self) -> None:
         cfg = self.cfg()
@@ -142,7 +146,7 @@ class Notice(CardCase):
         writelog.append(
             cfg, {"id": writelog.new_id(), "verb": "undo", "of": wid, "t": time.time() + 2}
         )
-        self.assertEqual(learnnotice.notice(cfg), "")
+        self.assertIsNone(learnnotice.notice(cfg))
 
 
 if __name__ == "__main__":

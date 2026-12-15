@@ -17,6 +17,14 @@ MARKER_STARTS = (
     CONTEXT_LABEL.casefold(),
 )
 MIN_TRIMMED_BLOCK = 120
+CORE_HEAD = "[Juno core · core.md]\n"
+GLOBAL_HEAD = "[Global rules · rules/global.md]\n"
+# The RULES block around core.md and the global rules: its label and the two headings.
+RULES_OVERHEAD = len(f"{RULES_LABEL}:") + len(CORE_HEAD) + len(GLOBAL_HEAD) + 2
+# CONTEXT room the rule caps must leave at session start (doctor `rules caps`): the segment id
+# line, the vault path line and their label, with a separator. The default caps (core 4000,
+# global 5000, hook 9500) leave 428 besides RULES_OVERHEAD, so a default config passes.
+CONTEXT_MIN = 400
 
 
 def trim(text: str, limit: int, path: str) -> str:
@@ -60,37 +68,59 @@ def context_block(lines: list[str]) -> str:
 
 
 def fit_blocks(blocks: list[str], limit: int, path: str = "the vault") -> str:
+    return fit_report(blocks, limit, path)[0]
+
+
+def fit_report(blocks: list[str], limit: int, path: str = "the vault") -> tuple[str, list[str]]:
+    """The blocks within `limit`, in order: each is kept `whole`, `cut` with a marker, or
+    `dropped` (an empty block is ``). After the first block that does not fit whole, the rest
+    are dropped, so the order is the priority. A cut block leaves room for the marker of the
+    blocks dropped after it, so that marker never eats into the cut."""
     kept: list[str] = []
+    fates: list[str] = []
     used = 0
     dropped = 0
     stopped = False
-    for block in blocks:
+    for i, block in enumerate(blocks):
         if not block:
+            fates.append("")
             continue
         sep = 2 if kept else 0
         if stopped:
             dropped += len(block)
+            fates.append("dropped")
         elif used + sep + len(block) <= limit:
             kept.append(block)
             used += sep + len(block)
+            fates.append("whole")
         else:
             stopped = True
-            room = limit - used - sep
+            later = sum(len(b) for b in blocks[i + 1 :])
+            room = limit - used - sep - (len(MARKER.format(n=later, path=path)) if later else 0)
             if room >= MIN_TRIMMED_BLOCK + len(MARKER.format(n=len(block), path=path)):
                 cut = trim(block, room, path)
                 kept.append(cut)
                 used += sep + len(cut)
+                fates.append("cut")
             else:
                 dropped += len(block)
+                fates.append("dropped")
     text = "\n\n".join(kept)
     if dropped:
         marker = MARKER.format(n=dropped, path=path)
-        text = (
-            text[: max(limit - len(marker), 0)] + marker
-            if used + len(marker) > limit
-            else text + marker
-        )
-    return text
+        if used + len(marker) > limit:
+            text = text[: max(limit - len(marker), 0)] + marker
+            whole = [i for i, fate in enumerate(fates) if fate == "whole"]
+            if whole and "cut" not in fates:
+                fates[whole[-1]] = "cut"  # the marker took the tail of the last kept block
+        else:
+            text = text + marker
+    return text, fates
+
+
+def marker_room(path: str = "the vault") -> int:
+    """Room a truncation marker needs, for any count up to a million chars."""
+    return len(MARKER.format(n=10**6, path=path))
 
 
 def rules_block(
@@ -102,12 +132,9 @@ def rules_block(
 ) -> str:
     parts = [f"{RULES_LABEL}:"]
     if core.strip():
-        parts.append("[Juno core · core.md]\n" + trim(core.strip(), core_chars, "core.md"))
+        parts.append(CORE_HEAD + trim(core.strip(), core_chars, "core.md"))
     if global_rules.strip():
-        parts.append(
-            "[Global rules · rules/global.md]\n"
-            + trim(global_rules.strip(), global_chars, "rules/global.md")
-        )
+        parts.append(GLOBAL_HEAD + trim(global_rules.strip(), global_chars, "rules/global.md"))
     if len(parts) == 1:
         return ""
     return trim("\n".join(parts), total_chars, "the vault")

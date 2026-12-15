@@ -10,7 +10,7 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import fs, interpreter, keysbackfill, ledgerio, store, vault, voiceimport
-from juno.cmd import common, doctor_vault, init, write
+from juno.cmd import common, doctor_start, doctor_vault, init, write
 from juno.core import dashboard_learning, interp, migrate, replylang, settings_merge, shim, tomlio
 from juno.core import doctor_summary as ds
 
@@ -150,7 +150,7 @@ def check_paths(cfg: config.Config) -> list[Check]:
             f"pinned_rules_chars {pinned} must stay below hook_output_chars {cap}",
         )
     )
-    return out
+    return out + doctor_start.rules_caps_check(cfg)
 
 
 def check_plugin(cfg: config.Config, settings: str) -> list[Check]:
@@ -382,6 +382,7 @@ def collect(args: argparse.Namespace, cfg: config.Config) -> list[Check]:
     )
     if vault.status(cfg.vault) == "juno":
         out += doctor_vault.collect(cfg, run_probe=not args.json) + check_keys(cfg)
+        out += doctor_start.start_fit_check(cfg)
         out += check_stale(cfg)
         out += check_iris(cfg)
         out += voiceimport.doctor_line(cfg)

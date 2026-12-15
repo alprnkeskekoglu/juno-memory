@@ -166,7 +166,7 @@ flowchart TD
 - Each item is injected once per segment for the main session, and once for all its subagents together.
 - Every hook output stays under a fixed character budget: 9,500 characters, Claude Code's own limit less a margin.
 - `core.md` and your global rules come first in every session, so both are kept short. `core.md` names the verbs and points to `protocol/` for their syntax. `juno doctor` lists a global rule that names only one repo or topic, with the `juno rule move` that would load it only there.
-- A repo pack that has no room at session start follows whole with your first prompt. Room no block uses goes to the blocks that were cut short: the self block (up to `[self] stretch_chars`) and the overview.
+- The session start always keeps the segment id and vault path lines, even when the rules are long. A repo pack that has no room at session start follows whole with your first prompt. A one-time notice (weekly report, stale fixer, what was learned, no memory written) counts as seen only after you type a prompt in the session that showed it; until then it comes back at the next start, at most once a day. `juno doctor` (`start fit`) shows which session-start blocks were cut or dropped in the current folder. Room no block uses goes to the blocks that were cut short: the self block (up to `[self] stretch_chars`) and the overview.
 
 </details>
 

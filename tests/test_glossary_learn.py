@@ -384,7 +384,8 @@ class Run(CardCase):
         row = self.go({"glossary": []})
         prompt = str(self.calls[0]["prompt"])
         self.assertIn("Glossary groups:\n- deploy = release", prompt)
-        line = learnnotice.notice(self.cfg())
+        notice = learnnotice.notice(self.cfg())
+        line = notice.line if notice else ""
         self.assertIn("glossary 1", line)
         self.assertIn(f"juno undo --run {row['run']}", line)
 

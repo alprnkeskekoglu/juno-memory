@@ -1,5 +1,4 @@
 import datetime
-import os
 import time
 from typing import Any
 
@@ -7,11 +6,10 @@ from juno import config
 from juno.adapters import (
     cardjob,
     checks,
-    fs,
     healthcache,
     ledgerio,
+    noticeack,
     refusallog,
-    store,
     writelog,
 )
 from juno.core import health, isoweek, sessionkey
@@ -87,18 +85,16 @@ def cached(
     return found
 
 
-def notice(cfg: config.Config, current: str, now: float | None = None) -> str:
-    """The context line, once per cause per ISO week."""
+def notice(cfg: config.Config, current: str, now: float | None = None) -> noticeack.Notice | None:
+    """The context line, once per cause per ISO week, until it is confirmed (`noticeack`)."""
     now = time.time() if now is None else now
     found = cached(cfg, current, now)
     if found is None:
-        return ""
+        return None
     token = f"{found.cause}:{isoweek.week_label(datetime.date.fromtimestamp(now))}"
-    marker = os.path.join(cfg.state, NOTIFIED_FILE)
-    if store.read_text(marker).strip() == token:
-        return ""
-    fs.atomic_write(marker, (token + "\n").encode(), 0o600)
-    return health.notice(found)
+    if noticeack.confirmed(cfg, NOTIFIED_FILE) == token:
+        return None
+    return noticeack.Notice(NOTIFIED_FILE, token, health.notice(found))
 
 
 def refusal_rows(cfg: config.Config, now: float, days: int = 7) -> list[dict[str, Any]]:

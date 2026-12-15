@@ -3,7 +3,7 @@ import os
 from typing import Any
 
 from juno import config
-from juno.adapters import cardjob, checks, fs, ledgerio, store
+from juno.adapters import cardjob, checks, fs, ledgerio, noticeack, store
 from juno.core import stalerow
 
 NOTIFIED_FILE = "stalefix-notified"
@@ -62,15 +62,14 @@ def busy(cfg: config.Config, now: float) -> bool:
     return False
 
 
-def notice(cfg: config.Config) -> str:
+def notice(cfg: config.Config) -> noticeack.Notice | None:
+    """The last run's line, once per run (a failed or refused run once per reason), until it is
+    confirmed (`noticeack`)."""
     row = last_row(cfg, ("ok", "failed", "refused", "budget"))
     if row is None:
-        return ""
+        return None
     quiet = row["status"] in ("ok", "budget")
     key = str(row["run"]) if quiet else f"{row['status']}:{row.get('reason')}"
-    marker = os.path.join(cfg.state, NOTIFIED_FILE)
-    if store.read_text(marker).strip() == key:
-        return ""
-    fs.ensure_private_dir(cfg.state)
-    fs.atomic_write(marker, (key + "\n").encode(), 0o600)
-    return stalerow.row_line(row)
+    if noticeack.confirmed(cfg, NOTIFIED_FILE) == key:
+        return None
+    return noticeack.Notice(NOTIFIED_FILE, key, stalerow.row_line(row))

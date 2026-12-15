@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from juno.adapters import repos
+from juno.adapters import noticeack, repos
 from juno.cmd import dashboard as dash_cmd
 from juno.core import dashboard_collect, dashboard_grade
 from juno.handlers import session_start
@@ -77,12 +77,15 @@ class Verb(StaleCase):
 
 
 class Surfaces(StaleCase):
-    def test_session_start_line_comes_once(self) -> None:
+    def test_session_start_line_comes_until_confirmed(self) -> None:
         self.run_job(self.world.all_entries())
         first = session_start.stalefix_line(self.cfg())
-        self.assertIn("Juno: stale fixer", first)
-        self.assertIn("juno undo --run", first)
-        self.assertEqual(session_start.stalefix_line(self.cfg()), "")
+        assert first is not None
+        self.assertIn("Juno: stale fixer", first.line)
+        self.assertIn("juno undo --run", first.line)
+        self.assertEqual(session_start.stalefix_line(self.cfg()), first)
+        noticeack.confirm(self.cfg(), first)
+        self.assertIsNone(session_start.stalefix_line(self.cfg()))
 
     def test_dashboard_row_carries_the_last_fix_and_turns_yellow_on_unsure(self) -> None:
         self.run_job([self.world.wrong_entry()])
