@@ -14,7 +14,7 @@ import json
 import re
 from collections.abc import Sequence
 
-from juno.core import fold, prompts
+from juno.core import fold
 
 # Languages the check can expect, by `[language] reply` value. Only Turkish is detected so far.
 LANGUAGES = {"tr": "Turkish"}
@@ -23,7 +23,8 @@ SETTINGS = (AUTO, OFF, *LANGUAGES)
 # `auto` expects a language only under a preset that is that language (`multi` is any).
 PRESET_LANGUAGE = {"tr": "tr"}
 
-LIMIT = 6000  # characters read from the start of a reply
+LIMIT = 6000  # characters read from the start of each text block
+TURN_LIMIT = 16000  # characters read from a turn, newest blocks first
 MIN_WORDS = 25  # prose words before a reply is judged at all
 EN_SHARE = 0.2  # English function words per prose word, at least
 TR_PER_EN = 0.25  # Turkish evidence per English function word, at most
@@ -131,9 +132,9 @@ def counts(text: str) -> tuple[int, int, int]:
 
 
 def turn_texts(lines: Sequence[str]) -> list[str] | None:
-    """The main-chain assistant text blocks after the last real user prompt of a transcript
-    tail, oldest first; None when the tail holds no such prompt. Read from the end, so only the
-    current turn is parsed."""
+    """The main-chain assistant text blocks after the last entry that started a model turn
+    (`starts_turn`), oldest first; None when the tail holds no such entry. Read from the end,
+    so only the current turn is parsed and a later Stop never judges an earlier turn again."""
     found: list[str] = []
     for line in reversed(lines):
         if '"assistant"' not in line and '"user"' not in line:
@@ -147,7 +148,7 @@ def turn_texts(lines: Sequence[str]) -> list[str] | None:
         message = entry.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         if entry.get("type") == "user":
-            if is_prompt(content):
+            if starts_turn(content):
                 found.reverse()
                 return found
         elif entry.get("type") == "assistant" and isinstance(content, list):
@@ -161,50 +162,63 @@ def turn_texts(lines: Sequence[str]) -> list[str] | None:
     return None
 
 
-def is_prompt(content: object) -> bool:
-    """A typed user prompt: text, not a tool result and not a synthetic notice."""
+def starts_turn(content: object) -> bool:
+    """A main-chain user entry that starts a model turn: a typed prompt, a subagent hand-back, a
+    task notification or another injected message; never a tool result."""
     if isinstance(content, list):
-        content = "\n".join(
-            b["text"]
-            for b in content
-            if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
-        )
-    return isinstance(content, str) and bool(content.strip()) and not prompts.is_synthetic(content)
+        return any(not (isinstance(b, dict) and b.get("type") == "tool_result") for b in content)
+    return content is not None
 
 
-def turn_prose(message: str, earlier: Sequence[str] = ()) -> str:
-    """The prose of the turn's text blocks, each stripped on its own (a fence never runs into the
-    next block), newest first up to LIMIT characters; a block equal to the reply is not
-    counted twice."""
+def turn_blocks(message: str, earlier: Sequence[str] = ()) -> list[str]:
+    """The turn's text blocks, newest first up to TURN_LIMIT characters; a block equal to the
+    final reply is not counted twice."""
     reply = message.strip()
     texts = [t for t in earlier if t.strip() != reply] + [message]
-    parts: list[str] = []
-    budget = LIMIT
+    out: list[str] = []
+    budget = TURN_LIMIT
     for text in reversed(texts):
         if budget <= 0:
             break
-        parts.append(prose(text[:budget]))
+        out.append(text[: min(budget, LIMIT)])
         budget -= len(text)
-    parts.reverse()
-    return "\n\n".join(parts)
+    return out
+
+
+def english(total: int, tr: int, en: int, text: str) -> bool:
+    """The one-block rule: English dominates and Turkish evidence is near zero, unless the
+    block frames a draft in Turkish."""
+    found = (en >= EN_SHARE * total and tr <= TR_PER_EN * en) or (
+        en >= TERSE_EN_SHARE * total and tr <= TERSE_TR_SHARE * total
+    )
+    return found and not draft(tr, text)
 
 
 def drifted(message: str, lang: str, earlier: Sequence[str] = ()) -> bool | None:
-    """True when the reply (with the turn's earlier text blocks) is clearly not in `lang`, False
-    when it is (or is mixed), None when there is too little prose to judge or `lang` is not one
-    the check knows."""
+    """True when the turn's replies hold 25+ prose words in blocks that are not in `lang`,
+    False when they do not, None when the turn has too little prose to judge or `lang` is not
+    one the check knows.
+
+    Each block is judged on its own, since the user reads every one: a block of 25+ words by
+    the one-block rule, a shorter one when English function words outnumber the Turkish
+    evidence. A long Turkish summary therefore does not excuse English progress notes."""
     if lang != "tr":
         return None
-    text = turn_prose(message, earlier)
-    total, tr, en = counts(text)
-    if total < MIN_WORDS:
-        return None
-    english = (en >= EN_SHARE * total and tr <= TR_PER_EN * en) or (
-        en >= TERSE_EN_SHARE * total and tr <= TERSE_TR_SHARE * total
-    )
-    if english and tr >= DRAFT_TR_MIN and DRAFT_CUE_RE.search(text):
-        return False
-    return english
+    seen = wrong = 0
+    for block in turn_blocks(message, earlier):
+        text = prose(block)
+        total, tr, en = counts(text)
+        seen += total
+        long = total >= MIN_WORDS
+        if english(total, tr, en, text) if long else en > tr and not draft(tr, text):
+            wrong += total
+            if wrong >= MIN_WORDS:
+                return True
+    return None if seen < MIN_WORDS else False
+
+
+def draft(tr: int, text: str) -> bool:
+    return tr >= DRAFT_TR_MIN and bool(DRAFT_CUE_RE.search(text))
 
 
 NOTE = (

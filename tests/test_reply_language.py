@@ -170,7 +170,7 @@ class Classifier(unittest.TestCase):
 
 
 class Turn(unittest.TestCase):
-    def test_the_blocks_after_the_last_typed_prompt_in_order(self) -> None:
+    def test_the_blocks_after_the_last_turn_start_in_order(self) -> None:
         tail = lines(
             user("ilk soru"),
             said("Old English answer from an earlier turn that must not count here."),
@@ -178,14 +178,19 @@ class Turn(unittest.TestCase):
             said(EN_NOTES[0]),
             tool_result("log output with many English words in it"),
             said("A subagent report in English.", isSidechain=True),
-            user(SYNTHETIC),
             said(EN_NOTES[1]),
             {"type": "user", "isMeta": True, "message": {"content": "meta"}},
+            {"type": "user", "isSidechain": True, "message": {"content": "subagent prompt"}},
             said(EN_NOTES[2]),
         )
         self.assertEqual(replylang.turn_texts(tail), list(EN_NOTES))
 
-    def test_no_typed_prompt_in_the_tail_is_none(self) -> None:
+    def test_an_injected_user_entry_starts_a_new_turn(self) -> None:
+        for start in (user(SYNTHETIC), user("Subagent finished: report follows")):
+            tail = lines(user("şunu düzelt"), *(said(n) for n in EN_NOTES), start, said(TR_FINAL))
+            self.assertEqual(replylang.turn_texts(tail), [TR_FINAL])
+
+    def test_no_turn_start_in_the_tail_is_none(self) -> None:
         self.assertIsNone(replylang.turn_texts(lines(said(EN_NOTES[0]), tool_result("x"))))
         self.assertIsNone(replylang.turn_texts([]))
 
@@ -194,12 +199,30 @@ class Turn(unittest.TestCase):
             self.assertIsNone(replylang.drifted(note, "tr"))
         self.assertIs(replylang.drifted(TR_FINAL, "tr", EN_NOTES), True)
 
+    def test_a_long_turkish_summary_does_not_excuse_many_english_notes(self) -> None:
+        notes = [
+            "Let me look at the hook that reads the payload first.",
+            "The config loader looks fine, so I will check the ledger next.",
+            "Running the focused tests now to see what fails.",
+            "Two failures, both in the prompt hook, as expected.",
+            "I will fix the budget arithmetic and run them again.",
+            "That passed; now the full suite, which takes about a minute.",
+            "The suite is green, so I am moving on to the docs.",
+            "Updating the spec row and the README table now.",
+            "Lint flagged one import order in the test file, fixing it now.",
+            "Everything is clean, I will commit and push the branch.",
+        ]
+        self.assertTrue(all(8 <= len(n.split()) <= 15 for n in notes))
+        final = TR + " " + MIXED_TR + " " + TR
+        self.assertIs(replylang.drifted(final, "tr"), False)
+        self.assertIs(replylang.drifted(final, "tr", notes), True)
+
     def test_a_turkish_turn_with_one_short_english_line_passes(self) -> None:
         notes = (TR_NOTES[0], "Let me check the logs now.", *TR_NOTES[1:])
         self.assertIs(replylang.drifted(TR_FINAL, "tr", notes), False)
 
     def test_the_reply_is_not_counted_twice(self) -> None:
-        self.assertEqual(replylang.turn_prose(EN, [EN]).count("session starts"), 1)
+        self.assertEqual(replylang.turn_blocks(EN, [EN]), [EN])
 
     def test_a_fence_left_open_in_one_block_ends_with_it(self) -> None:
         opened = "Çıktı:\n```\nsome log"
@@ -355,6 +378,17 @@ class Hooks(HookCase):
         self.assertEqual(len(self.events("lang_drift")), 1)
         self.assertEqual(self.errors(), "")
 
+    def test_a_later_stop_never_judges_the_earlier_turn_again(self) -> None:
+        entries = [user("şunu düzelt"), *(said(n) for n in EN_NOTES), said(TR_FINAL)]
+        path = self.transcript(*entries)
+        self.stop(TR_FINAL, transcript_path=path)
+        self.assertEqual(len(self.events("lang_drift")), 1)
+        reply = "Alt ajan raporunu okudum; " + TR
+        path = self.transcript(*entries, user("Subagent finished: report follows"), said(reply))
+        self.stop(reply, transcript_path=path)
+        self.assertEqual(len(self.events("lang_drift")), 1)
+        self.assertEqual(len(self.events("lang_ok")), 1)
+
     def test_a_tail_without_a_typed_prompt_falls_back_to_the_reply(self) -> None:
         path = self.transcript(*(said(n) for n in EN_NOTES))
         self.stop(TR_FINAL, transcript_path=path)
@@ -438,6 +472,19 @@ class Tail(unittest.TestCase):
 
 
 class Speed(unittest.TestCase):
+    @timing
+    def test_a_full_turkish_turn_of_many_blocks_stays_fast(self) -> None:
+        """The worst case: nothing is wrong, so every block up to TURN_LIMIT is read."""
+        notes = [TR_NOTES[0]] * 300
+        self.assertIs(replylang.drifted(TR, "tr", notes), False)
+        batches = []
+        for _ in range(9):
+            started = time.thread_time()
+            for _ in range(10):
+                replylang.drifted(TR, "tr", notes)
+            batches.append((time.thread_time() - started) * 1000 / 10)
+        self.assertLess(statistics.median(batches), 2.0)
+
     @timing
     def test_a_4000_char_reply_takes_well_under_a_millisecond(self) -> None:
         for body in (

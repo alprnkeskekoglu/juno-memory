@@ -44,7 +44,7 @@ def reminder_text(cfg: config.Config, seg: Segment) -> str:
 
 def turn_before(payload: dict[str, Any], seg: Segment) -> list[str]:
     """The turn's earlier main-chain text blocks from the transcript tail; empty when the
-    transcript is missing, unreadable or its tail holds no typed prompt."""
+    transcript is missing, unreadable or its tail holds no turn start."""
     path = payload.get("transcript_path") or seg.transcript
     lines = transcripttail.tail_lines(path)
     found = replylang.turn_texts(lines) if lines else None

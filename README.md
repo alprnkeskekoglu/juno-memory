@@ -156,7 +156,7 @@ flowchart TD
 - **PostToolUse.** It also records a `juno-<slug>` skill Claude invoked. A repo is touched by `cd`, a path or a tool call; its pack holds current decisions, gotchas, how to run, the last cards and open threads.
 - **SubagentStart.** Subagents can read the vault and run read-only verbs, never write.
 - **SubagentStop.** While a subagent's Bash call runs, the main session's vault writes wait; when the subagent finishes, its calls stop counting, background ones included.
-- **Stop.** When the last message says something was saved to memory and no write happened, it asks Claude to write it or correct itself. When a turn's replies, the progress notes between tool calls included, should be Turkish (`[language] reply`) and are clearly in English, it logs that (no text), and your next prompt gets one line asking Claude to answer in Turkish; `juno doctor` counts these over 7 days.
+- **Stop.** When the last message says something was saved to memory and no write happened, it asks Claude to write it or correct itself. When the text blocks of a turn that should be Turkish (`[language] reply`) hold 25 or more words of clear English, each block judged on its own and the progress notes between tool calls included, it logs that (no text), and your next prompt gets one line asking Claude to answer in Turkish; `juno doctor` counts these over 7 days.
 
 </details>
 
