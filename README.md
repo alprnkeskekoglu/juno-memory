@@ -435,11 +435,12 @@ Work as usual; Juno runs in the background. When you want something from it:
 
 | You want to | Do |
 |---|---|
-| find past work | ask in your own words ("what did we decide on X?"), `/juno <question>` in Claude, or `juno search <words>` |
+| find past work | ask in your own words ("what did we decide on X?"), `/juno <question>` in Claude, or `juno search <words>` (with the `tr` or `multi` preset, Turkish words also search their English glossary terms, and the added terms are printed) |
 | teach Claude a workflow | `/juno:learn` after it worked (or with notes, a URL or a folder), then `/juno-<slug>` to repeat it |
 | see and manage procedures | `juno procedures list`, `pin`, `archive`, `restore`, `merges` |
 | see where you left off | `juno recap`, `juno tasks`, `juno ideas`, `juno backlog` |
-| teach a durable preference | `juno rule add --quote "<your words>" ...` |
+| teach a durable preference | `juno rule add --quote "<your words>" ...` (a rule that restates one in the same file is refused with its number) |
+| reword a rule | `juno rule change --scope S --quote "<your words>" N "<new text>"` |
 | see what was written, and undo it | `juno writes`, then `juno undo <id>` |
 | keep a session out of memory | put `[nosave]` as the first or last word of a message |
 | manage your work list | `/backlog` |
@@ -473,7 +474,7 @@ flowchart LR
 
 - `juno migrate` brings an older vault to the current schema (backup first; `--to N` stops at schema N); `--cards`, `--decisions`, `--links`, `--notes`, `--protocol` and `--style` run single clean-ups.
 - `juno compact` archives the oldest cards of a handoff file over 20 cards (a new card does this on its own for the file it lands in; `juno undo <id>` reverts it); `juno digest` rebuilds `learned.md`, hubs and maps.
-- `juno consolidate <file> --section S` lists near-duplicate lines (read-only); `juno fix --merge` replaces them with one; `juno knowledge move` moves profile gotchas into a triggered knowledge file, keeping their dates and sources.
+- `juno consolidate <file> --section S` lists near-duplicate lines (read-only); `juno fix --merge` replaces them with one; `juno knowledge move` moves profile gotchas into a triggered knowledge file, keeping their dates and sources. When a profile section outgrows the pack, the session end and the weekly run queue that move as one pending item (`juno rule pending`, `juno rule accept <id>`).
 - `juno link`, `juno knowledge triggers` and `juno stale` keep links, triggers and code references current. A link to a name several files share (a repo's profile and its handoff file both carry the repo name) is written as a path, `[[projects/<repo>|<repo>]]`, so every reader of the vault opens the same file Juno means.
 
 ## Optional parts
@@ -483,7 +484,7 @@ All off unless you turn them on.
 - **Output styles**: one Juno character, a close friend who is also a sharp colleague, with a humour dose of calm, normal or playful (`juno:juno-calm`, `juno:juno-normal`, `juno:juno-playful` as `"outputStyle"`). It keeps memory, checked facts and guesses apart and answers first. `juno migrate --style` renames retired values.
 - **Dashboard** (`juno dashboard --open`): one local page with recall, writes, learned procedures, cost and health.
 - **Status band** (`juno-ui` plugin): a line above the prompt with the session's ticket or repo, card state, writes against the cap and usage meters. See [`ui/README.md`](ui/README.md).
-- **Autonomy** (`[autonomy] auto`, on by default): at SessionStart Juno settles most pending approvals itself (trigger proposals, imported self lines, thread closes, archiving idle procedures) and tells you in its first reply; `juno undo --run <id>` reverts a pass. A rule candidate is never accepted directly: a standing preference you typed becomes a learned preference (`self/preferences.md`, context only), and becomes a rule only after Claude showed you its text, you kept it 7 days (14 for global) and your `core.md` opts in. `juno prefs` lists them.
+- **Autonomy** (`[autonomy] auto`, on by default): at SessionStart Juno settles most pending approvals itself (trigger proposals, imported self lines, thread closes, archiving idle procedures, moving profile gotchas that overflow the pack into knowledge files) and tells you in its first reply; `juno undo --run <id>` reverts a pass. A rule candidate is never accepted directly: a standing preference you typed becomes a learned preference (`self/preferences.md`, context only), and becomes a rule only after Claude showed you its text, you kept it 7 days (14 for global) and your `core.md` opts in. `juno prefs` lists them.
 - **Weekly stale fixer**: checks knowledge and profile lines that name code paths against each repo's default branch and fixes or archives only what the code contradicts (`[stale] auto_fix`, `juno schedule install stale-weekly`, at most $3 a week, every change undoable).
 - **Iris learning job** (`iris-learn`): when Iris (the video studio) is installed, `juno init` or `juno job setup iris-learn` asks how often it may write (`[iris] learn = off | weekly | daily`, default off). Iris's launchd tick then runs `juno job write --job iris-learn --run <id> --batch-file <rows>` outside any Claude session: it only adds or archives lines in private `knowledge/channel-*` and `knowledge/iris-*` files (never injected, searched or offered triggers), each row cites a job id Iris's `[iris] verify_cmd` confirms, near-duplicates are refused, and `juno undo --run <id>` reverts a run. Leaving `off` adds one sentence to the core.md Privacy invariant.
 - **Measurement**: `juno eval` and `juno arm` measure whether injected items were used and run pre-registered on/off experiments, mainly for developing Juno.
