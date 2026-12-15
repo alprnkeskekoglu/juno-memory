@@ -77,7 +77,10 @@ class Seeded(HookCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.set_config("[thresholds]\nmeaningful_user_turns = 1\n")
+        # The seeds are sessions with no SessionEnd, fresh enough for the stub pass to leave
+        # them alone: with `stub_open_seconds = 0` they count at once instead of after 24 h
+        # (OpenIdleSession covers the default).
+        self.set_config("[thresholds]\nmeaningful_user_turns = 1\nstub_open_seconds = 0\n")
         self.sb.env["JUNO_REPO_ROOTS"] = self.projects
 
     def threshold(self, line: str) -> None:
@@ -203,6 +206,43 @@ class SessionStartNotice(Seeded):
             )
         self.assertIn(self.LINE, self.start())
         self.assertIn("silent", self.status())
+
+
+class OpenIdleSession(HookCase):
+    """Sessions still open in other terminals (no `end` yet) owe no card for
+    `stub_open_seconds`, so they do not make the pipeline look silent until then."""
+
+    TICKETS = False
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.set_config("[thresholds]\nmeaningful_user_turns = 1\n")
+        self.cfg = config.load(dict(self.env))
+        self.sids = [f"open-{n:04d}" for n in range(3)]
+        for sid in self.sids:
+            ledgerio.append(self.cfg, sid, {"ev": "start", "cwd": self.work, "repos": []})
+            ledgerio.append(
+                self.cfg, sid, {"ev": "prompt", "pid": "p1", "part": 0, "text": "hello"}
+            )
+
+    def test_open_sessions_count_only_after_stub_open_seconds(self) -> None:
+        now = time.time()
+        self.assertIsNone(healthio.silence(self.cfg, SID, now + 2 * 3600))
+        self.assertEqual(healthio.inputs(self.cfg, SID, now + 2 * 3600).meaningful, [])
+        found = healthio.silence(self.cfg, SID, now + DAY + 3600)
+        assert found is not None
+        self.assertEqual((found.sessions, found.cause), (3, "no session end recorded"))
+
+    def test_ended_session_counts_at_once(self) -> None:
+        for sid in self.sids:
+            ledgerio.append(self.cfg, sid, {"ev": "end", "reason": "other", "skip": "deadline"})
+        found = healthio.silence(self.cfg, SID, time.time() + 600)
+        assert found is not None
+        self.assertEqual(found.sessions, 3)
+
+    def test_open_idle_sessions_add_no_line_at_session_start(self) -> None:
+        out = self.hook("session_start", self.payload("SessionStart", source="startup"))
+        self.assertNotIn("no memory written", self.context(out))
 
 
 class DoctorLine(Seeded):

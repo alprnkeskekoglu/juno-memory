@@ -9,7 +9,7 @@ import os
 from typing import Any
 
 from juno import config
-from juno.adapters import fs, gate, store
+from juno.adapters import fs, gate, ledgerio, store
 from juno.core import compact
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
@@ -46,8 +46,9 @@ def compact_one(
     if preamble + "".join(b.text for b in blocks) != original:
         result["skipped"][rel] = "split would not reproduce the file"
         return
-    found = compact.plan(preamble, blocks, MAX_CARDS)
+    found = compact.plan(preamble, blocks, MAX_CARDS, ledgerio.live_seg8s(cfg))
     if found is None:
+        result["skipped"][rel] = "every card over the limit is an open segment's"
         return
     source = os.path.basename(rel)
     planned: dict[str, tuple[str, list[str]]] = {}

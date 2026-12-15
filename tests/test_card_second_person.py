@@ -127,6 +127,7 @@ class NoRelaunch(CardCase):
     def setUp(self) -> None:
         super().setUp()
         self.dirty()
+        self.end()
         self.projects_root = os.path.join(self.sb.root, "projects")
         self.env["JUNO_CLAUDE_PROJECTS"] = self.projects_root
         os.makedirs(os.path.join(self.projects_root, "proj"))

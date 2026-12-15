@@ -4,7 +4,7 @@ import time
 
 from juno import config
 from juno.adapters import cardjob, fs, gate, handoffcompact, ledgerio, steps, store
-from juno.core import routing, vaultfmt
+from juno.core import routing, sessionkey, vaultfmt
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -31,7 +31,7 @@ def write_stub(cfg: config.Config, seg: Segment, now: float) -> list[str]:
         try:
             with fs.locked(os.path.join(cfg.state, "vault.lock"), 2.0):
                 path = gate.vault_file(cfg, rel)
-                if not has_card_for(path, seg.sid[:8]):
+                if not has_card_for(path, seg.seg8):
                     card = routing.stub_card(
                         seg,
                         target,
@@ -42,7 +42,7 @@ def write_stub(cfg: config.Config, seg: Segment, now: float) -> list[str]:
                     )
                     new = append_card(store.read_text(path), card, os.path.basename(path)[:-3])
                     gate.commit(
-                        cfg, seg, "card", rel, new, f"segment {seg.sid[:8]} stub", run_cap=False
+                        cfg, seg, "card", rel, new, f"segment {seg.seg8} stub", run_cap=False
                     )
         except (TimeoutError, Refused) as exc:
             store.log_error(cfg, "stub-card", exc)
@@ -72,12 +72,14 @@ def stub_ended_segments(
     since, pending = read_marker(cfg)
     pass_started = time.time()
     newest: tuple[Segment, list[str]] | None = None
+    newest_t = 0.0
     late = 0
     waiting: set[str] = set()
     folded: dict[str, Segment] = {}
     quiet = cfg.get_int("thresholds", "stub_quiet_seconds")
+    current = sessionkey.key(current_sid) or ""
     for sid in ledgerio.ledger_ids(cfg):
-        if sid == current_sid:
+        if sid == current:
             continue
         stamp = ledgerio.mtime(cfg, sid)
         if sid not in pending and stamp < since:
@@ -87,7 +89,12 @@ def stub_ended_segments(
             waiting.add(sid)
             continue
         seg = folded[sid] = ledgerio.fold(cfg, sid)
+        active = seg.last_t or 0  # the stub's own records move last_t
         if not cardjob.needs_stub(seg):
+            continue
+        if ledgerio.maybe_live(cfg, seg, stamp, now):
+            pending.add(sid)
+            waiting.add(sid)
             continue
         if late < LATE_RUNS_PER_PASS:
             with steps.step("late_runs"):
@@ -100,21 +107,18 @@ def stub_ended_segments(
         if not paths:
             pending.add(sid)
             continue
-        ledgerio.append(
-            cfg,
-            sid,
-            {"ev": "card", "path": ",".join(store.rel(cfg, p) for p in paths), "auto": True},
-        )
+        rels = ",".join(store.rel(cfg, p) for p in paths)
+        ledgerio.record(cfg, seg, {"ev": "card", "path": rels, "auto": True, "stub": True})
         cardjob.log_decision(cfg, sid, "stub", "stubbed", "stub card written", seg)
-        if newest is None or (seg.last_t or 0) > (newest[0].last_t or 0):
-            newest = (seg, paths)
+        if newest is None or active > newest_t:
+            newest, newest_t = (seg, paths), active
     retry = sorted(
         p
         for p in pending
-        if p != current_sid
+        if p != current
         and (p in waiting or cardjob.needs_stub(folded.get(p) or ledgerio.fold(cfg, p)))
     )
-    marker = {"t": pass_started, "pending": [*retry, current_sid]}
+    marker = {"t": pass_started, "pending": [*retry, current]}
     store.state_dir(cfg)
     fs.atomic_write(
         os.path.join(cfg.state, STUB_MARKER), (json.dumps(marker) + "\n").encode(), 0o600

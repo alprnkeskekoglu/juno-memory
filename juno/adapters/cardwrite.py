@@ -66,7 +66,7 @@ def existing_card(cfg: config.Config, targets: list[routing.Target], seg8: str) 
 
 
 def put_card(cfg: config.Config, seg: Segment, rel: str, card: str, name: str) -> str:
-    seg8 = seg.sid[:8]
+    seg8 = seg.seg8
     path = gate.vault_file(cfg, rel)
     new = cardfmt.place_card(store.read_text(path), seg8, card, name)
     gate.commit(cfg, seg, "card", rel, new, f"segment {seg8}", run_cap=False)

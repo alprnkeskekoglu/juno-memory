@@ -1,5 +1,6 @@
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from juno.core.vaultfmt import CARD_HEAD_RE, FENCE_RE, parse_frontmatter
@@ -12,6 +13,7 @@ class Block:
     date: str
     time: str
     text: str
+    seg: str = ""
 
 
 def lines_of(text: str) -> list[str]:
@@ -20,7 +22,7 @@ def lines_of(text: str) -> list[str]:
 
 def split_blocks(text: str) -> tuple[str, list[Block]]:
     preamble: list[str] = []
-    heads: list[tuple[str, str]] = []
+    heads: list[tuple[str, str, str]] = []
     parts: list[list[str]] = []
     in_fence = False
     for line in lines_of(text):
@@ -29,13 +31,13 @@ def split_blocks(text: str) -> tuple[str, list[Block]]:
         match = None if in_fence else CARD_HEAD_RE.match(line.rstrip("\r\n"))
         if match:
             stamp = match.group(1)
-            heads.append((stamp[:10], stamp[11:]))
+            heads.append((stamp[:10], stamp[11:], match.group(4)))
             parts.append([line])
         elif parts:
             parts[-1].append(line)
         else:
             preamble.append(line)
-    blocks = [Block(d, t, "".join(p)) for (d, t), p in zip(heads, parts, strict=True)]
+    blocks = [Block(d, t, "".join(p), g) for (d, t, g), p in zip(heads, parts, strict=True)]
     return "".join(preamble), blocks
 
 
@@ -125,11 +127,20 @@ class Plan:
     count: int
 
 
-def plan(preamble: str, blocks: list[Block], max_cards: int) -> Plan | None:
+def plan(
+    preamble: str, blocks: list[Block], max_cards: int, keep: Collection[str] = ()
+) -> Plan | None:
+    """Move the oldest cards over `max_cards`, never one of a segment in `keep` (still open);
+    None when nothing is over or nothing may move."""
     if len(blocks) <= max_cards:
         return None
-    order = sorted(range(len(blocks)), key=lambda i: (blocks[i].date, blocks[i].time, i))
+    order = sorted(
+        (i for i in range(len(blocks)) if blocks[i].seg not in keep),
+        key=lambda i: (blocks[i].date, blocks[i].time, i),
+    )
     moved = set(order[: len(blocks) - max_cards])
+    if not moved:
+        return None
     by_month: dict[str, list[str]] = {}
     for i in sorted(moved, key=lambda i: (blocks[i].date, blocks[i].time, i)):
         by_month.setdefault(blocks[i].date[:7], []).append(blocks[i].text)

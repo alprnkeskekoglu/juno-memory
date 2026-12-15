@@ -166,7 +166,7 @@ def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
         ran = [procids.restore(v, ids) for v in steps], [procids.restore(v, ids) for v in checks]
         now = "test" if procverify.tested(*ran, ctx.commands) else "none"
         text = procfmt.procedure_text(
-            title, today(), ctx.seg.sid[:8], steps, found["triggers"], found["repos"],
+            title, today(), ctx.seg.seg8, steps, found["triggers"], found["repos"],
             origin=origin, verified=procfmt.rewritten(was, now),
             when=when, pitfalls=pitfalls, checks=checks, pinned=pinned,
         )  # fmt: skip

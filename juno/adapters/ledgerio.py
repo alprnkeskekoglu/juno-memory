@@ -5,7 +5,7 @@ import time
 
 from juno import config
 from juno.adapters import fs, repos, store
-from juno.core import ledger
+from juno.core import ledger, sessionkey
 from juno.core.ledger import SIGNALS, Record, Segment
 
 
@@ -30,14 +30,16 @@ def ledger_dir(cfg: config.Config) -> str:
 
 
 def ledger_path(cfg: config.Config, sid: object) -> str | None:
-    if not ledger.safe_id(sid):
+    found = sessionkey.key(sid)
+    if found is None:
         return None
-    return os.path.join(ledger_dir(cfg), f"{sid}.jsonl")
+    return os.path.join(ledger_dir(cfg), f"{found}.jsonl")
 
 
 def unrecorded_marker(cfg: config.Config, sid: object) -> str | None:
     """A flag outside the state dir: set when a prompt could not be recorded there."""
-    if not ledger.safe_id(sid):
+    sid = sessionkey.key(sid)
+    if sid is None:
         return None
     key = hashlib.sha1(f"{cfg.state}\0{sid}".encode(), usedforsecurity=False).hexdigest()[:20]
     return os.path.join(cfg.env.get("TMPDIR") or "/tmp", f"juno-unrecorded-{os.getuid()}-{key}")
@@ -81,7 +83,7 @@ def fold(cfg: config.Config, sid: object) -> Segment:
     if path is None:
         return Segment(str(sid), rules_from(cfg))
     data = fs.read_bytes(path)
-    seg = ledger.fold_lines(str(sid), (data or b"").splitlines(), rules_from(cfg))
+    seg = ledger.fold_lines(sessionkey.key(sid) or "", (data or b"").splitlines(), rules_from(cfg))
     seg.nosave = seg.nosave or any(os.path.exists(p) for p in unrecorded_markers(cfg, sid))
     return seg
 
@@ -103,7 +105,8 @@ def ledger_ids(cfg: config.Config) -> list[str]:
         names = os.listdir(ledger_dir(cfg))
     except OSError:
         return []
-    return [n[:-6] for n in names if n.endswith(".jsonl")]
+    stems = [n[:-6] for n in names if n.endswith(".jsonl")]
+    return [s for s in stems if sessionkey.key(s) == s]
 
 
 def mtime(cfg: config.Config, sid: str) -> float:
@@ -112,6 +115,24 @@ def mtime(cfg: config.Config, sid: str) -> float:
         return os.stat(path).st_mtime if path else 0.0
     except OSError:
         return 0.0
+
+
+def maybe_live(cfg: config.Config, seg: Segment, stamp: float, now: float) -> bool:
+    """No `end` since the segment's last start and quiet for less than `stub_open_seconds`:
+    its session may still be open (idle, not ended), so nothing cards or archives it yet."""
+    return seg.ended is None and now - stamp < cfg.get_int("thresholds", "stub_open_seconds")
+
+
+def live_seg8s(cfg: config.Config, now: float | None = None) -> set[str]:
+    """The seg8 of every segment that `maybe_live` holds open."""
+    now = time.time() if now is None else now
+    window = cfg.get_int("thresholds", "stub_open_seconds")
+    found: set[str] = set()
+    for sid in ledger_ids(cfg):
+        stamp = mtime(cfg, sid)
+        if now - stamp < window and maybe_live(cfg, fold(cfg, sid), stamp, now):
+            found.add(sessionkey.seg8(sid))
+    return found
 
 
 def synthetic_report(cfg: config.Config) -> dict[str, int]:
@@ -152,6 +173,6 @@ def purge_synthetic(cfg: config.Config) -> dict[str, object]:
             done["records"] = int(str(done["records"])) + dropped
             break
         else:
-            busy.append(sid[:8])
+            busy.append(sessionkey.seg8(sid))
     done["busy"] = busy
     return done

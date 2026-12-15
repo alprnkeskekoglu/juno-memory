@@ -59,8 +59,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     day = write.today()
     with write.locked(cfg):
         old = gate.read(cfg, rel)
-        new = update(cfg, old, args, day) if old else create(cfg, seg.sid[:8], args, day)
-        res = gate.commit(cfg, seg, "idea", rel, new, f"segment {seg.sid[:8]}")
+        new = update(cfg, old, args, day) if old else create(cfg, seg.seg8, args, day)
+        res = gate.commit(cfg, seg, "idea", rel, new, f"segment {seg.seg8}")
     return gateio.report(res, "idea written to")
 
 

@@ -19,13 +19,14 @@ def seg(**kwargs: object) -> Segment:
     return Segment(SID, RULES)
 
 
-def write_ledger(state: str, sid: str, tools: int, age: float = 0.0) -> str:
+def write_ledger(state: str, sid: str, tools: int, age: float = 0.0, ended: bool = False) -> str:
     directory = os.path.join(state, "ledgers")
     os.makedirs(directory, exist_ok=True)
     path = os.path.join(directory, sid + ".jsonl")
     now = time.time() - age
     rows = [{"ev": "start", "t": now, "cwd": "/x", "repos": []}]
     rows += [{"ev": "tool", "t": now, "name": "Edit", "edits": [["r", None]]} for _ in range(tools)]
+    rows += [{"ev": "end", "t": now, "reason": "other", "skip": "deadline"}] if ended else []
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("".join(json.dumps(r) + "\n" for r in rows))
     os.utime(path, (now, now))
@@ -318,8 +319,9 @@ class Encoding(unittest.TestCase):
             ledger.encode_capped({"ev": "x", "blob": "y" * 5000})
 
     def test_safe_id(self) -> None:
-        self.assertTrue(ledger.safe_id(SID))
-        for bad in ("", "../x", "a/b", "x" * 129, None, 5):
+        for good in (SID, "../x", "a/b", "x" * 129):  # an odd id gets a hashed key (sessionkey)
+            self.assertTrue(ledger.safe_id(good))
+        for bad in ("", None, 5):
             self.assertFalse(ledger.safe_id(bad))
 
     def test_fold_lines_skips_corrupt_lines(self) -> None:
@@ -340,9 +342,13 @@ class LedgerIo(SandboxCase):
         self.assertEqual(mode, 0o700)
         self.assertEqual(os.stat(ledgerio.ledger_path(self.cfg, SID) or "").st_mode & 0o777, 0o600)
 
-    def test_unsafe_session_id_is_ignored(self) -> None:
-        self.assertIsNone(ledgerio.append(self.cfg, "../evil", {"ev": "tool"}))
+    def test_unsafe_session_id_gets_a_hashed_ledger(self) -> None:
+        self.assertIsNotNone(ledgerio.append(self.cfg, "../evil", {"ev": "tool"}))
         self.assertFalse(os.path.exists(os.path.join(self.sb.state, "evil.jsonl")))
+        path = ledgerio.ledger_path(self.cfg, "../evil") or ""
+        self.assertEqual(os.path.dirname(path), os.path.join(self.sb.state, "ledgers"))
+        self.assertEqual(ledgerio.fold(self.cfg, "../evil").tools, 1)
+        self.assertIsNone(ledgerio.append(self.cfg, "", {"ev": "tool"}))
 
     def test_oversize_record_is_counted(self) -> None:
         rec = {"ev": "tool", "repos": [[f"r{i}", None] for i in range(800)]}

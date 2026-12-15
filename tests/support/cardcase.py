@@ -71,6 +71,10 @@ class CardCase(HookCase):
         self.prompt(text, sid)
         self.edit(sid)
 
+    def end(self, sid: str = SID) -> None:
+        """The session ended (a SessionEnd `end` record): the stub pass may card it once quiet."""
+        ledgerio.append(self.cfg(), sid, {"ev": "end", "reason": "other", "skip": "deadline"})
+
     def seg(self, sid: str = SID) -> Segment:
         return ledgerio.fold(self.cfg(), sid)
 

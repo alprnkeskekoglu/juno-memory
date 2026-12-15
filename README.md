@@ -246,7 +246,7 @@ From the answer it writes:
 - **self lines** about how you work, each with a verified quote of yours;
 - **rule candidates** (queued, never written to `rules/`), backlog suggestions, and **trigger candidates** for knowledge files that have no `triggers:` (`juno triggers propose` does the same once for every such file, without a model call).
 
-Each part is checked on its own, so a bad card drops only the card. A session that ends without a card gets a stub, filled in later. At the next start Juno settles what qualifies under `[autonomy]` and asks you once about the rest; a rule candidate becomes a rule only when you pick it.
+Each part is checked on its own, so a bad card drops only the card. A session that ends without a card gets a stub, filled in later; one that is only idle (still open in another terminal) gets none until it has been quiet for 24 hours, and its own end still writes the real card over the stub. At the next start Juno settles what qualifies under `[autonomy]` and asks you once about the rest; a rule candidate becomes a rule only when you pick it.
 
 ### Procedures: learn a workflow once, repeat it
 

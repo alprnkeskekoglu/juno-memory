@@ -27,7 +27,7 @@ from juno.adapters import (
 )
 from juno.adapters.vaultview import DiskVault
 from juno.core import arms as core_arms
-from juno.core import autonomy, inject, packs, prefs, routing, shares
+from juno.core import autonomy, inject, packs, prefs, routing, sessionkey, shares
 from juno.core.packs import Caps
 from juno.core.tomlio import read_key, set_runtime
 from juno.handlers import delivery
@@ -68,8 +68,9 @@ def refresh_plugin_root(cfg: config.Config) -> None:
 
 def segment_line(sid: str) -> str:
     stamp = routing.local_stamp()
+    seg8 = sessionkey.seg8(sid)
     return (
-        f"Juno segment id: {sid[:8]}. This segment's handoff card heading ends with `· {sid[:8]}`. "
+        f"Juno segment id: {seg8}. This segment's handoff card heading ends with `· {seg8}`. "
         f"Current local time is {stamp}; use heading time {stamp}, never a guessed time."
     )
 
@@ -268,7 +269,7 @@ def session_context(
     with steps.step("stub_pass"):
         previous = None if compact else stubs.stub_ended_segments(cfg, sid)
     with steps.step("prune"):
-        prune.prune_state(cfg, keep={sid})
+        prune.prune_state(cfg, keep={sessionkey.key(sid) or sid})
     lines = [segment_line(sid), f"Juno vault: {cfg.vault}."]
     if previous:
         lines.append(
@@ -324,10 +325,15 @@ def self_injected(cfg: config.Config, sid: str) -> bool:
     )
 
 
+NO_ID = "no usable session_id in the hook input; this session keeps no ledger"
+
+
 def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None:
     if not os.path.isdir(cfg.vault):
         return None
     view = DiskVault(cfg)
+    if sessionkey.key(payload.get("session_id")) is None:
+        store.log_error(cfg, "session_start", ValueError(NO_ID))
     cap = cfg.get_int("caps", "hook_output_chars")
     with steps.step("rules"):
         rules = rules_text(cfg, view)

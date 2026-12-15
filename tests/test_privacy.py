@@ -164,6 +164,9 @@ class Mask(unittest.TestCase):
     def test_stub_names_the_card_failure(self) -> None:
         seg = Segment("57fb7685-9be8-4bc7-a435-47aa50ccd35f")
         target = {"key": "-", "repos": [], "tickets": []}
+        quiet = routing.stub_card(seg, target, 0.0, 300, ABC)
+        self.assertIn("Segment went quiet without a card; Juno wrote this stub", quiet)
+        seg.apply({"ev": "end", "reason": "other"})
         plain = routing.stub_card(seg, target, 0.0, 300, ABC)
         self.assertIn("Segment ended without a card; Juno wrote this stub", plain)
         failed = routing.stub_card(seg, target, 0.0, 300, ABC, "invalid: private data (id)")

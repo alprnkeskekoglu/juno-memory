@@ -5,7 +5,14 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from juno.core import sessionkey
+
 Check = tuple[str, str, str]
+
+
+def seg8(sid: object) -> str:
+    """The card segment id of a logged session id, `-` when the row has none."""
+    return sessionkey.seg8(sid) if sessionkey.key(sid) else "-"
 
 
 def number(value: object) -> float:
@@ -30,7 +37,7 @@ def card_run_checks(rows: Sequence[Mapping[str, Any]], mode: str, now: float) ->
             (
                 "WARN",
                 "card runs",
-                f"card run {str(row.get('sid'))[:8]} failed at {stamp}: {row.get('error') or '-'}"
+                f"card run {seg8(row.get('sid'))} failed at {stamp}: {row.get('error') or '-'}"
                 + (f'; rejected draft: "{row["rejected"]}"' if row.get("rejected") else ""),
             )
         )
@@ -60,7 +67,7 @@ def session_end_checks(rows: Sequence[Mapping[str, Any]], now: float, last: int 
             (
                 "WARN" if row.get("decision") == "failed" else "INFO",
                 "session end",
-                f"{str(row.get('sid'))[:8]} {row.get('decision')} at {stamp}: "
+                f"{seg8(row.get('sid'))} {row.get('decision')} at {stamp}: "
                 f"{row.get('reason')}" + (f" ({counts})" if "tools" in row else ""),
             )
         )

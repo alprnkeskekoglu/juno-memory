@@ -57,6 +57,6 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     if pairs is None:
         sections[KEY] = f"dropped:{reason}"
         return
-    nextio.append(ctx.cfg, ctx.seg.sid[:8], ctx.card_files[0] if ctx.card_files else "", pairs)
+    nextio.append(ctx.cfg, ctx.seg.seg8, ctx.card_files[0] if ctx.card_files else "", pairs)
     ctx.result[KEY] = {"stored": len(pairs)}
     sections[KEY] = "ok"

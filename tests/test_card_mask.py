@@ -55,6 +55,7 @@ class CardMasking(CardCase):
 
         self.dirty()
         self.run_card(card(body="key ghp_" + "b" * 36))
+        self.end()
         later = time.time() + 7200
         with mock.patch.object(cardjob, "spawn"):
             found = stubs.stub_ended_segments(self.cfg(), OTHER_SID, later)

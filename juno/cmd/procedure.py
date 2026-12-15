@@ -112,7 +112,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     if not args.learn:  # a plain update proves nothing new and takes nothing away
         origin, verified = was_origin, procfmt.rewritten(was, "")
     text = procfmt.procedure_text(
-        title, write.today(), seg.sid[:8], steps, triggers, repos, origin, verified,
+        title, write.today(), seg.seg8, steps, triggers, repos, origin, verified,
         when, pitfalls, checks, pinned,
     )  # fmt: skip
     writegate.check_length(text, "procedure")

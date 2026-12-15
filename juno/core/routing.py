@@ -62,6 +62,11 @@ def card_targets(seg: Segment, card_repos: Sequence[str] | None = None) -> list[
     return [dict(targets[0], path=p) for p in seg.card_files] or targets
 
 
+def ended(seg: Segment) -> str:
+    """`ended` after a SessionEnd; a segment stubbed with none was only quiet (maybe idle)."""
+    return "ended" if seg.ended is not None else "went quiet"
+
+
 def stub_card(
     seg: Segment,
     target: Target,
@@ -73,11 +78,11 @@ def stub_card(
     excerpt = " ".join(redact(seg.last_msg).split())[:excerpt_chars]
     if not excerpt or privacy.scan(excerpt, prefixes):
         excerpt = "-"
-    lead = f"Card job failed ({failure})" if failure else "Segment ended without a card"
+    lead = f"Card job failed ({failure})" if failure else f"Segment {ended(seg)} without a card"
     return (
         "\n".join(
             [
-                f"## {local_stamp(now)} · {target['key']} · stub · {seg.sid[:8]}",
+                f"## {local_stamp(now)} · {target['key']} · stub · {seg.seg8}",
                 "auto: true",
                 "Repos: " + (", ".join(target["repos"]) or "-"),
                 "Tickets: " + (", ".join(target["tickets"]) or "-"),
@@ -96,7 +101,7 @@ def previous_segment_line(
 ) -> str:
     why = f"; its card job failed ({failure}) and the card was dropped" if failure else ""
     return (
-        f"Juno previous segment {seg.sid[:8]} ended without a current card{why} "
+        f"Juno previous segment {seg.seg8} {ended(seg)} without a current card{why} "
         f"(repos: {', '.join(seg.repos) or '-'}; tickets: {', '.join(seg.tickets) or '-'}). "
         f"Its stub card in {', '.join(paths)} is improved by the stub pass; vault Edit and Write "
         'are refused. `juno card --label L --learned "..." "<done>" "<next>"` writes only '

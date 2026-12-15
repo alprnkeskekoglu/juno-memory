@@ -25,7 +25,7 @@ def state(ctx: Ctx) -> str:
 
 
 def card_passages(ctx: Ctx) -> list[tuple[str, str]]:
-    seg8 = ctx.seg.sid[:8]
+    seg8 = ctx.seg.seg8
     found: list[tuple[str, str]] = []
     for rel in ctx.card_files:
         path = cardwrite.safe_path(ctx.cfg, *rel.split("/"))

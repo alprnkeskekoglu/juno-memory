@@ -7,8 +7,7 @@ from typing import Any
 from juno import config
 from juno.adapters import firesio, fs, ledgerio, procrunio, store
 from juno.adapters.vaultview import DiskVault
-from juno.core import skillfmt, topicgate, topics, trigshape, vaultfmt
-from juno.core.ledger import safe_id
+from juno.core import sessionkey, skillfmt, topicgate, topics, trigshape, vaultfmt
 
 INDEX_FILE = "triggers.json"
 INDEX_VERSION = 3
@@ -82,7 +81,8 @@ def marker(cfg: config.Config, sid: object, agent: object, name: str) -> str | N
     session: the main session's and one that all its subagents share, so it reaches the
     subagents once (#73, #80); a subagent still gets it when main has it, since main may hold
     only a pointer to a skill and a subagent does not see main's context."""
-    if not safe_id(sid):
+    sid = sessionkey.key(sid)
+    if sid is None:
         return None
     if agent and name.startswith((topics.PROCEDURE_PREFIX, topics.KNOWLEDGE_PREFIX)):
         agent = SUBAGENTS
@@ -98,7 +98,8 @@ def claim(path: str) -> bool:
 
 
 def reset(cfg: config.Config, sid: object, agent: object = None) -> None:
-    if not safe_id(sid):
+    sid = sessionkey.key(sid)
+    if sid is None:
         return
     prefix = f"{sid}.{topics.who(agent)}."
     directory = store.state_dir(cfg, "topics")
@@ -109,7 +110,8 @@ def reset(cfg: config.Config, sid: object, agent: object = None) -> None:
 
 
 def active_topics(cfg: config.Config, sid: object) -> list[str]:
-    if not safe_id(sid):
+    sid = sessionkey.key(sid)
+    if sid is None:
         return []
     prefix = f"{sid}.main.topic-"
     try:
