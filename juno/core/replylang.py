@@ -10,9 +10,11 @@ Turkish are not flagged.
 Pure and deterministic; a 4,000-character reply takes well under a millisecond.
 """
 
+import json
 import re
+from collections.abc import Sequence
 
-from juno.core import fold
+from juno.core import fold, prompts
 
 # Languages the check can expect, by `[language] reply` value. Only Turkish is detected so far.
 LANGUAGES = {"tr": "Turkish"}
@@ -128,12 +130,72 @@ def counts(text: str) -> tuple[int, int, int]:
     return len(found), tr, en
 
 
-def drifted(message: str, lang: str) -> bool | None:
-    """True when the reply is clearly not in `lang`, False when it is (or is mixed), None when
-    there is too little prose to judge or `lang` is not one the check knows."""
+def turn_texts(lines: Sequence[str]) -> list[str] | None:
+    """The main-chain assistant text blocks after the last real user prompt of a transcript
+    tail, oldest first; None when the tail holds no such prompt. Read from the end, so only the
+    current turn is parsed."""
+    found: list[str] = []
+    for line in reversed(lines):
+        if '"assistant"' not in line and '"user"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or entry.get("isSidechain") or entry.get("isMeta"):
+            continue
+        message = entry.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if entry.get("type") == "user":
+            if is_prompt(content):
+                found.reverse()
+                return found
+        elif entry.get("type") == "assistant" and isinstance(content, list):
+            found += [
+                b["text"]
+                for b in reversed(content)
+                if isinstance(b, dict)
+                and b.get("type") == "text"
+                and isinstance(b.get("text"), str)
+            ]
+    return None
+
+
+def is_prompt(content: object) -> bool:
+    """A typed user prompt: text, not a tool result and not a synthetic notice."""
+    if isinstance(content, list):
+        content = "\n".join(
+            b["text"]
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
+        )
+    return isinstance(content, str) and bool(content.strip()) and not prompts.is_synthetic(content)
+
+
+def turn_prose(message: str, earlier: Sequence[str] = ()) -> str:
+    """The prose of the turn's text blocks, each stripped on its own (a fence never runs into the
+    next block), newest first up to LIMIT characters; a block equal to the reply is not
+    counted twice."""
+    reply = message.strip()
+    texts = [t for t in earlier if t.strip() != reply] + [message]
+    parts: list[str] = []
+    budget = LIMIT
+    for text in reversed(texts):
+        if budget <= 0:
+            break
+        parts.append(prose(text[:budget]))
+        budget -= len(text)
+    parts.reverse()
+    return "\n\n".join(parts)
+
+
+def drifted(message: str, lang: str, earlier: Sequence[str] = ()) -> bool | None:
+    """True when the reply (with the turn's earlier text blocks) is clearly not in `lang`, False
+    when it is (or is mixed), None when there is too little prose to judge or `lang` is not one
+    the check knows."""
     if lang != "tr":
         return None
-    text = prose(message[:LIMIT])
+    text = turn_prose(message, earlier)
     total, tr, en = counts(text)
     if total < MIN_WORDS:
         return None

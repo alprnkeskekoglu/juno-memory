@@ -1,17 +1,21 @@
 """Reply-language check: the Stop hook flags a reply that is not in `[language] reply` and the
 next prompt asks for that language once. Only the reply is read; the ledger keeps no text."""
 
+import json
 import os
+import shutil
 import statistics
+import tempfile
 import time
 import unittest
 from typing import Any
 from unittest import mock
 
 from juno import config
-from juno.adapters import ledgerio
+from juno.adapters import ledgerio, transcripttail
 from juno.cmd import doctor
 from juno.core import dashboard_learning, replylang
+from juno.handlers import stop as stop_handler
 from tests.support import timing
 from tests.support.hooks import SID, HookCase
 from tests.test_config import load_text
@@ -77,6 +81,37 @@ EN_REPORT = (
     "green: lint clean, types clean. Branch pushed, review not opened yet. Next step is to write "
     "the description and request review."
 )
+EN_NOTES = (
+    "Let me check the config file first and then I will run the tests.",
+    "The loader is fine, so this must be in the hook that reads the payload.",
+    "Found it: the path was empty when the session had no transcript yet.",
+)
+TR_FINAL = "Tamam, düzelttim ve testler geçti."
+TR_NOTES = (
+    "Önce ayar dosyasına bakıyorum, sonra testleri çalıştıracağım.",
+    "Yükleyici sağlam görünüyor; sorun büyük ihtimalle kancanın okuduğu alanda.",
+    "Buldum: oturumun henüz bir dökümü yokken yol boş geliyordu, bunu düzelttim.",
+)
+
+
+def user(text: str) -> dict[str, Any]:
+    return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def tool_result(text: str) -> dict[str, Any]:
+    block = {"type": "tool_result", "tool_use_id": "t1", "content": text}
+    return {"type": "user", "message": {"role": "user", "content": [block]}}
+
+
+def said(text: str, **extra: Any) -> dict[str, Any]:
+    block = {"type": "text", "text": text}
+    return {"type": "assistant", "message": {"role": "assistant", "content": [block]}, **extra}
+
+
+def lines(*entries: dict[str, Any]) -> list[str]:
+    return [json.dumps(e, ensure_ascii=False) for e in entries]
+
+
 NOTE_HEAD = "Juno: your previous reply was not in Turkish"
 SYNTHETIC = "<task-notification>x</task-notification>"
 
@@ -132,6 +167,43 @@ class Classifier(unittest.TestCase):
 
     def test_unknown_language_is_not_judged(self) -> None:
         self.assertIsNone(replylang.drifted(EN, "de"))
+
+
+class Turn(unittest.TestCase):
+    def test_the_blocks_after_the_last_typed_prompt_in_order(self) -> None:
+        tail = lines(
+            user("ilk soru"),
+            said("Old English answer from an earlier turn that must not count here."),
+            user("şimdi şunu düzelt"),
+            said(EN_NOTES[0]),
+            tool_result("log output with many English words in it"),
+            said("A subagent report in English.", isSidechain=True),
+            user(SYNTHETIC),
+            said(EN_NOTES[1]),
+            {"type": "user", "isMeta": True, "message": {"content": "meta"}},
+            said(EN_NOTES[2]),
+        )
+        self.assertEqual(replylang.turn_texts(tail), list(EN_NOTES))
+
+    def test_no_typed_prompt_in_the_tail_is_none(self) -> None:
+        self.assertIsNone(replylang.turn_texts(lines(said(EN_NOTES[0]), tool_result("x"))))
+        self.assertIsNone(replylang.turn_texts([]))
+
+    def test_short_english_notes_add_up_past_the_minimum(self) -> None:
+        for note in (*EN_NOTES, TR_FINAL):
+            self.assertIsNone(replylang.drifted(note, "tr"))
+        self.assertIs(replylang.drifted(TR_FINAL, "tr", EN_NOTES), True)
+
+    def test_a_turkish_turn_with_one_short_english_line_passes(self) -> None:
+        notes = (TR_NOTES[0], "Let me check the logs now.", *TR_NOTES[1:])
+        self.assertIs(replylang.drifted(TR_FINAL, "tr", notes), False)
+
+    def test_the_reply_is_not_counted_twice(self) -> None:
+        self.assertEqual(replylang.turn_prose(EN, [EN]).count("session starts"), 1)
+
+    def test_a_fence_left_open_in_one_block_ends_with_it(self) -> None:
+        opened = "Çıktı:\n```\nsome log"
+        self.assertIs(replylang.drifted(TR_FINAL, "tr", (opened, *EN_NOTES)), True)
 
 
 class Setting(unittest.TestCase):
@@ -255,6 +327,39 @@ class Hooks(HookCase):
         self.assertEqual(self.events("lang_drift"), [])
         self.assertIn("boom", self.errors())
 
+    def transcript(self, *entries: dict[str, Any]) -> str:
+        path = os.path.join(self.sb.root, "transcript.jsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines(*entries)) + "\n")
+        return path
+
+    def test_short_english_interim_notes_with_a_turkish_final_reply_are_flagged(self) -> None:
+        path = self.transcript(user("şunu düzelt"), *(said(n) for n in EN_NOTES), said(TR_FINAL))
+        self.stop(TR_FINAL, transcript_path=path)
+        [drift] = self.events("lang_drift")
+        self.assertEqual(set(drift), {"ev", "want", "t"})
+        with open(os.path.join(self.sb.state, "ledgers", SID + ".jsonl"), encoding="utf-8") as f:
+            self.assertNotIn("loader", f.read())
+
+    def test_a_turkish_turn_with_one_english_line_is_not_flagged(self) -> None:
+        notes = (TR_NOTES[0], "Let me check the logs now.", *TR_NOTES[1:])
+        path = self.transcript(user("şunu düzelt"), *(said(n) for n in notes))
+        self.stop(TR_FINAL, transcript_path=path)
+        self.assertEqual(self.events("lang_drift"), [])
+
+    def test_without_a_transcript_only_the_reply_counts(self) -> None:
+        missing = os.path.join(self.sb.root, "missing.jsonl")
+        self.stop(TR_FINAL, transcript_path=missing)
+        self.assertEqual(self.events("lang_drift"), [])
+        self.stop(EN, transcript_path=missing)
+        self.assertEqual(len(self.events("lang_drift")), 1)
+        self.assertEqual(self.errors(), "")
+
+    def test_a_tail_without_a_typed_prompt_falls_back_to_the_reply(self) -> None:
+        path = self.transcript(*(said(n) for n in EN_NOTES))
+        self.stop(TR_FINAL, transcript_path=path)
+        self.assertEqual(self.events("lang_drift"), [])
+
     def test_doctor_counts_the_drifts_of_the_week(self) -> None:
         cfg = self.cfg()
         [(level, name, text)] = doctor.check_reply_language(cfg)
@@ -272,6 +377,64 @@ class Hooks(HookCase):
 class DoctorOff(HookCase):
     def test_no_line_when_nothing_is_checked(self) -> None:
         self.assertEqual(doctor.check_reply_language(config.load(dict(self.env))), [])
+
+
+class Tail(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.mkdtemp(prefix="juno-tail-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def write(self, name: str, text: str) -> str:
+        path = os.path.join(self.dir, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def test_a_cut_first_line_is_dropped(self) -> None:
+        path = self.write("t.jsonl", "\n".join(lines(said("a" * 100), said("b"))) + "\n")
+        got = transcripttail.tail_lines(path, len(lines(said("b"))[0]) + 10)
+        self.assertEqual(got, lines(said("b")))
+
+    def test_bad_paths_give_none(self) -> None:
+        for path in (
+            None,
+            "relative.jsonl",
+            os.path.join(self.dir, "x.txt"),
+            self.dir + "/n.jsonl",
+        ):
+            self.assertIsNone(transcripttail.tail_lines(path))
+
+    def big_transcript(self) -> str:
+        """8 MB: one typed prompt at the head, then tool output and English notes."""
+        filler = lines(tool_result("x" * 2000), said(EN_NOTES[0]))
+        body = lines(user("şunu düzelt")) + filler * 3900
+        return self.write("big.jsonl", "\n".join(body) + "\n")
+
+    def test_the_tail_never_reaches_the_head_of_a_big_transcript(self) -> None:
+        path = self.big_transcript()
+        self.assertGreater(os.path.getsize(path), 8_000_000)
+        tail = transcripttail.tail_lines(path)
+        assert tail is not None
+        self.assertLessEqual(sum(len(x) + 1 for x in tail), transcripttail.TAIL_BYTES)
+        self.assertIsNone(replylang.turn_texts(tail))
+
+    @timing
+    def test_reading_the_turn_of_a_big_transcript_is_fast(self) -> None:
+        """Both the usual turn and the worst case (no prompt in the tail, all of it parsed)."""
+        worst = self.big_transcript()
+        usual = shutil.copy(worst, os.path.join(self.dir, "usual.jsonl"))
+        tail = lines(user("şunu düzelt"), *(said(n) for n in EN_NOTES))
+        with open(usual, "a", encoding="utf-8") as handle:
+            handle.write("\n".join(tail) + "\n")
+        seg = mock.Mock(transcript=None)
+        self.assertEqual(stop_handler.turn_before({"transcript_path": usual}, seg), list(EN_NOTES))
+        for path in (usual, worst):
+            samples = []
+            for _ in range(9):
+                started = time.thread_time()
+                stop_handler.turn_before({"transcript_path": path}, seg)
+                samples.append((time.thread_time() - started) * 1000)
+            self.assertLess(statistics.median(samples), 5.0, path)
 
 
 class Speed(unittest.TestCase):

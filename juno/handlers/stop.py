@@ -2,7 +2,7 @@ import os
 from typing import Any
 
 from juno import config
-from juno.adapters import ledgerio, prefseen, status, store
+from juno.adapters import ledgerio, prefseen, status, store, transcripttail
 from juno.core import replylang, routing, savedclaim
 from juno.core.ledger import Segment
 from juno.core.redact import chunks, redact
@@ -42,14 +42,23 @@ def reminder_text(cfg: config.Config, seg: Segment) -> str:
     return "\n".join(lines)
 
 
-def check_language(cfg: config.Config, seg: Segment, message: str) -> None:
-    """Log `lang_drift` (no text) when the reply is not in the expected language, so the next
-    prompt asks for it once; `lang_ok` clears a pending one. Fails open."""
+def turn_before(payload: dict[str, Any], seg: Segment) -> list[str]:
+    """The turn's earlier main-chain text blocks from the transcript tail; empty when the
+    transcript is missing, unreadable or its tail holds no typed prompt."""
+    path = payload.get("transcript_path") or seg.transcript
+    lines = transcripttail.tail_lines(path)
+    found = replylang.turn_texts(lines) if lines else None
+    return found or []
+
+
+def check_language(cfg: config.Config, seg: Segment, message: str, payload: dict[str, Any]) -> None:
+    """Log `lang_drift` (no text) when the turn's replies are not in the expected language, so
+    the next prompt asks for it once; `lang_ok` clears a pending one. Fails open."""
     want = cfg.reply_language()
     if not want or seg.draft_turn == seg.turns:
         return
     try:
-        verdict = replylang.drifted(message, want)
+        verdict = replylang.drifted(message, want, turn_before(payload, seg))
         if verdict:
             ledgerio.record(cfg, seg, {"ev": "lang_drift", "want": want})
         elif verdict is False and seg.lang_due:
@@ -78,7 +87,7 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
         except Exception as exc:
             store.log_error(cfg, "pref-seen", exc)
     if isinstance(message, str):
-        check_language(cfg, seg, message)
+        check_language(cfg, seg, message, payload)
     if unsaved:
         ledgerio.record(cfg, seg, {"ev": "unsaved_claim"})
     claim = savedclaim.NOTE if unsaved else ""
