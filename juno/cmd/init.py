@@ -11,7 +11,7 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import fs, interpreter, nativescan, schedule, vault
-from juno.cmd import common, import_memory, initui, job
+from juno.cmd import common, import_memory, initmigrate, initui, job
 from juno.cmd.initui import say
 from juno.core import interp, migrate, settings_merge, shim, tomlio
 from juno.core.errors import Refused
@@ -403,7 +403,9 @@ def summary(cfg: config.Config, settings: str, pending: list[str], wanted: bool)
         ("Stale fixer", "on, Sundays" if stale else "off", stale),
         ("Languages", LANGUAGE_NAMES.get(preset, preset), True),
         ("Vault", initui.tilde(cfg.vault), True),
+        initmigrate.summary_row(left := initmigrate.pending(cfg, settings)),
     ]
+    pending = [*pending, *initmigrate.summary_steps(left)]
     steps = [f"run: {c}" for c in pending] + ["restart Claude Code, then just talk to it"]
     initui.summary(rows, steps)
 
@@ -555,6 +557,8 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         fs.ensure_private_dir(cfg.state)
         say(f"state: {cfg.state}")
     problem = init_vault(cfg, dry)
+    if problem and not dry and interactive():
+        problem = initmigrate.offer_schema(cfg, env, problem)
     if problem:
         say("Juno: " + problem)
         return 2
@@ -575,6 +579,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if dry and not refused:
         offer_memory_import(cfg, True)
     if not dry and not refused:
+        initmigrate.offer_cleanups(config.load(env), settings, interactive())
         if initui.fancy() and interactive():
             initui.section("A few choices")
         band = offer_status_band(config.load(env), settings)

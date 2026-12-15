@@ -1,4 +1,5 @@
-"""The look of `juno init` in a real terminal: logo, colour, check marks, a spinner, a summary.
+"""The look of `juno init` in a real terminal: a banner, colour, check marks, a spinner, a
+summary. Colours come from the README palette (`initlook`).
 
 Only `fancy()` turns it on (stdout is a terminal, NO_COLOR unset, TERM not dumb, UTF-8). Off,
 every line is printed exactly as the plain message, so scripts and tests see today's output.
@@ -17,14 +18,8 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 
 from juno import __version__
+from juno.cmd import initlook
 
-LOGO = (
-    "      ·    ✦         ·",
-    "    ╭───────────╮",
-    " ───┤  j u n o  ├────◯",
-    "    ╰───────────╯",
-)
-GRADIENT = (177, 141, 105, 75)  # purple to blue, xterm-256
 CHEVRON = "\u203a"
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 LABEL_WIDTH = 12
@@ -47,15 +42,15 @@ def bold(text: str) -> str:
 
 
 def dim(text: str) -> str:
-    return paint(text, "2")
+    return paint(text, initlook.code("grey"))
 
 
 def green(text: str) -> str:
     return paint(text, "32")
 
 
-def yellow(text: str) -> str:
-    return paint(text, "33")
+def orange(text: str) -> str:
+    return paint(text, initlook.code("orange"))
 
 
 def red(text: str) -> str:
@@ -63,7 +58,7 @@ def red(text: str) -> str:
 
 
 def accent(text: str) -> str:
-    return paint(text, "38;5;141")
+    return paint(text, initlook.code("gold"))
 
 
 def tilde(path: str) -> str:
@@ -77,7 +72,7 @@ def ok(label: str, detail: str = "") -> str:
 
 
 def warn(text: str) -> str:
-    return f"  {yellow('!')} {text}"
+    return f"  {orange('!')} {text}"
 
 
 def info(text: str) -> str:
@@ -86,15 +81,13 @@ def info(text: str) -> str:
 
 def banner() -> None:
     print()
-    for line, color in zip(LOGO, GRADIENT, strict=True):
-        print(paint(line, f"38;5;{color}"))
-    print(dim(f"   memory for Claude Code · {__version__}"))
+    print("\n".join(initlook.banner_lines(__version__, True)))
     print()
 
 
 def section(title: str) -> None:
     print()
-    print(f"  {bold(title)}")
+    print(f"  {paint(title, '1', initlook.code('gold'))}")
 
 
 Rule = tuple[re.Pattern[str], Callable[[re.Match[str]], str | None]]
@@ -134,6 +127,24 @@ def _rules() -> list[Rule]:
         r(r"^stale fixer: (not scheduled .+)$", lambda m: warn(m[1])),
         r(r"^schedule: loaded ", lambda m: None),
         r(r"^schedule: (runs .+?);", lambda m: info(m[1])),
+        r(
+            r"^vault: (schema \d+ is older than \d+; juno migrate would take these steps):$",
+            lambda m: warn(m[1]),
+        ),
+        r(
+            r"^migrate: schema (\d+) -> (\d+) \(dry run\)$",
+            lambda m: info(f"schema {m[1]} → {m[2]}"),
+        ),
+        r(r"^migrate: schema \d+ -> \d+$", lambda m: None),
+        r(
+            r"^migrate: now at schema (\d+) \(backup (.+)\)$",
+            lambda m: ok("Migrate", f"schema {m[1]}, backup kept"),
+        ),
+        r(r"^vault: (.+) migrated to schema (\d+)$", lambda m: ok("Vault", f"schema {m[2]}")),
+        r(r"^migrate: the vault has (clean-ups waiting):$", lambda m: warn(m[1])),
+        r(r"^migrate: (.+) \((juno migrate --\w+)\)$", lambda m: f"    {m[1]} {dim(m[2])}"),
+        r(r"^migrate: left as is; run later: ", lambda m: None),
+        r(r"^migrate: (juno migrate --\w+ stopped .+)$", lambda m: warn(m[1])),
         r(r"^Juno: (.+)$", lambda m: f"  {red('✗')} {m[1]}"),
         r(r"^  ", lambda m: dim(m.string)),
     ]
