@@ -78,7 +78,7 @@ class ModuleSize(unittest.TestCase):
 class Hygiene(unittest.TestCase):
     def test_files_end_with_a_newline(self) -> None:
         for path in repo_files():
-            if os.path.getsize(path) == 0 or path.endswith((".pyc", ".sqlite3")):
+            if os.path.getsize(path) == 0 or path.endswith((".pyc", ".sqlite3", ".jpg")):
                 continue
             with open(path, "rb") as handle:
                 data = handle.read()
