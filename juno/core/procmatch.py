@@ -59,15 +59,46 @@ def normal(text: str) -> str:
     return HEX_RE.sub(" ", text.casefold())
 
 
-def word(raw: str) -> str:
-    """A path is its last segment: `/abs/repo/scripts/tool.py` and `tool.py` are one word."""
-    raw = raw.rstrip("/")
-    return raw.rsplit("/", 1)[-1] if "/" in raw else raw
+TRIVIAL_DIRS = frozenset({"", ".", "..", "~"})
+
+
+def parent(path: str) -> str:
+    """The folder a path's last segment sits in, "" when there is none."""
+    segments = path.rstrip("/").split("/")
+    return segments[-2].casefold() if len(segments) > 1 and segments[-2] not in TRIVIAL_DIRS else ""
+
+
+def path_words(raw: str) -> set[str]:
+    """A path is its last segment, plus `folder/name` when it names a folder:
+    `/abs/repo/scripts/tool.py` and `scripts/tool.py` share both, `tool.py` the first, and
+    `api/deploy.sh` and `web/deploy.sh` only the name."""
+    if "/" not in raw:
+        return {raw}
+    name = raw.rstrip("/").rsplit("/", 1)[-1]
+    folder = parent(raw)
+    return {name, f"{folder}/{name}"} if folder else {name}
+
+
+def folders(texts: Iterable[str]) -> dict[str, set[str]]:
+    """The folders each named file sits in, for paths that name one."""
+    out: dict[str, set[str]] = {}
+    for t in texts:
+        for w in WORD_RE.findall(normal(t)):
+            if "/" in w and (folder := parent(w)):
+                out.setdefault(w.rstrip("/").rsplit("/", 1)[-1], set()).add(folder)
+    return out
+
+
+def other_paths(a: Iterable[str], b: Iterable[str]) -> bool:
+    """One file name in different folders on the two sides (`api/deploy.sh`, `web/deploy.sh`):
+    the same steps for another place, not a copy."""
+    left, right = folders(a), folders(b)
+    return any(not left[name] & right[name] for name in left.keys() & right.keys())
 
 
 def words(texts: Iterable[str]) -> set[str]:
     """The normalised words of 3+ characters, without stop words and long digit runs."""
-    found = {word(w) for t in texts for w in WORD_RE.findall(normal(t))}
+    found = {p for t in texts for w in WORD_RE.findall(normal(t)) for p in path_words(w)}
     return {w for w in found if len(w) >= 3 and w not in STOP and not LONG_DIGITS_RE.search(w)}
 
 
@@ -78,44 +109,72 @@ def similarity(a: Iterable[str], b: Iterable[str]) -> float:
     return len(left & right) / len(left | right)
 
 
-def step_command(step: str) -> list[str]:
-    """The shapes a step runs: its backticked commands, or else the first command in its prose
-    (a script, an interpreter, or the word after `run`), with a prose word after it dropped."""
+Step = tuple[str, str]  # the script's folder ("" when not named) and the command's shape
+
+
+def located(tokens: list[str], shape: str) -> Step:
+    """The shape with the folder of the script it names, when a path names one."""
+    name = shape.split()[0]
+    for token in tokens[:3]:
+        if "/" in token and token.rstrip("/").rsplit("/", 1)[-1].casefold() == name:
+            return parent(token), shape
+    return "", shape
+
+
+def step_command(step: str) -> list[Step]:
+    """The commands a step runs: its backticked ones, or else the first command in its prose (a
+    script, an interpreter, or the word after `run` that is no prose word), with a prose word
+    after it dropped."""
     codes = CODE_RE.findall(step)
     if codes:
-        return [s for code in codes for t in cmdseq.parts(code) if (s := cmdseq.part_shape(t))]
+        return [
+            located(t, s)
+            for code in codes
+            for t in cmdseq.parts(code)
+            if (s := cmdseq.part_shape(t))
+        ]
     tokens = [t.strip(EDGE) for t in PLACEHOLDER_RE.sub(PLACEHOLDER, step).split()]
     for i, token in enumerate(tokens):
+        if not token or token.casefold() in PROSE:
+            continue
         lead = i > 0 and tokens[i - 1].casefold() in LEAD_WORDS
         if not (lead or SCRIPT_RE.match(token) or cmdseq.INTERPRETER_RE.match(token)):
             continue
         rest = tokens[i:]
         if len(rest) > 1 and rest[1].casefold() in PROSE:
             rest = rest[:1]
-        found = cmdseq.part_shape(rest) if rest[0] else ""
+        found = cmdseq.part_shape(rest)
         if found:
-            return [found]
+            return [located(rest, found)]
     return []
 
 
-def skeleton(steps: Iterable[str]) -> list[str]:
+def skeleton(steps: Iterable[str]) -> list[Step]:
     return [s for step in steps for s in step_command(step)]
 
 
-def lcs(a: Sequence[str], b: Sequence[str]) -> int:
+def same_step(x: Step, y: Step) -> bool:
+    """One command: the same shape, and the same folder when both name one."""
+    return x[1] == y[1] and (not x[0] or not y[0] or x[0] == y[0])
+
+
+def lcs(a: Sequence[Step], b: Sequence[Step]) -> int:
     row = [0] * (len(b) + 1)
     for x in a:
         prev = 0
         for j, y in enumerate(b, 1):
-            prev, row[j] = row[j], prev + 1 if x == y else max(row[j], row[j - 1])
+            prev, row[j] = row[j], prev + 1 if same_step(x, y) else max(row[j], row[j - 1])
     return row[-1]
 
 
-def skeleton_score(a: Sequence[str], b: Sequence[str]) -> float:
-    """How much of the longer skeleton the two run in the same order; 0 under `SKELETON_MIN`."""
-    if min(len(a), len(b)) < SKELETON_MIN:
+def skeleton_score(a: Sequence[Step], b: Sequence[Step]) -> float:
+    """The share of the longer skeleton the shorter covers, when the shorter runs wholly inside
+    it in order: steps left out are fine, a step run differently is not (two flows that share
+    lint, types and tests but end in a tag or a PR are not alike). 0 under `SKELETON_MIN`."""
+    short, long = sorted((a, b), key=len)
+    if len(short) < SKELETON_MIN or lcs(short, long) < len(short):
         return 0.0
-    return lcs(a, b) / max(len(a), len(b))
+    return len(short) / len(long)
 
 
 def kin(a: Proc, b: Proc) -> bool:
@@ -125,7 +184,13 @@ def kin(a: Proc, b: Proc) -> bool:
 
 
 def verdict(a: Proc, b: Proc) -> tuple[float, str] | None:
-    """(score, reason) when the two are alike, else None."""
+    """(score, reason) when the two are alike, else None. Two procedures scoped to different
+    repos, or naming one script in different folders, are never alike: the same flow for
+    another repo or app is its own procedure."""
+    if a.repos and b.repos and not set(a.repos) & set(b.repos):
+        return None
+    if other_paths(a.texts, b.texts):
+        return None
     score = similarity(a.texts, b.texts)
     if score >= SAME:
         return score, "words"

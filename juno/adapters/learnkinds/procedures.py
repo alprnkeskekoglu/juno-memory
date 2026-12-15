@@ -121,6 +121,20 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     }
 
 
+def carried(found: dict[str, Any], slug: str, old: str) -> dict[str, Any]:
+    """The new item under the existing slug, keeping what the existing file has and the model
+    did not see: its triggers, repos, `when`, pitfalls and checks, where the item brings none."""
+    fields, body = vaultfmt.parse_frontmatter(old)
+    had = {
+        "triggers": [str(v) for v in as_list(fields.get("triggers"))],
+        "repos": [str(v) for v in as_list(fields.get("repos"))],
+        "when": str(fields.get("when") or ""),
+        "pitfalls": procfmt.section(body, "Pitfalls"),
+        "checks": procfmt.section(body, "Verification"),
+    }
+    return {**found, "slug": slug, **{k: v for k, v in had.items() if not found.get(k)}}
+
+
 def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
     cfg = ctx.cfg
     rel = f"procedures/{found['slug']}.md"
@@ -129,11 +143,12 @@ def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
         mine = procmatch.Proc([found["title"], *found["steps"]], found["repos"], found["triggers"])
         near = procmatch.nearest(mine, procpool.pool(cfg, found["slug"]))
         if near and near.reason != "words":
-            return None, "alike"  # the same commands, maybe another flow: not overwritten
+            ctx.result["procedure_alike"] = near.slug  # the same commands, maybe another flow:
+            return None, "alike"  # never overwritten on that alone
         if near:  # a copy under a new slug updates the one the vault has (#82)
-            found = {**found, "slug": near.slug}
             rel = f"procedures/{near.slug}.md"
             old = store.read_text(gate.vault_file(cfg, rel))
+            found = carried(found, near.slug, old)
     if old and vaultfmt.hidden_reason(rel, old, vaultview.read_retired(cfg.state)):
         return None, "path"
     try:

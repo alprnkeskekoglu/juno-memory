@@ -3,10 +3,11 @@ not. All fixtures are synthetic."""
 
 import json
 import os
+import time
 import unittest
 
 from juno.adapters import learnio, ledgerio
-from juno.core import procfmt, procmatch, writegate
+from juno.core import doctor_learning, procfmt, procmatch, writegate
 from tests.support.cardcase import CardCase
 from tests.test_writegate_cli import Base
 
@@ -92,18 +93,18 @@ class Normalise(unittest.TestCase):
     def test_skeleton_reads_prose_and_backticks(self) -> None:
         self.assertEqual(
             procmatch.skeleton(FLOW_A["queue-review"])[:2],
-            ["queue.py start", "queue.py review-start"],
+            [("scripts", "queue.py start"), ("", "queue.py review-start")],
         )
         self.assertEqual(
             procmatch.skeleton(FLOW_A["queue-round"]), procmatch.skeleton(FLOW_A["queue-review"])
         )
         self.assertEqual(
-            procmatch.skeleton(["Run assemble.sh to produce out/a.mp4"]), ["assemble.sh"]
+            procmatch.skeleton(["Run assemble.sh to produce out/a.mp4"]), [("", "assemble.sh")]
         )
 
     def test_a_short_or_partial_skeleton_is_not_alike(self) -> None:
         two = procmatch.skeleton(["Run `git tag v<version>`", "Run `git push --tags`"])
-        self.assertEqual(two, ["git tag", "git push"])
+        self.assertEqual([shape for _, shape in two], ["git tag", "git push"])
         self.assertEqual(procmatch.skeleton_score(two, two), 0.0)
         whole = procmatch.skeleton(FLOW_A["queue-review"])
         self.assertLess(procmatch.skeleton_score(whole, whole[:3]), procmatch.SKELETON)
@@ -116,6 +117,55 @@ class Normalise(unittest.TestCase):
         self.assertFalse(
             procmatch.kin(procmatch.Proc(["x"], [], ["q.py"]), procmatch.Proc(["y"], [], ["q.py"]))
         )
+
+
+class FalseFriends(unittest.TestCase):
+    def test_flows_that_end_differently_are_not_alike(self) -> None:
+        shared = ["Run `ruff check .`", "Run `mypy --strict app`", "Run `pytest -q`"]
+        release = procmatch.Proc(["Cut a release", *shared, "Run `git tag v<version>`"])
+        review = procmatch.Proc(["Open a review", *shared, "Run `gh pr create --fill`"])
+        self.assertIsNone(procmatch.verdict(release, review))
+
+    def test_a_prose_word_after_run_is_no_command(self) -> None:
+        self.assertEqual(procmatch.step_command("Run the tests and read the output"), [])
+
+    def test_the_same_steps_for_two_repos_are_not_alike(self) -> None:
+        steps = FLOW_A["queue-review"]
+        a = procmatch.Proc(["Review queue", *steps], ["api"], ["queue.py"])
+        b = procmatch.Proc(["Review queue", *steps], ["web"], ["queue.py"])
+        self.assertIsNone(procmatch.verdict(a, b))
+        self.assertIsNotNone(procmatch.verdict(a, procmatch.Proc(b.texts, [], b.triggers)))
+
+    def test_one_script_name_in_two_folders_is_not_alike(self) -> None:
+        def flow(app: str) -> procmatch.Proc:
+            return procmatch.Proc([
+                "Deploy to staging",
+                f"Run services/{app}/deploy.sh build",
+                f"Run services/{app}/deploy.sh push",
+                f"Run services/{app}/smoke.sh",
+            ])  # fmt: skip
+
+        self.assertIsNone(procmatch.verdict(flow("api"), flow("web")))
+        self.assertIsNotNone(procmatch.verdict(flow("api"), flow("api")))
+
+    def test_flow_b_copies_are_alike(self) -> None:
+        a = [
+            "Enrich a ticket",
+            "Run python3 /abs/home/tools/scripts/enrich.py gate <KEY>",
+            "Run enrich.py written <KEY> to store the fields",
+            "Run enrich.py readback <KEY>",
+            "Run enrich.py done <KEY>",
+            "Run enrich.py usage for the cost line",
+        ]
+        b = [
+            "Enrich the ticket fields",
+            "Run python3 scripts/enrich.py gate PROJ-4411",
+            "Run enrich.py written <ticket>",
+            "Run enrich.py readback <ticket> and compare",
+            "Run enrich.py done <ticket>",
+            "Run enrich.py usage to report cost and metrics",
+        ]
+        self.assertIsNotNone(procmatch.verdict(procmatch.Proc(a), procmatch.Proc(b)))
 
 
 class Merges(Base):
@@ -187,10 +237,16 @@ class CardRun(CardCase):
         "Commands: python3 scripts/queue.py start ; queue.py review-start r1 ; queue.py finish r1\n"
     )
 
-    def card(self, slug: str, title: str, steps: list[str]) -> dict[str, str]:
-        item = {"slug": slug, "title": title, "steps": steps, "repos": [], "triggers": ["queue.py"]}
+    def card(self, slug: str, title: str, steps: list[str], **extra: object) -> dict[str, object]:
+        item = {"slug": slug, "title": title, "steps": steps, **extra}
         raw = json.dumps({"procedures": [item]})
-        return learnio.apply(self.cfg(), self.seg(), raw, self.DIGEST, [])[1]
+        result, sections = learnio.apply(self.cfg(), self.seg(), raw, self.DIGEST, [])
+        return {**result, "status": sections["procedures"]}
+
+    def copy_steps(self) -> list[str]:
+        steps = [s.replace("<run_id>", "<run-id>") for s in FLOW_A["queue-review"]]
+        steps[0] = "Run python3 scripts/queue.py start --session <session-id>"
+        return steps
 
     def test_a_word_copy_under_a_new_slug_updates_the_existing_one(self) -> None:
         self.dirty()
@@ -198,21 +254,53 @@ class CardRun(CardCase):
             "procedures/queue-review.md",
             proc("Review queue round", FLOW_A["queue-review"], [], ["queue.py"]),
         )
-        steps = [s.replace("<run_id>", "<run-id>") for s in FLOW_A["queue-review"]]
-        steps[0] = "Run python3 scripts/queue.py start --session <session-id>"
-        self.assertEqual(
-            self.card("queue-review-two", "Review queue round", steps)["procedures"], "ok"
-        )
+        got = self.card("queue-review-two", "Review queue round", self.copy_steps())
+        self.assertEqual(got["status"], "ok")
         self.assertFalse(os.path.exists(self.vp("procedures/queue-review-two.md")))
         self.assertIn("scripts/queue.py start", self.read("procedures/queue-review.md"))
+
+    def test_the_update_keeps_what_the_existing_file_has(self) -> None:
+        self.dirty()
+        old = procfmt.procedure_text(
+            "Review queue round", "2026-12-14", "abcd1234", FLOW_A["queue-review"], ["queue.py"],
+            [], "session", "user", "Working through the review queue of the tool",
+            ["Post only after the payload: post reads the payload file"], ["The round shows done"],
+        )  # fmt: skip
+        self.write("procedures/queue-review.md", old)
+        self.card("queue-review-two", "Review queue round", self.copy_steps())
+        text = self.read("procedures/queue-review.md")
+        for kept in ("triggers: [queue.py]", "when: Working through the review queue",
+                     "- Post only after the payload", "- The round shows done"):  # fmt: skip
+            self.assertIn(kept, text)
 
     def test_a_command_only_match_is_dropped_not_overwritten(self) -> None:
         self.dirty()
         before = proc("Review queue round", FLOW_A["queue-review"], [], ["queue.py"])
         self.write("procedures/queue-review.md", before)
-        self.card("queue-round", "Work a queue round", FLOW_A["queue-round"])
+        got = self.card("queue-round", "Work a queue round", FLOW_A["queue-round"])
+        self.assertEqual(got["status"], "dropped:alike")
+        self.assertEqual(got["procedure_alike"], "queue-review")
         self.assertFalse(os.path.exists(self.vp("procedures/queue-round.md")))
         self.assertEqual(self.read("procedures/queue-review.md"), before)
+        row = {
+            "t": time.time(),
+            "sections": {"procedures": "dropped:alike"},
+            "proposed": {"procedures": 1},
+            "procedure_alike": got["procedure_alike"],
+        }
+        checks = doctor_learning.drop_checks([row], time.time())
+        self.assertIn("procedures/queue-review.md", checks[-1][2])
+
+    def test_the_same_steps_for_another_repo_are_written_apart(self) -> None:
+        self.dirty()
+        before = proc("Review queue round", FLOW_A["queue-review"], ["other"], ["queue.py"])
+        self.write("procedures/queue-review.md", before)
+        repo = next(iter(self.seg().repos), "")
+        if not repo:
+            self.skipTest("the card case segment names no repo")
+        self.card("queue-review-here", "Review queue round", self.copy_steps(), repos=[repo])
+        self.assertEqual(self.read("procedures/queue-review.md"), before)
+        self.assertTrue(os.path.exists(self.vp("procedures/queue-review-here.md")))
 
 
 if __name__ == "__main__":

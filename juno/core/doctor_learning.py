@@ -96,4 +96,16 @@ def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
     )
     if head:
         out.append(("INFO", "learning drops", f"last dropped procedure: {head}"))
+    alike = next(
+        (str(r["procedure_alike"]) for r in reversed(recent) if r.get("procedure_alike")), ""
+    )
+    if alike:
+        out.append(
+            (
+                "INFO",
+                "learning drops",
+                f"a session-end procedure ran the same commands as procedures/{alike}.md and was "
+                "not written; if it is another flow, save it with /juno:learn and --new",
+            )
+        )
     return out
