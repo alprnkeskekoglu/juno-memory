@@ -316,7 +316,7 @@ ROWS = (
         "snapshot",
         "no snapshot commit yet",
         ("snapshot",),
-        lambda case: None,
+        lambda case: case.git_identity(),
     ),
     Row(
         "settings paths",
