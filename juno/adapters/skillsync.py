@@ -60,6 +60,8 @@ def signature(cfg: config.Config) -> str:
         cfg.get_str("skills", "model_invocation"),
         str(cfg.get_bool("skills", "export")),
         str(cfg.get_int("skills", "max_exported")),
+        str(cfg.get_int("skills", "description_chars")),
+        str(cfg.get_int("skills", "listing_chars")),
         time.strftime("%Y-%m-%d"),  # staleness moves with the day
     ]
     with contextlib.suppress(OSError):
@@ -92,8 +94,22 @@ def slugs(cfg: config.Config) -> set[str]:
     return {n[:-3] for n in names if n.endswith(".md")}
 
 
+def last_ok(runs: list[dict[str, Any]]) -> float:
+    """When the procedure last ran clean (any text of it), 0.0 when never."""
+    times = [r.get("t") for r in runs if isinstance(r, dict) and r.get("outcome") == "ok"]
+    return max((float(t) for t in times if isinstance(t, (int, float))), default=0.0)
+
+
 def wanted(cfg: config.Config) -> dict[str, str]:
-    """slug -> rendered SKILL.md for every procedure that qualifies, pinned first, newest next."""
+    """slug -> rendered SKILL.md for every procedure that qualifies, pinned first, newest next,
+    up to `max_exported`.
+
+    Claude Code lists each model-invocable skill's name and description in every session, within
+    a budget of about 1% of the context window, and drops descriptions of the least used skills
+    when it overflows. So the exported ones are ranked again, pinned first, then by the latest
+    clean run, then newest, and in that order a skill stays model-invocable only while its
+    listing entry fits in `[skills] listing_chars`. One that does not fit is still exported, for
+    `/juno-<slug>`, with `disable-model-invocation: true` (no description in context)."""
     if not cfg.get_bool("skills", "export"):
         return {}
     folder = os.path.join(cfg.vault, "procedures")
@@ -103,7 +119,8 @@ def wanted(cfg: config.Config) -> dict[str, str]:
         return {}
     retired = vaultview.read_retired(cfg.state)
     stale = proccurator.stale(cfg)
-    ranked: list[tuple[bool, str, str, str]] = []
+    runs = procrunio.load(cfg)
+    ranked: list[tuple[bool, float, str, str, str]] = []
     for name in names:
         rel = f"procedures/{name}"
         text = store.read_text(os.path.join(folder, name))
@@ -118,24 +135,41 @@ def wanted(cfg: config.Config) -> dict[str, str]:
         pinned = str(fields.get("pinned") or "").casefold() == "true"
         if name[:-3] in stale and not pinned:
             continue  # still injected by its triggers, no longer offered as a skill
-        ranked.append((pinned, str(fields.get("updated") or ""), name[:-3], text))
-    ranked.sort(key=lambda r: (r[0], r[1]), reverse=True)
+        used = last_ok(runs.get(name[:-3], []))
+        ranked.append((pinned, used, str(fields.get("updated") or ""), name[:-3], text))
+    ranked.sort(key=lambda r: (r[0], r[2]), reverse=True)
+    kept = ranked[: cfg.get_int("skills", "max_exported")]
+    kept.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
     out: dict[str, str] = {}
     review = procrunio.reviewing(cfg)
     every = slugs(cfg)
-    for _, _, slug, text in ranked[: cfg.get_int("skills", "max_exported")]:
+    chars = cfg.get_int("skills", "description_chars")
+    budget = cfg.get_int("skills", "listing_chars")
+    for _, _, _, slug, text in kept:
         fields, _ = vaultfmt.parse_frontmatter(text)
         verified = str(fields.get("verified") or "")
-        out[slug] = skillfmt.render(
-            slug,
-            f"procedures/{slug}.md",
-            text,
-            invocable(cfg, verified, procrunio.earned(cfg, slug, text), slug in review),
-            cfg.get_int("skills", "description_chars"),
-            slug in review,
-            skillfmt.skill_name(slug, every),
-        )
+        name = skillfmt.skill_name(slug, every)
+        may = invocable(cfg, verified, procrunio.earned(cfg, slug, text), slug in review)
+        cost = skillfmt.entry_chars(name, skillfmt.description(fields, chars))
+        if may and cost > budget:
+            may = False  # over the listing budget: by `/juno-<slug>` only
+        elif may:
+            budget -= cost
+        rel = f"procedures/{slug}.md"
+        out[slug] = skillfmt.render(slug, rel, text, may, chars, slug in review, name)
     return out
+
+
+def listing(cfg: config.Config) -> tuple[int, int, int]:
+    """(listing chars, model-invocable, exported) of the skills Juno wrote, as they are on disk."""
+    total = listed = 0
+    owned = load(cfg)["skills"]
+    for slug, entry in owned.items():
+        folder = str(entry.get("dir") or skillfmt.PREFIX + slug) if isinstance(entry, dict) else ""
+        chars = skillfmt.listing_chars(store.read_text(skill_file(cfg, slug, folder)))
+        total += chars
+        listed += chars > 0
+    return total, listed, len(owned)
 
 
 def skill_file(cfg: config.Config, slug: str, folder: str = "") -> str:

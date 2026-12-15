@@ -26,7 +26,7 @@ from juno.adapters import (
 from juno.adapters import status as status_io
 from juno.adapters.vaultview import DiskVault, scan_metas
 from juno.cmd import backlog as backlog_cmd
-from juno.cmd import doctor_health, snapshot
+from juno.cmd import doctor_health, doctor_skills, snapshot
 from juno.core import backlog as bl
 from juno.core import (
     candidates,
@@ -466,7 +466,7 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         out
         + dv.learning_checks(rows, pending, now, writes)
         + doctor_learning.drop_checks(rows, now)
-        + skill_checks(cfg)
+        + doctor_skills.skill_checks(cfg)
         + review_checks(cfg)
         + literal_id_checks(cfg)
         + dv.staged_checks(held, now)
@@ -492,16 +492,6 @@ def literal_id_checks(cfg: config.Config) -> list[Check]:
         if (ids := procids.repeated(proc.texts[1:]))
     }
     return doctor_learning.literal_id_checks(found)
-
-
-def skill_checks(cfg: config.Config) -> list[Check]:
-    from juno.adapters import skillsync  # late: doctor reads it only here
-
-    data = skillsync.load(cfg)
-    skipped = [str(s) for s in data.get("skipped") or []]
-    return doctor_learning.skill_checks(
-        sorted(data["skills"]), skipped, cfg.get_bool("skills", "export")
-    )
 
 
 def shadow_checks(cfg: config.Config) -> list[Check]:

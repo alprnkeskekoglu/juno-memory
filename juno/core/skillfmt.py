@@ -63,6 +63,29 @@ def description(fields: Mapping[str, object], limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+INVOCABLE = "disable-model-invocation: false"
+
+
+def entry_chars(name: str, description: str) -> int:
+    """What one model-invocable skill adds to Claude Code's skill listing: `name: description`."""
+    return len(name) + 2 + len(description)
+
+
+def listing_chars(text: str) -> int:
+    """`entry_chars` of a rendered SKILL.md; 0 when the model may not call it (no description in
+    context then)."""
+    head = text.split("\n---\n", 1)[0].splitlines()
+    if INVOCABLE not in head:
+        return 0
+    name = next((line[6:] for line in head if line.startswith("name: ")), "")
+    raw = next((line[13:] for line in head if line.startswith("description: ")), '""')
+    try:
+        desc = json.loads(raw)
+    except ValueError:
+        desc = raw
+    return entry_chars(name.strip(), str(desc))
+
+
 REVIEW = "Needs review: its last runs failed. Check each step before running it."
 
 
@@ -80,7 +103,7 @@ def render(
         "---",
         f"name: {name or PREFIX + slug}",
         f"description: {json.dumps(description(fields, desc_chars), ensure_ascii=False)}",
-        f"disable-model-invocation: {'false' if model_invocable else 'true'}",
+        INVOCABLE if model_invocable else "disable-model-invocation: true",
         "metadata:",
         f"  juno-source: {rel}",
         f"  juno-sha256: {sha(text)}",
