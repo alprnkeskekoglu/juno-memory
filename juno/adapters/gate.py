@@ -67,9 +67,11 @@ def anchor(
             if folded in fold.fold(source, preset):
                 return f"user {pid}"
     if user_only:
+        short = len(text) < cfg.get_int("caps", "quote_min_chars")
         raise Refused(
             f"{label} must be words you typed or chose in this segment "
-            f"(at least {cfg.get_int('caps', 'quote_min_chars')} characters, verbatim)",
+            f"(at least {cfg.get_int('caps', 'quote_min_chars')} characters, verbatim)"
+            + (f": {fold.SHORT_QUOTE_HINT}" if short else ""),
             EVIDENCE,
         )
     kind, _, name = text.partition(":")

@@ -8,7 +8,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import checks, fs, indexsync, ledgerio, queues, refusallog, replay, staging
-from juno.core import fold, privacy
+from juno.core import fold, privacy, prompts
 from juno.core.errors import BUSY, EVIDENCE, FORMAT, SESSION
 from juno.core.errors import Refused as Refused
 from juno.core.ledger import Segment
@@ -70,11 +70,33 @@ def find_prompt(cfg: config.Config, seg: Segment, quote: str) -> str:
     for pid, text in seg.quote_sources():
         if folded and folded in fold.fold(text, preset(cfg)):
             return pid
-    raise Refused(
-        "quote is not a verbatim part of any prompt typed or AskUserQuestion answer chosen "
-        "in this segment",
-        EVIDENCE,
-    )
+    raise Refused(prompts.quote_miss(quote, typed_raw(seg), preset(cfg)), EVIDENCE)
+
+
+def typed_raw(seg: Segment) -> list[str]:
+    """The user's own text of each main-chain prompt in the segment's transcript, pastes kept
+    (the ledger stores prompts paste-stripped). Read only to explain a refused quote; empty
+    during a replay or without a readable transcript."""
+    if replay.active():
+        return []
+    from juno.adapters import cardrun
+    from juno.core import digest
+
+    found: list[str] = []
+    for line in cardrun.transcript_lines(seg.transcript, seg.carded_offset):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or entry.get("type") != "user":
+            continue
+        if entry.get("isMeta") or entry.get("isSidechain"):
+            continue
+        message = entry.get("message")
+        text = digest.text_of(message.get("content") if isinstance(message, dict) else None)
+        if text.strip() and not prompts.is_synthetic(text):
+            found.append(prompts.user_text(text))
+    return found
 
 
 def match_quote(cfg: config.Config, seg: Segment, quote: str, rule: str) -> str:

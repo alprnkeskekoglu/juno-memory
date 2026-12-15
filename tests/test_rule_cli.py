@@ -2,7 +2,8 @@ import json
 import os
 import unittest
 
-from juno.adapters import queues
+from juno.adapters import ledgerio, queues, refusallog
+from juno.core import prompts
 from tests.support.write import WriteCase
 
 QUOTE = "always run the formatter before you commit anything"
@@ -337,6 +338,98 @@ class Candidates(WriteCase):
         code, _ = self.juno("rule", "accept", self.CAND, env={"CLAUDE_CODE_AGENT_ID": "x"})
         self.assertEqual(code, 2)
         self.assertEqual(self.queue_status(queues.RULES), {self.CAND: "pending"})
+
+
+PASTE = "the formatter rewrites imports before you push to the release branch"
+RAW = (
+    "here is what the tool printed\n"
+    f'<pasted_content id="1">\n{PASTE}\n</pasted_content>\n'
+    "can you check why it happens"
+)
+
+
+def wrapped(text: str) -> str:
+    return f'see\n<pasted_content id="2">\n{text}\n</pasted_content>'
+
+
+def transcript_line(kind: str, content: object, **extra: object) -> str:
+    return json.dumps({"type": kind, "message": {"role": kind, "content": content}, **extra})
+
+
+class QuoteRefusals(WriteCase):
+    """Each quote refusal of `rule add` says why the quote did not match (#89)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.prompt(prompts.strip_pastes(RAW), "pid00002")
+        self.transcript = os.path.join(self.sb.state, "transcript.jsonl")
+        lines = [
+            transcript_line("user", "hello there, this is the first typed prompt"),
+            transcript_line("assistant", [{"type": "text", "text": "Hi."}]),
+            transcript_line("user", [{"type": "text", "text": RAW}]),
+            transcript_line(
+                "user",
+                [{"type": "tool_result", "tool_use_id": "t1", "content": "formatter output ok"}],
+            ),
+            transcript_line(
+                "user", wrapped("the formatter only runs on staged files"), isSidechain=True
+            ),
+            transcript_line("user", wrapped("the formatter skips vendored folders"), isMeta=True),
+        ]
+        with open(self.transcript, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        ledgerio.append(self.cfg, self.sid, {"ev": "start", "transcript": self.transcript})
+
+    def add(self, quote: str) -> tuple[int, str]:
+        return self.juno("rule", "add", "--scope", "global", "--quote", quote, RULE)
+
+    def test_a_quote_from_pasted_text_gets_the_paste_refusal(self) -> None:
+        code, out = self.add("formatter rewrites imports before you push")
+        self.assertEqual(code, 2, out)
+        self.assertIn("Juno: refused: quote is inside pasted text", out)
+        self.assertIn("quote words the user typed", out)
+        (row,) = refusallog.read(self.cfg)
+        self.assertEqual((row["verb"], row["code"]), ("rule add", "evidence"))
+        for word in ("rewrites", "imports", "release", "branch"):
+            self.assertNotIn(word, out)
+            self.assertNotIn(word, json.dumps(row))
+        self.assertEqual(self.get("rules/global.md").count("\n- "), 0)
+
+    def test_a_quote_found_nowhere_keeps_the_generic_refusal(self) -> None:
+        code, out = self.add("the formatter must never touch generated files")
+        self.assertEqual(code, 2, out)
+        self.assertIn("Juno: refused: quote is not a verbatim part", out)
+        (row,) = refusallog.read(self.cfg)
+        self.assertEqual(row["code"], "evidence")
+
+    def test_a_short_quote_mentions_option_labels(self) -> None:
+        code, out = self.add("Close")
+        self.assertEqual(code, 2, out)
+        self.assertIn("quote is shorter than 20 characters", out)
+        self.assertIn("option label", out)
+        (row,) = refusallog.read(self.cfg)
+        self.assertEqual(row["code"], "evidence")
+
+    def test_sidechain_and_meta_entries_are_not_the_user_s_pastes(self) -> None:
+        for quote in (
+            "the formatter only runs on staged files",
+            "formatter skips vendored folders",
+        ):
+            code, out = self.add(quote)
+            self.assertEqual(code, 2, out)
+            self.assertIn("quote is not a verbatim part", out)
+
+    def test_without_a_transcript_the_refusal_stays_generic(self) -> None:
+        os.unlink(self.transcript)
+        code, out = self.add("formatter rewrites imports before you push")
+        self.assertEqual(code, 2, out)
+        self.assertIn("quote is not a verbatim part", out)
+
+    def test_words_also_typed_outside_the_paste_still_count(self) -> None:
+        self.prompt("so the formatter rewrites imports before you push, keep that", "pid00003")
+        code, out = self.add("formatter rewrites imports before you push")
+        self.assertEqual(code, 0, out)
+        self.assertIn("src: user pid00003", self.get("rules/global.md"))
 
 
 if __name__ == "__main__":

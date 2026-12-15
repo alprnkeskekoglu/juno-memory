@@ -10,6 +10,7 @@ from juno import config
 from juno.adapters import fs, gate, healthio, queues, refusallog
 from juno.core import errors, isoweek, privacy, staged, writegate
 from juno.core.errors import Refused
+from juno.core.ledger import Segment
 from tests.test_card_dry_run import tree
 from tests.test_writegate_cli import NOTE, QUOTE, Base
 
@@ -387,3 +388,45 @@ class Typed(Rows):
                 ):
                     missing.append(f"{os.path.relpath(path, root)}:{node.lineno}")
         self.assertEqual(missing, [])
+
+
+class Lengths(Rows):
+    """A length refusal names the actual length and the overflow or shortfall (#89)."""
+
+    def test_an_oversized_gotcha_names_its_length_and_overflow(self) -> None:
+        line = ("The export job retries forever when the queue is full " * 7)[:342]
+        out = self.refused("project", "gotchas", "--repo", "app", "--evidence", QUOTE, line)
+        self.assertIn("must be 8-300 characters (got 342, 42 over)", out)
+        (row,) = self.rows()
+        self.assertEqual((row["verb"], row["code"]), ("project", errors.LENGTH))
+
+    def test_a_short_line_names_the_shortfall(self) -> None:
+        with self.assertRaises(Refused) as caught:
+            writegate.check_line("tiny", "line")
+        self.assertEqual(str(caught.exception), "line must be 8-300 characters (got 4, 4 under)")
+        self.assertEqual(caught.exception.code, errors.LENGTH)
+
+    def test_length_counts_characters_not_bytes(self) -> None:
+        with self.assertRaises(Refused) as caught:
+            writegate.check_line("ç" * 301, "line")
+        self.assertIn("(got 301, 1 over)", str(caught.exception))
+
+    def test_an_oversized_note_names_its_length_and_overflow(self) -> None:
+        text = (NOTE + " ") * 50
+        out = self.refused("note", "--slug", "long-note", text.strip())
+        size = len(text.strip())
+        self.assertIn(f"(got {size}, {size - writegate.TEXT_MAX['note']} over)", out)
+        (row,) = self.rows()
+        self.assertEqual(row["code"], errors.LENGTH)
+
+
+class ShortEvidence(unittest.TestCase):
+    def test_user_only_evidence_under_the_minimum_mentions_option_labels(self) -> None:
+        cfg = config.load({"HOME": "/nonexistent", "JUNO_VAULT": "/nonexistent/v"})
+        for text, hinted in (("Continue", True), ("words that nobody typed in here", False)):
+            with self.subTest(text), self.assertRaises(Refused) as caught:
+                gate.anchor(cfg, Segment("s"), text, user_only=True)
+            self.assertEqual(caught.exception.code, errors.EVIDENCE)
+            reason = str(caught.exception)
+            self.assertTrue(reason.startswith("evidence must be words you typed"), reason)
+            self.assertEqual("option label" in reason, hinted)

@@ -1,4 +1,7 @@
 import re
+from collections.abc import Iterable
+
+from juno.core import fold
 
 FENCE_RE = re.compile(
     r"^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*\1[ \t]*$|\Z)", re.MULTILINE | re.DOTALL
@@ -47,6 +50,34 @@ def strip_pastes(prompt: str | None) -> str:
     text = FENCE_RE.sub("", PASTED_CONTENT_RE.sub("", prompt or ""))
     text = PASTE_MARK_RE.sub("", text)
     return "\n".join(line for line in text.splitlines() if not LOG_LINE_RE.match(line)).strip()
+
+
+QUOTE_NOT_TYPED = (
+    "quote is not a verbatim part of any prompt typed or AskUserQuestion answer chosen "
+    "in this segment"
+)
+QUOTE_IN_PASTE = (
+    "quote is inside pasted text (a paste, fenced code or log lines), which never counts; "
+    "quote words the user typed"
+)
+
+
+def pasted_only(own: str, quote: str, preset: str) -> bool:
+    """True when the folded quote stands in the user's text `own` only thanks to what
+    `strip_pastes` removes: it is there before the stripping and gone after it."""
+    wanted = fold.fold(quote, preset)
+    return (
+        bool(wanted)
+        and wanted in fold.fold(own, preset)
+        and wanted not in fold.fold(strip_pastes(own), preset)
+    )
+
+
+def quote_miss(quote: str, owns: Iterable[str], preset: str) -> str:
+    """The reason a quote matched no quote source; it never repeats the pasted text."""
+    if any(pasted_only(own, quote, preset) for own in owns):
+        return QUOTE_IN_PASTE
+    return QUOTE_NOT_TYPED
 
 
 SKILL_RE = re.compile(

@@ -65,6 +65,52 @@ class Pastes(unittest.TestCase):
         self.assertEqual(prompts.strip_pastes('ok <pasted_content id="b">never closed ABC-9'), "ok")
 
 
+PASTED = (
+    "look at this please\n"
+    '<pasted_content id="1">\nthe export worker drops rows above the batch limit\n'
+    "</pasted_content>\nwhat do you think"
+)
+
+
+class QuoteMiss(unittest.TestCase):
+    """Why a quote matched no quote source (#89)."""
+
+    def test_a_short_quote_mentions_option_labels(self) -> None:
+        problem = fold.quote_problem("Close", "Close the export ticket", "none", [], 20) or ""
+        self.assertTrue(problem.startswith("quote is shorter than 20 characters"), problem)
+        self.assertIn("option label", problem)
+
+    def test_a_quote_only_inside_a_paste_gets_the_paste_message(self) -> None:
+        quote = "drops rows above the batch limit"
+        self.assertTrue(prompts.pasted_only(PASTED, quote, "none"))
+        reason = prompts.quote_miss(quote, ["other prompt", PASTED], "none")
+        self.assertEqual(reason, prompts.QUOTE_IN_PASTE)
+        self.assertNotIn("batch", reason)
+        self.assertNotIn("export", reason)
+
+    def test_fenced_code_and_log_lines_count_as_pasted(self) -> None:
+        own = "fix it\n```\nretry_export(limit=500, strict=True)\n```\nthanks"
+        self.assertTrue(prompts.pasted_only(own, "retry_export(limit=500, strict", "none"))
+        log = "see\n2026-10-19 10:00:01 ERROR export worker crashed hard\nok"
+        self.assertTrue(prompts.pasted_only(log, "export worker crashed hard", "none"))
+
+    def test_a_quote_found_nowhere_keeps_the_generic_message(self) -> None:
+        reason = prompts.quote_miss("a sentence nobody ever wrote here", [PASTED], "none")
+        self.assertEqual(reason, prompts.QUOTE_NOT_TYPED)
+        self.assertTrue(reason.startswith("quote is not a verbatim part of any prompt"))
+        self.assertEqual(prompts.quote_miss("anything at all here", [], "none"), reason)
+
+    def test_typed_words_are_not_reported_as_pasted(self) -> None:
+        self.assertFalse(prompts.pasted_only(PASTED, "look at this please", "none"))
+        typed_too = PASTED + "\nthe export worker drops rows above the batch limit"
+        self.assertFalse(prompts.pasted_only(typed_too, "drops rows above the batch", "none"))
+
+    def test_folding_follows_the_preset(self) -> None:
+        own = '<pasted_content id="1">\nŞİFRELERİ güvenli saklayın lütfen\n</pasted_content>'
+        self.assertTrue(prompts.pasted_only(own, "sifreleri guvenli saklayin", "tr"))
+        self.assertFalse(prompts.pasted_only(own, "sifreleri guvenli saklayin", "none"))
+
+
 class Synthetic(unittest.TestCase):
     def test_every_marker_is_synthetic(self) -> None:
         for text in (
