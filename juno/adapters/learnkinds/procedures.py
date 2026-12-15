@@ -1,8 +1,17 @@
 from typing import Any
 
-from juno.adapters import gate, store, vaultview
+from juno.adapters import gate, procpool, store, vaultview
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today
-from juno.core import privacy, procfmt, procverify, topics, trigshape, vaultfmt, writegate
+from juno.core import (
+    privacy,
+    procfmt,
+    procmatch,
+    procverify,
+    topics,
+    trigshape,
+    vaultfmt,
+    writegate,
+)
 from juno.core.errors import Refused
 from juno.core.textchecks import SECOND_PERSON_RE, as_list, text_field
 
@@ -32,8 +41,10 @@ def instructions(ctx: Ctx) -> list[str]:
         '"triggers": 0-5 whole words or commands that mark when it applies, at least one of '
         "them specific (a script or command name, a path, a hyphenated name, a two-word phrase), "
         'never only plain words. "repos": segment repos it is specific to, or []. '
-        "No `·`, no secrets, no second person. Skip what the existing procedure files already "
-        "cover. "
+        "No `·`, no secrets, no second person. Write `<placeholders>` for run-specific values "
+        "(ids, timestamps) and repo-relative script paths, never a literal run id or an absolute "
+        "home path. Skip what the existing procedure files already cover; a flow one of them "
+        "covers keeps its slug. "
         'Optional: "when" (one line, 20-200 chars: when the flow applies), "pitfalls" (0-5 '
         "lines: a failure this segment hit and the fix that worked), "
         '"verification" (0-3 lines: how to tell the flow worked). A flow under "Repeated flows" '
@@ -114,6 +125,15 @@ def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
     cfg = ctx.cfg
     rel = f"procedures/{found['slug']}.md"
     old = store.read_text(gate.vault_file(cfg, rel))
+    if not old:
+        mine = procmatch.Proc([found["title"], *found["steps"]], found["repos"], found["triggers"])
+        near = procmatch.nearest(mine, procpool.pool(cfg, found["slug"]))
+        if near and near.reason != "words":
+            return None, "alike"  # the same commands, maybe another flow: not overwritten
+        if near:  # a copy under a new slug updates the one the vault has (#82)
+            found = {**found, "slug": near.slug}
+            rel = f"procedures/{near.slug}.md"
+            old = store.read_text(gate.vault_file(cfg, rel))
     if old and vaultfmt.hidden_reason(rel, old, vaultview.read_retired(cfg.state)):
         return None, "path"
     try:

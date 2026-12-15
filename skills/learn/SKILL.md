@@ -21,7 +21,7 @@ Arguments: $ARGUMENTS
 
 1. Search first: `juno search "<flow words>"`. If a procedure on this flow exists, update it: same `--slug`, the whole new step list, keeping the pitfalls and checks that still hold.
 2. One goal per procedure. If the flow has two goals, write two.
-3. 2-12 steps, each one line of 5-200 characters, imperative ("Run ...", "Check ..."). Commands and paths exactly as they ran, in backticks only when they are commands.
+3. 2-12 steps, each one line of 5-200 characters, imperative ("Run ...", "Check ..."). Commands exactly as they ran, in backticks only when they are commands; a script path relative to the repo, never an absolute home path.
 4. Placeholders for what changes between runs: `<version>`, `<ticket>`, `<branch>`, never this run's literal value.
 5. No dates, ticket or PR numbers, names or story; no "you"; no secrets.
 6. `--when`: one line of 20-200 characters saying when the flow applies ("Deploying a service to staging after a merge"). It becomes the skill's description, so lead with the words the user would say.

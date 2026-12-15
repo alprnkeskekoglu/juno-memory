@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import gate, proccurator, procrunio, skillsync, store
+from juno.adapters import gate, proccurator, procpool, procrunio, skillsync, store
 from juno.cmd import gateio, write
 from juno.core import procmatch, procrun, skillfmt, vaultfmt, writegate
 from juno.core.errors import FORMAT, MISSING, Refused
@@ -121,20 +121,19 @@ def change(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def merges(cfg: config.Config, args: argparse.Namespace) -> int:
-    live = [(s, [str(f.get("title") or ""), *procrun.steps_of(b)]) for s, f, b, _ in everything(cfg)
-            if not vaultfmt.is_archived(f)]  # fmt: skip
+    live = list(procpool.pool(cfg).items())  # in file name order
     pairs = []
     for i, (one, a) in enumerate(live):
         for two, b in live[i + 1 :]:
-            score = procmatch.similarity(a, b)
-            if score >= procmatch.SAME:
-                pairs.append((score, one, two))
+            found = procmatch.verdict(a, b)
+            if found:
+                pairs.append((procmatch.Near(two, *found), one))
     if not pairs:
         print("no procedures alike enough to merge")
-    for score, one, two in sorted(pairs, reverse=True):
+    for near, one in sorted(pairs, key=lambda p: -p[0].score):
         print(
-            f"procedures/{one}.md ~ procedures/{two}.md ({score:.2f}): merge with /juno:learn "
-            f"into one slug, then `juno procedures archive` the other"
+            f"procedures/{one}.md ~ procedures/{near.slug}.md ({procmatch.why(near)}): merge "
+            "with /juno:learn into one slug, then `juno procedures archive` the other"
         )
     return 0
 

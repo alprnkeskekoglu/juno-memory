@@ -3,7 +3,7 @@ import os
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import cardrun, gate, store, triggervet
+from juno.adapters import cardrun, gate, procpool, store, triggervet
 from juno.cmd import gateio, write
 from juno.core import digest, procfmt, procmatch, procverify, topics, trigshape, vaultfmt, writegate
 from juno.core.errors import CAP, CONFLICT, FORMAT, LENGTH, Refused
@@ -102,11 +102,12 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     writegate.check_length(text, "procedure")
     with write.locked(cfg):
         if not args.new and not os.path.exists(gate.vault_file(cfg, rel)):
-            near = procmatch.closest([title, *steps], others(cfg, slug))
+            mine = procmatch.Proc([title, *steps], repos, triggers)
+            near = procmatch.nearest(mine, procpool.pool(cfg, slug))
             if near:
                 raise Refused(
-                    f"procedures/{near[0]}.md is alike ({near[1]:.2f}): update it with "
-                    f"--slug {near[0]}, or pass --new for a separate procedure",
+                    f"procedures/{near.slug}.md is alike ({procmatch.why(near)}): update it with "
+                    f"--slug {near.slug}, or pass --new for a separate procedure",
                     CONFLICT,
                 )
         res = gate.commit(cfg, seg, "procedure", rel, text, evidence)
@@ -133,23 +134,6 @@ def extras(
         [gate.scan_line(cfg, p, "pitfall", 200) for p in pitfalls],
         [gate.scan_line(cfg, c, "verify", 200) for c in checks],
     )
-
-
-def others(cfg: config.Config, slug: str) -> dict[str, list[str]]:
-    """Title and steps of every other procedure file."""
-    folder = os.path.join(cfg.vault, "procedures")
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".md"))
-    except OSError:
-        return {}
-    out: dict[str, list[str]] = {}
-    for name in names:
-        if name[:-3] == slug:
-            continue
-        fields, body = vaultfmt.parse_frontmatter(store.read_text(os.path.join(folder, name)))
-        steps = [line for line in body.splitlines() if topics.STEP_RE.match(line.strip())]
-        out[name[:-3]] = [str(fields.get("title") or ""), *steps]
-    return out
 
 
 def failed_step(seg: Segment, steps: list[str]) -> str:
