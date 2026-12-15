@@ -66,8 +66,8 @@ def line(
     since = f" (from {previous[:20]})" if previous else ""
     return (
         f"Juno updated to {version}{since}: " + "; ".join(parts) + ". `--dry-run` first lists "
-        "each change. In your first reply, tell the user this in one line; the user runs it, "
-        "not you."
+        "each change. In your first reply, tell the user this in one line; run it only when "
+        "the user asks."
     )
 
 
