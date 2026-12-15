@@ -49,6 +49,24 @@ def review_checks(review: Sequence[str]) -> list[Check]:
     return [("WARN", "procedures", f"last runs failed, fix or archive: {names}")]
 
 
+def literal_id_checks(repeated: Mapping[str, Sequence[str]]) -> list[Check]:
+    """Procedures whose steps repeat a literal run id (#92), with the placeholders a rewrite
+    would use. Only the slugs and names are shown, never the id."""
+    if not repeated:
+        return []
+    names = "; ".join(
+        f"procedures/{slug}.md ({', '.join(found)})" for slug, found in sorted(repeated.items())
+    )
+    return [
+        (
+            "INFO",
+            "procedures",
+            f"steps repeat a literal run id: {names}; rewrite them with /juno:learn (or "
+            "juno procedure --slug <slug>), which writes the placeholders",
+        )
+    ]
+
+
 def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
     recent = [r for r in rows if now - num(r.get("t")) <= WINDOW]
     drops: dict[str, Counter[str]] = {}

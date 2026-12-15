@@ -446,6 +446,7 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         + doctor_learning.drop_checks(rows, now)
         + skill_checks(cfg)
         + review_checks(cfg)
+        + literal_id_checks(cfg)
         + dv.staged_checks(held, now)
     )
 
@@ -457,6 +458,18 @@ def review_checks(cfg: config.Config) -> list[Check]:
     return doctor_learning.review_checks(
         sorted(procrunio.reviewing(cfg))
     ) + doctor_learning.missing_checks({str(k): list(v) for k, v in missing.items()})
+
+
+def literal_id_checks(cfg: config.Config) -> list[Check]:
+    from juno.adapters import procpool
+    from juno.core import procids
+
+    found = {
+        slug: list(ids.values())
+        for slug, proc in procpool.pool(cfg).items()
+        if (ids := procids.repeated(proc.texts[1:]))
+    }
+    return doctor_learning.literal_id_checks(found)
 
 
 def skill_checks(cfg: config.Config) -> list[Check]:
