@@ -7,7 +7,7 @@ import unittest
 from juno.adapters import index
 from juno.core import search as core
 from juno.core.vaultfmt import parse_frontmatter
-from tests.support import SandboxCase, timing, trbench
+from tests.support import SandboxCase, slack, timing, trbench
 from tests.test_index import VaultCase
 
 MTIME_NS = int(datetime.datetime(2026, 3, 4, 12, 0).timestamp() * 1e9)
@@ -137,7 +137,7 @@ class GlossaryTime(SandboxCase):
         for query in [q for t in trbench.TARGETS for q in t[2:]] + list(exact):
             best = min(self.timed(query) for _ in range(3))
             slowest = max(slowest, best)
-        self.assertLess(slowest, 0.5)
+        self.assertLess(slowest, slack(0.5))
 
     @timing
     def test_a_512_line_user_glossary_stays_under_half_a_second_on_600_files(self) -> None:
@@ -165,7 +165,7 @@ class GlossaryTime(SandboxCase):
             for query in (turkish, english):
                 best = min(self.timed(query) for _ in range(3))
                 slowest = max(slowest, best)
-        self.assertLess(slowest, 0.5)
+        self.assertLess(slowest, slack(0.5))
 
     def timed(self, query: str) -> float:
         started = time.perf_counter()

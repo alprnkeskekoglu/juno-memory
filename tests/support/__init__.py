@@ -36,6 +36,23 @@ def timing(obj: Any) -> Any:
     return mark("timing")(obj)
 
 
+def timing_slack(env: dict[str, str]) -> float:
+    """The JUNO_TIMING_SLACK multiplier; unset, unparsable or below 1 means 1."""
+    try:
+        value = float(env.get("JUNO_TIMING_SLACK") or 1)
+    except ValueError:
+        return 1.0
+    return value if value > 1 else 1.0
+
+
+TIMING_SLACK = timing_slack(dict(os.environ))
+
+
+def slack(bound: float) -> float:
+    """A wall-clock or CPU bound of a @timing test, widened by JUNO_TIMING_SLACK (CI runners)."""
+    return bound * TIMING_SLACK
+
+
 def clean_env(**extra: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(SCRUBBED)}
     env.update(extra)

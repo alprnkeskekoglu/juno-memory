@@ -26,6 +26,8 @@ TIMINGS = (
 FULL_TRIGGERS = ("tests/run.py", "pyproject.toml", "tests/__init__.py")
 FULL_PREFIXES = ("tests/support/", "tests/fixtures/")
 SOURCE_DIRS = ("juno/", "tests/")
+E2E_STALE_COMMITS = 50
+SKIP_REASONS_SHOWN = 6
 
 
 def rel(path: str) -> str:
@@ -213,6 +215,7 @@ def worker(module: str, pattern: str, ids: list[str] | None, serial: bool) -> in
     suite = unittest.TestSuite(selected)
     stream = io.StringIO()
     outcomes: dict[str, str] = {}
+    skips: dict[str, str] = {}
 
     class Result(unittest.TextTestResult):
         def addSuccess(self, test: unittest.TestCase) -> None:
@@ -230,6 +233,7 @@ def worker(module: str, pattern: str, ids: list[str] | None, serial: bool) -> in
         def addSkip(self, test: unittest.TestCase, reason: str) -> None:
             super().addSkip(test, reason)
             outcomes[test.id()] = "SKIP"
+            skips[test.id()] = reason
 
         def addSubTest(
             self, test: unittest.TestCase, subtest: unittest.TestCase, err: object
@@ -249,6 +253,7 @@ def worker(module: str, pattern: str, ids: list[str] | None, serial: bool) -> in
         "seconds": seconds,
         "deferred": deferred,
         "outcomes": outcomes,
+        "skips": skips,
         "cost": getattr(harness, "COST", 0.0),
         "report": "" if result.wasSuccessful() else stream.getvalue(),
     }
@@ -275,6 +280,7 @@ def run_worker(module: str, pattern: str, ids: list[str] | None, serial: bool) -
         "seconds": 0.0,
         "deferred": [],
         "outcomes": {},
+        "skips": {},
         "cost": 0.0,
         "report": f"worker for {module} crashed\n{done.stdout}\n{done.stderr}",
     }
@@ -295,6 +301,23 @@ def save_timings(timings: dict[str, float]) -> None:
             json.dump(timings, handle)
     except OSError:
         pass
+
+
+def skip_line(results: list[dict[str, object]]) -> str:
+    """One line naming why tests skipped, most frequent reason first; empty when none did."""
+    reasons: dict[str, int] = {}
+    for item in results:
+        skips = item.get("skips", {})
+        assert isinstance(skips, dict)
+        for reason in skips.values():
+            reasons[str(reason)] = reasons.get(str(reason), 0) + 1
+    if not reasons:
+        return ""
+    ranked = sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))
+    shown = [f"{reason} ({count})" for reason, count in ranked[:SKIP_REASONS_SHOWN]]
+    if len(ranked) > SKIP_REASONS_SHOWN:
+        shown.append(f"{len(ranked) - SKIP_REASONS_SHOWN} more reasons")
+    return f"skipped {sum(reasons.values())}: " + "; ".join(shown)
 
 
 def execute(modules: list[str], pattern: str, jobs: int, label: str) -> bool:
@@ -324,6 +347,9 @@ def execute(modules: list[str], pattern: str, jobs: int, label: str) -> bool:
     slow = sorted(everything, key=lambda r: float(str(r["seconds"])), reverse=True)[:3]
     names = [(str(r["module"]).removeprefix("tests."), float(str(r["seconds"]))) for r in slow]
     print("slowest: " + ", ".join(f"{n} {s:.1f}s" for n, s in names))
+    skipped = skip_line(everything)
+    if skipped:
+        print(skipped)
     wall = (finished - started).total_seconds()
     print(
         f"{label}: {total} tests in {len(modules)} modules, wall {wall:.1f}s "
@@ -360,6 +386,58 @@ def importtime() -> int:
             + ", ".join(f"{n} {c / 1000:.1f}" for _, c, n in top)
         )
     return 0
+
+
+def in_own_clone() -> bool:
+    top = git("rev-parse", "--show-toplevel")
+    return bool(top) and os.path.realpath(top[0]) == os.path.realpath(ROOT)
+
+
+def hooks_warning(env: dict[str, str]) -> str:
+    """A line when this clone runs no pre-commit gate; silent on CI and outside a clone."""
+    if env.get("CI") or not in_own_clone():
+        return ""
+    value = (git("config", "core.hooksPath") or [""])[0].strip().rstrip("/")
+    if value in (".githooks", os.path.join(ROOT, ".githooks")):
+        return ""
+    state = f"is {value}" if value else "is unset"
+    return (
+        f"warning: core.hooksPath {state}, so the pre-commit gate does not run; "
+        "enable it with: python3 tests/run.py --install-hooks"
+    )
+
+
+def e2e_lag() -> tuple[str, int] | None:
+    """The newest commit docs/e2e.md records a run at, and how many commits HEAD is past it."""
+    try:
+        with open(os.path.join(ROOT, "docs", "e2e.md"), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return None
+    commits = set()
+    for line in lines:
+        cells = line.split("|")
+        if len(cells) >= 9:
+            commit = cells[6].strip().removesuffix("+dirty")
+            if re.fullmatch(r"[0-9a-f]{7,40}", commit):
+                commits.add(commit)
+    best: tuple[str, int] | None = None
+    for commit in sorted(commits):
+        count = git("rev-list", "--count", f"{commit}..HEAD")
+        if count and count[0].isdigit() and (best is None or int(count[0]) < best[1]):
+            best = (commit, int(count[0]))
+    return best
+
+
+def e2e_warning(limit: int = E2E_STALE_COMMITS) -> str:
+    """A line when the last recorded e2e run is more than `limit` commits behind HEAD."""
+    lag = e2e_lag() if in_own_clone() else None
+    if lag is None or lag[1] <= limit:
+        return ""
+    return (
+        f"warning: the last e2e run in docs/e2e.md is at {lag[0]}, {lag[1]} commits behind "
+        "HEAD; run python3 tests/run.py --e2e (it spends model budget)"
+    )
 
 
 def commit_label() -> str:
@@ -478,7 +556,11 @@ def main(argv: list[str] | None = None) -> int:
             modules, label = sorted(chosen), "changed"
         else:
             print("changed: " + "; ".join(reasons))
-    return 0 if execute(modules, args.pattern, args.jobs, label) else 1
+    ok = execute(modules, args.pattern, args.jobs, label)
+    for line in (hooks_warning(dict(os.environ)), e2e_warning()):
+        if line:
+            print(line)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/alprnkeskekoglu/juno-memory/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/alprnkeskekoglu/juno-memory/ci.yml?branch=main&style=for-the-badge&labelColor=12100e&label=CI"></a>
   <img alt="Python 3.14+" src="https://img.shields.io/badge/python-3.14%2B-ffb454?style=for-the-badge&labelColor=12100e&logo=python&logoColor=f6efe2">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-ff8029?style=for-the-badge&labelColor=12100e">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-zero-f6efe2?style=for-the-badge&labelColor=12100e">
@@ -539,13 +540,13 @@ Juno never calls Jira itself and holds no token. Ticket titles come from whateve
 python3 tests/run.py
 ```
 
-This runs the unit suite in parallel with Python 3.14. `-k <pattern>` selects tests by id and `changed` runs only the tests your changes affect. For lint and types, use a virtualenv with `ruff` and `mypy`:
+This runs the unit suite in parallel with Python 3.14. `-k <pattern>` selects tests by id and `changed` runs only the tests your changes affect. For lint and types, use a virtualenv with the pinned `ruff` and `mypy` (`pip install --group dev`):
 
 ```sh
 ruff check . && ruff format --check . && mypy --strict juno
 ```
 
-`python3 tests/run.py --install-hooks` adds a pre-commit hook that runs all of these.
+`python3 tests/run.py --install-hooks` adds a pre-commit hook that runs all of these; `run.py` reminds you while it is missing. [CI](.github/workflows/ci.yml) runs the same gates on every push to `main` and every pull request, on Linux and macOS; it sets `JUNO_TIMING_SLACK=4` to widen the latency bounds of `@timing` tests on slow runners.
 
 End-to-end cases in `tests/e2e/` (described in [`docs/e2e.md`](docs/e2e.md)) start real `claude` sessions, so they need a logged-in Claude Code and cost tokens; they are opt-in: `python3 tests/run.py --e2e -k <name>`.
 

@@ -8,7 +8,7 @@ from unittest import mock
 from juno import config
 from juno.adapters import cardjob, cardrun, checks, ledgerio
 from juno.core.ledger import Segment
-from tests.support import PYTHON, REPO, timing
+from tests.support import PYTHON, REPO, slack, timing
 from tests.support.hooks import OTHER_SID, SID, HookCase
 
 BODY = {"tool_name": "Edit", "tool_input": {}, "tool_response": {}}
@@ -519,7 +519,7 @@ class SessionEnd(Base):
         started = time.perf_counter()
         done = self.hook_sub("session_end", self.payload("SessionEnd", reason="other"))
         self.assertEqual(done.returncode, 0)
-        self.assertLess(time.perf_counter() - started, 1.0)
+        self.assertLess(time.perf_counter() - started, slack(1.0))
 
 
 if __name__ == "__main__":

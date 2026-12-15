@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      # Shared runners are slower and noisier than a laptop: widen @timing bounds (spec 15.2).
+      JUNO_TIMING_SLACK: "4"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, so tests/run.py can tell how far docs/e2e.md's last run is behind.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install the claude CLI (for claude plugin validate)
+        run: npm install -g @anthropic-ai/claude-code@2.1.347
+
+      - name: Install gpg if missing
+        run: command -v gpg >/dev/null || brew install gnupg
+
+      - name: Install dev tools (pinned in pyproject.toml [dependency-groups] dev)
+        run: python -m pip install --group dev
+
+      - name: Tool versions
+        run: |
+          python --version
+          node --version
+          claude --version
+          gpg --version | head -1
+          ruff --version
+          mypy --version
+
+      # tests/run.py exits 1 when any test fails. @e2e cases stay out: they spend model budget.
+      - name: Tests
+        run: python tests/run.py
+
+      - name: ruff check
+        if: ${{ !cancelled() }}
+        run: ruff check .
+
+      - name: ruff format --check
+        if: ${{ !cancelled() }}
+        run: ruff format --check .
+
+      - name: mypy --strict juno
+        if: ${{ !cancelled() }}
+        run: mypy --strict juno

@@ -14,7 +14,7 @@ from juno.core import cardfmt, shadow
 from juno.core import eval as evalcore
 from juno.core import keys as keycore
 from juno.core import search as core
-from tests.support import timing
+from tests.support import slack, timing
 from tests.support.cardcase import SEG8, CardCase, card, with_extract
 from tests.support.hooks import HookCase
 from tests.test_index import VaultCase
@@ -506,7 +506,7 @@ class ShadowAlt(HookCase):
             found = shadowio.search_hits(db, "zebrafish note", "none", 0.15, False, 2.0, True)
             samples.append((time.perf_counter() - started) * 1000)
             self.assertIsNotNone(found)
-        self.assertLess(statistics.median(samples), 150)
+        self.assertLess(statistics.median(samples), slack(150))
 
 
 class Verbs(HookCase):

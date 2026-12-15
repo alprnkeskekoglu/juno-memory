@@ -6,7 +6,7 @@ import time
 import unittest
 
 from juno.adapters import fs, indexsync
-from tests.support import timing
+from tests.support import slack, timing
 from tests.test_writegate_cli import QUOTE
 from tests.test_writegate_cli import Base as WriteCase
 
@@ -65,7 +65,7 @@ class Sync(WriteCase):
             start = time.monotonic()
             code, out = self.note("The export job retries three times before it gives up")
         self.assertEqual(code, 0, out)
-        self.assertLess(time.monotonic() - start, indexsync.LOCK_SECONDS + 3)
+        self.assertLess(time.monotonic() - start, indexsync.LOCK_SECONDS + slack(3))
 
     def test_flush_runs_once_per_process(self) -> None:
         self.juno("search", "anything")

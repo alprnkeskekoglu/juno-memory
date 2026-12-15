@@ -11,7 +11,7 @@ from typing import Any
 
 from juno.adapters import index, indexquery
 from juno.core import search as core
-from tests.support import PYTHON, REPO, subproc, timing
+from tests.support import PYTHON, REPO, slack, subproc, timing
 
 
 class VaultCase(unittest.TestCase):
@@ -132,7 +132,7 @@ class Passages(unittest.TestCase):
         for line in lines:
             started = time.perf_counter()
             core.split_passages(line + "\n\nbody text\n")
-            self.assertLess((time.perf_counter() - started) * 1000, 50)
+            self.assertLess((time.perf_counter() - started) * 1000, slack(50))
             self.assertIsNone(core.heading(line))
 
     def test_heading_parsing(self) -> None:

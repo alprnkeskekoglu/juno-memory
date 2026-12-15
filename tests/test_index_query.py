@@ -2,7 +2,7 @@ import time
 import unittest
 
 from juno.core import search as core
-from tests.support import timing
+from tests.support import slack, timing
 from tests.test_index import VaultCase
 
 
@@ -375,8 +375,8 @@ class Performance(VaultCase):
             self.search(queries[n % len(queries)], repo="repo3" if n % 5 == 0 else None)
             times.append((time.perf_counter() - started) * 1000)
         times.sort()
-        self.assertLess(warm["ms"], 500)
-        self.assertLess(times[int(len(times) * 0.95) - 1], 100)
+        self.assertLess(warm["ms"], slack(500))
+        self.assertLess(times[int(len(times) * 0.95) - 1], slack(100))
 
 
 if __name__ == "__main__":
