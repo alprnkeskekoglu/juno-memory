@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import index, indexquery
+from juno.adapters import glossaryio, index, indexquery
 from juno.core import search as core
 
 
@@ -30,11 +30,15 @@ def render(
     stems: dict[str, list[str]] | None = None,
     unmatched: list[str] | None = None,
     english: dict[str, list[str]] | None = None,
+    synonyms: dict[str, list[str]] | None = None,
 ) -> str:
     lines = []
     for word, terms in (english or {}).items():
         quoted = ", ".join(f'"{t}"' for t in terms)
         lines.append(f'(added English {quoted} for "{word}")')
+    for word, terms in (synonyms or {}).items():
+        quoted = ", ".join(f'"{t}"' for t in terms)
+        lines.append(f'(added {quoted} for "{word}")')
     for tok, words in (stems or {}).items():
         quoted = ", ".join(f'"{w}"' for w in words)
         lines.append(f'(searched stems {quoted} for "{tok}")')
@@ -98,6 +102,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     corrections: dict[str, list[str]] = {}
     stems: dict[str, list[str]] = {}
     english: dict[str, list[str]] = {}
+    synonyms: dict[str, list[str]] = {}
     unmatched: list[str] = []
     per_query: list[list[dict[str, Any]]] = []
     empty: list[str] = []
@@ -114,6 +119,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         "since": args.since,
         "until": args.until,
     }
+    groups = glossaryio.load(cfg)
     for query in args.query:
         found = indexquery.search(
             db,
@@ -129,9 +135,15 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         extra = indexquery.glossary_wording(query, preset, english)
         if extra and extra not in args.query:
             per_query.append(indexquery.search(db, extra, **common))
+        more = indexquery.synonym_wording(query, preset, groups, synonyms, extra)
+        if more and more not in args.query:
+            per_query.append(indexquery.search(db, more, any_term=True, **common))
     if english:
         translated = tuple(core.fold_text(w, preset).casefold() for k in english for w in k.split())
         unmatched = [t for t in unmatched if not t.casefold().startswith(translated)]
+    if synonyms:
+        covered = {t.casefold() for k in synonyms for t in core.query_tokens(k, preset)}
+        unmatched = [t for t in unmatched if t.casefold() not in covered]
     hits = merge(per_query, args.limit)
     if args.json:
         queries = args.query[0] if len(args.query) == 1 else args.query
@@ -142,11 +154,13 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             data["stems"] = stems
         if english:
             data["english"] = english
+        if synonyms:
+            data["synonyms"] = synonyms
         if unmatched and hits:
             data["unmatched"] = unmatched
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
-        text = render(hits, corrections, stems, unmatched, english)
+        text = render(hits, corrections, stems, unmatched, english, synonyms)
         if hits and empty and len(args.query) > 1:
             text += "\nno results for: " + ", ".join(f'"{q}"' for q in empty)
         print(text)

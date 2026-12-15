@@ -139,6 +139,34 @@ class GlossaryTime(SandboxCase):
                 slowest = max(slowest, best)
         self.assertLess(slowest, 0.5)
 
+    @timing
+    def test_a_512_line_user_glossary_stays_under_half_a_second_on_600_files(self) -> None:
+        self.assertEqual(self.sb.cli("init", *self.sb.install_args())[0], 0)
+        with open(self.sb.config, "a", encoding="utf-8") as handle:
+            handle.write('\n[language]\npreset = "tr"\n')
+        trbench.build(self.sb.vault)
+        lines = [
+            f"- term{n:03d} = synonym{n:03d} alpha = other{n:03d} = gamma{n:03d} beta"
+            for n in range(509)
+        ]
+        lines += [
+            "- silence = hush = quiet down",
+            "- duplicate = dedupe = double row",
+            "- cache = önbellek = memo store",
+        ]
+        with open(os.path.join(self.sb.vault, "glossary.md"), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        self.assertEqual(self.sb.cli("search", "warm")[0], 0)
+        self.assertIn(
+            '(added "hush", "quiet down" for "silence")', self.sb.cli("search", "silence")[1]
+        )
+        slowest = 0.0
+        for _, _, turkish, english in trbench.TARGETS:
+            for query in (turkish, english):
+                best = min(self.timed(query) for _ in range(3))
+                slowest = max(slowest, best)
+        self.assertLess(slowest, 0.5)
+
     def timed(self, query: str) -> float:
         started = time.perf_counter()
         self.assertEqual(self.sb.cli("search", query, "--limit", "3")[0], 0)

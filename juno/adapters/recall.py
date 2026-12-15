@@ -37,17 +37,19 @@ def block(cfg: config.Config, typed: str, budget: int) -> str:
         return ""
     import sqlite3  # late: only a recall prompt pays for sqlite and the search module
 
-    from juno.adapters import index, indexquery
+    from juno.adapters import glossaryio, index, indexquery
+    from juno.core import userglossary
 
     db = index.db_path(cfg)
     if not os.path.isfile(db):
         return ""
     query = typed.removeprefix("/juno").strip()[:400]
-    query = " ".join([query, *glossary.english_terms(query)])
+    english = glossary.english_terms(query)
+    preset = cfg.get_str("language", "preset")
+    found = userglossary.expand(glossaryio.load(cfg), query, preset, english)
+    query = " ".join([query, *english, *(t for terms in found.values() for t in terms)])
     try:
-        hits = indexquery.search(
-            db, query, limit=TOP, spread=True, preset=cfg.get_str("language", "preset")
-        )
+        hits = indexquery.search(db, query, limit=TOP, spread=True, preset=preset)
     except (sqlite3.Error, OSError, ValueError) as exc:
         store.log_error(cfg, "recall", exc)
         return ""

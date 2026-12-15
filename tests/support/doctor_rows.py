@@ -1,6 +1,6 @@
 """Shared pieces of the doctor contract test (tests/test_doctor_contract.py): the row type, the
 typed quote, and the rows added since the main table filled the module (language, empty handoffs,
-rule scope, rule duplicates)."""
+rule scope, rule duplicates, glossary)."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -142,6 +142,16 @@ def queued_overflow(case: WriteCase) -> None:
     case.prompt(f"yes, move them: {OVERFLOW_ID}", "pid00009")
 
 
+def glossary(text: str) -> Setup:
+    def setup(case: WriteCase) -> None:
+        case.put("glossary.md", text)
+
+    return setup
+
+
+GLOSSARY_REMOVE = ("glossary", "remove", "2", "--evidence", QUOTE)
+
+
 EXTRA_ROWS = (
     Row(
         "overflow move",
@@ -198,6 +208,30 @@ EXTRA_ROWS = (
         "hold no card",
         ("migrate", "--cards"),
         empty_handoff,
+    ),
+    Row(
+        "glossary unparsed",
+        "juno glossary remove",
+        "glossary",
+        "cannot be parsed",
+        GLOSSARY_REMOVE,
+        glossary("- auth = login\n- typed = = prompt\n"),
+    ),
+    Row(
+        "glossary single term",
+        "juno glossary remove",
+        "glossary",
+        "with a single term",
+        GLOSSARY_REMOVE,
+        glossary("- auth = login\n- lonely\n"),
+    ),
+    Row(
+        "glossary shared term",
+        "juno glossary remove",
+        "glossary",
+        "in two or more groups",
+        GLOSSARY_REMOVE,
+        glossary("- auth = login\n- login = sign in\n"),
     ),
     Row(
         "rule scope",

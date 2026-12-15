@@ -27,9 +27,11 @@ ROOT_KINDS = {
     "inbox.md": "inbox",
     "threads.md": "threads",
     "pitfalls.md": "pitfalls",
+    "glossary.md": "glossary",
 }
 PROTECTED_TOPS = frozenset({"rules", "tasks", "handoffs", "projects", "decisions", "self"})
-NEVER_INJECTED_KINDS = frozenset({"archive", "generated", "config"})
+# glossary.md is the user's synonym list for search (#105): read as settings, never as content.
+NEVER_INJECTED_KINDS = frozenset({"archive", "generated", "config", "glossary"})
 
 FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 WIKILINK_RE = re.compile(r"\[\[([^\[\]]+?)\]\]")
