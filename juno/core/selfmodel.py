@@ -3,7 +3,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from juno.core import extract, fold, inject, mdscan, privacy, selfguard, writegate
+from juno.core import extract, fold, inject, mdscan, privacy, sameline, selfguard, writegate
 from juno.core.redact import redact
 from juno.core.textchecks import SECOND_PERSON_RE, text_field
 
@@ -204,21 +204,23 @@ def record(
     from juno.core import itemblock  # late: the hooks only read self files
 
     lines, seen = mdscan.rows(text or base), mdscan.live_rows(text or base)
-    new = writegate.core_text(line)
     live = [
         i
         for i in range(len(lines))
-        if active(i, seen)
-        and (have := writegate.core_text(lines[i])) not in apart
-        and not opposed(have, new, preset)
+        if active(i, seen) and writegate.core_text(lines[i]) not in apart
     ]
-    found = writegate.duplicate([writegate.core_text(lines[i]) for i in live], new, preset)
+    said = writegate.claim(line)
+    found = writegate.duplicate([writegate.claim(lines[i]) for i in live], said, preset)
     if found:
         at = live[found[0]]
-        known = writegate.core_text(lines[at]) in counted
-        if known or parse(lines[at]).quote == parse(line).quote:
+        have = writegate.core_text(lines[at])
+        known = have in counted or parse(lines[at]).quote == parse(line).quote
+        more = sameline.compare(writegate.claim(lines[at]), said, preset) == "new"
+        if known and not more:
             return text, "same"
-        lines[at] = bump(lines[at], today)
+        if more:
+            lines[at] = lines[at].replace(writegate.claim(lines[at]), said, 1)
+        lines[at] = lines[at] if known else bump(lines[at], today)
         return writegate.join(lines), "bumped"
     itemblock.insert(lines, [line], flat=True)
     return writegate.join(lines), "added"

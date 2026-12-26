@@ -36,6 +36,7 @@ class SkillCall(NamedTuple):
     turn: int
     agent: bool = False  # called inside a subagent
     typed: bool = False  # `/name` as the user typed it: a skill only when one has that name
+    user: bool = False  # called by the user, not by the model
 
 
 def time_of(rec: Record) -> float:
@@ -125,6 +126,10 @@ class Segment:
         self.answers: dict[tuple[str, int], str] = {}
         self.answer_t: dict[tuple[str, int], float] = {}
         self.labels: set[tuple[str, int]] = set()  # the answers that are an option's own text
+        self.answer_q: dict[tuple[str, int], int] = {}  # which question of the call it answers
+        # Per question its options and text, whether a paste was left out of the answer, the time.
+        self.asked: dict[tuple[str, int], tuple[str, bool, float]] = {}
+        self.cut: set[str] = set()  # the prompts a paste was left out of
         self.quoted: dict[str, str] = {}  # what this process quoted from a source, by its id
         self.title: str | None = None
         self.last_msg = ""
@@ -278,6 +283,8 @@ class Segment:
             self.turns += 1
             self.prompt_turn[pid] = self.turns
             self.prompt_t[pid] = time_of(rec)
+            if rec.get("cut") is True:
+                self.cut.add(pid)
             self.since_turns += 1
             self.cues += rec.get("cue") is True
             if self.compact_carded and self.since_turns >= COMPACT_TURNS:
@@ -317,11 +324,21 @@ class Segment:
         tid = str(rec.get("tid") or "")
         if not self.ask_clean(tid):
             return
-        key = (tid, int(rec.get("k", 0)))
+        k, q = rec.get("k", 0), rec.get("q", 0)
+        if not isinstance(k, int) or not isinstance(q, int):
+            return
+        key = (tid, k)
+        self.answer_q[key] = q
         self.answers[key] = self.answers.get(key, "") + str(rec.get("text") or "")
         self.answer_t[key] = time_of(rec)
         if rec.get("label") is True:
             self.labels.add(key)
+
+    def on_asked(self, rec: Record) -> None:
+        tid, q = str(rec.get("tid") or ""), rec.get("q", 0)
+        if self.ask_clean(tid) and isinstance(q, int):
+            text = str(rec.get("text") or "")
+            self.asked[tid, q] = (text, rec.get("cut") is True, time_of(rec))
 
     def quote_sources(self) -> list[tuple[str, str]]:
         answers = [
@@ -447,11 +464,9 @@ class Segment:
         name, turn = str(rec.get("name") or "")[:80], rec.get("turn")
         if name:
             at = turn if isinstance(turn, int) else self.turns
-            agent, typed = (
-                rec.get("agent") is True,
-                rec.get("by") == "user" and not rec.get("known"),
-            )
-            self.skills.append(SkillCall(name, time_of(rec), at, agent, typed))
+            agent, user = rec.get("agent") is True, rec.get("by") == "user"
+            typed = user and not rec.get("known")
+            self.skills.append(SkillCall(name, time_of(rec), at, agent, typed, user))
 
     def on_learn_cmd(self, rec: Record) -> None:
         self.learn_pid = str(rec.get("pid") or "-")[:40]

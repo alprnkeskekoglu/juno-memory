@@ -14,9 +14,11 @@ from juno.core import (
     pitfalldup,
     pitfallfmt,
     privacy,
+    sameline,
     threadscan,
     topics,
     vaultfmt,
+    writegate,
 )
 from juno.core.extract import (
     FACTS_CONSIDERED,
@@ -194,6 +196,7 @@ def apply_facts(
     profile_path: Callable[[str], str],
     allowed: Callable[[str], bool],
     exists: Callable[[str], bool],
+    preset: str = "none",
 ) -> tuple[dict[str, str], list[dict[str, str]], dict[str, int]]:
     written: list[dict[str, str]] = []
     dropped: Counter[str] = Counter()
@@ -208,7 +211,11 @@ def apply_facts(
             problem = "path"
         if problem is None:
             base = texts[rel] if rel in texts else read(rel)
-            if fold.fold(fact["text"].rstrip(".")) in fold.fold(base):
+            if any(
+                sameline.covers(writegate.claim(x), fact["text"], preset)
+                for x in mdscan.live_rows(base)
+                if x.startswith("- ")
+            ):
                 problem = "duplicate"
             elif len(written) >= FACTS_PER_RUN or counts[rel] >= FACTS_PER_FILE:
                 problem = "capped"
@@ -253,6 +260,7 @@ def repeated_line(
     value: dict[str, Any],
     shown: Mapping[str, int],
     apart: Collection[int],
+    preset: str = "none",
 ) -> tuple[int | None, str]:
     """The line a proposed pitfall says it repeats (`same_as`), and what became of the claim:
     `merged`, `unknown` (an id the prompt did not show), `distinct` (the user said the two differ),
@@ -266,7 +274,9 @@ def repeated_line(
     index = shown[name]
     if index in apart:
         return None, "distinct"
-    if not dupcand.related(lines[index], value["text"], value["triggers"], value["evidence"]):
+    if not dupcand.related(
+        lines[index], value["text"], value["triggers"], value["evidence"], preset
+    ):
         return None, "unrelated"
     return index, "merged"
 
@@ -301,6 +311,7 @@ def apply_pitfalls(
     acked: Collection[dupcand.Pair] = (),
     search: patterns.Search = patterns.search,
     guard_of: Callable[[object], str] = lambda _: "",
+    preset: str = "none",
 ) -> tuple[str | None, list[dict[str, Any]], dict[str, int]]:
     """`shown`: the ids of the lines in the prompt, to their index in `text` (`same_as`);
     `acked`: the pairs of texts said to be different lessons; `guard_of`: the proposed guard when
@@ -319,11 +330,7 @@ def apply_pitfalls(
         key = fold.fold(value["text"].rstrip(".")) if value else ""
         guard = guard_of(item.get("guard")) if value and isinstance(item, dict) else ""
         apart = dupcand.apart(live(), value["text"], acked) if value else {}
-        same = (
-            dupcand.find(live(), value["text"], value["triggers"], value["evidence"], skip=apart)
-            if value
-            else None
-        )
+        same = dupcand.find(live(), value["text"], preset, skip=apart) if value else None
         if problem is None and key in known and not (guard and no_guard(lines, same)):
             problem = "duplicate"
         elif problem is None and len(written) >= PITFALLS_PER_RUN:
@@ -331,7 +338,7 @@ def apply_pitfalls(
         if problem or value is None:
             dropped[problem or "invalid"] += 1
             continue
-        near, claim = repeated_line(lines, item, value, shown or {}, apart)
+        near, claim = repeated_line(lines, item, value, shown or {}, apart, preset)
         if key in known:  # the text of a line that is there: its guard belongs to that line
             near = same
         note = {"text": value["text"][:160], "triggers": value["triggers"]}
@@ -347,6 +354,7 @@ def apply_pitfalls(
                 value["evidence"],
                 sid8,
                 today,
+                preset,
                 guard=guard,
                 keep_text=only_claimed,
             )
@@ -395,7 +403,9 @@ def close_proposal(lines: list[str], raw: object, digest: str) -> dict[str, str]
     return {"line": line, "reason": reason, "evidence": evidence}
 
 
-def open_check(lines: list[str], item: object, tags: dict[str, str]) -> tuple[str, str, str]:
+def open_check(
+    lines: list[str], item: object, tags: dict[str, str], preset: str = "none"
+) -> tuple[str, str, str]:
     """(reason, tag, text) for a proposed open thread: reason "" when it may be written, else
     the first check it fails: format, privacy, length, duplicate, tag (per-tag cap), cap (#75)."""
     if not isinstance(item, dict):
@@ -409,7 +419,10 @@ def open_check(lines: list[str], item: object, tags: dict[str, str]) -> tuple[st
     if not THREAD_CHARS[0] <= len(text) <= THREAD_CHARS[1]:
         return "length", tag, text
     open_lines = [row for row in lines if row.startswith("- ")]
-    if fold.fold(text) in fold.fold("\n".join(open_lines)):
+    if any(
+        tag.casefold() in thread_tags(row) and threadscan.open_already(row, text, preset)
+        for row in open_lines
+    ):
         return "duplicate", tag, text
     if sum(1 for row in open_lines if tag.casefold() in thread_tags(row)) >= THREAD_TAG_LINES:
         return "tag", tag, text
@@ -418,7 +431,9 @@ def open_check(lines: list[str], item: object, tags: dict[str, str]) -> tuple[st
     return "", tag, text
 
 
-def near_open(lines: list[str], item: object, tags: dict[str, str]) -> tuple[int, str] | None:
+def near_open(
+    lines: list[str], item: object, tags: dict[str, str], preset: str = "none"
+) -> tuple[int, str] | None:
     if not isinstance(item, dict):
         return None
     tag = tags.get(text_field(item.get("tag")).casefold())
@@ -426,15 +441,19 @@ def near_open(lines: list[str], item: object, tags: dict[str, str]) -> tuple[int
     bad = "·" in text or "[" in text or privacy.scan(text) or SECOND_PERSON_RE.search(text)
     if not tag or not THREAD_CHARS[0] <= len(text) <= THREAD_CHARS[1] or bad:
         return None
-    index = threadscan.near_index(lines, [tag], text)
-    if index is None:
+    index = threadscan.near_index(lines, [tag], text, preset)
+    if index is None or threadscan.open_already(lines[index], text, preset):
         return None
-    line = threadscan.reword(lines[index], text)
-    return None if line == lines[index].rstrip() else (index, line)
+    return index, threadscan.reword(lines[index], text)
 
 
 def apply_threads(
-    text: str, threads: dict[str, Any], tags: dict[str, str], today: str, digest: str = ""
+    text: str,
+    threads: dict[str, Any],
+    tags: dict[str, str],
+    today: str,
+    digest: str = "",
+    preset: str = "none",
 ) -> tuple[str | None, dict[str, Any]]:
     """`dropped` counts every proposal not used and `dropped_reasons` says why; an open dropped
     only because threads.md or its tag is full is kept in `held` so the caller can
@@ -453,8 +472,8 @@ def apply_threads(
             out["proposals"].append(proposal)
     out["updated"] = []
     for n, item in enumerate(opens):
-        spot = near_open(live(), item, tags) if n < THREAD_OPENS else None
-        reason, tag, body = ("", "", "") if spot else open_check(live(), item, tags)
+        spot = near_open(live(), item, tags, preset) if n < THREAD_OPENS else None
+        reason, tag, body = ("", "", "") if spot else open_check(live(), item, tags, preset)
         if spot is not None:
             lines[spot[0]] = spot[1]
             out["updated"].append(spot[1])

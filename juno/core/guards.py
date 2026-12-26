@@ -2,8 +2,8 @@
 
 A guard in pitfalls.md is a candidate and does nothing. It denies only while the state says it was
 accepted for exactly this lesson with exactly this pattern, so a line that changed is a candidate
-again by itself; only a Juno verb takes the acceptance along (`core/guardrecord.py`). A guard
-catches forgetting; it is not a security boundary."""
+again by itself, whoever changed it; only `juno undo` brings an acceptance back
+(`core/guardrecord.py`). A guard catches forgetting; it is not a security boundary."""
 
 import hashlib
 import re
@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
-from juno.core import patterns, topics
+from juno.core import mdscan, patterns, topics
 from juno.core.inject import neutralize
 
 ACTIVE = "active"
@@ -87,18 +87,18 @@ def lines(text: str, preset: str = "none") -> list[Line]:
     """Every pitfall of pitfalls.md in file order, also one without a guard."""
     return [
         Line(topics.pitfall_name(f["text"], preset), f["text"], f["guard"], number, f, len(line))
-        for number, line in enumerate(text.splitlines(), 1)
+        for number, line in enumerate(mdscan.live_rows(text), 1)
         if line.startswith("- ") and (f := topics.pitfall_line(line, preset))
     ]
 
 
 def accepted(record: Record, line: Line) -> bool:
     """The user accepted this pattern for this very lesson."""
-    return (
-        record.get("status") == ACTIVE
-        and record.get("sha") == sha(line.pattern)
-        and record.get("text") == sha(line.text)
-    )
+    return record.get("status") == ACTIVE and same(record, line)
+
+
+def same(record: Record, line: Line) -> bool:
+    return record.get("sha") == sha(line.pattern) and record.get("text") == sha(line.text)
 
 
 def rows(text: str, store: Store, preset: str = "none", active: bool = False) -> list[Row]:

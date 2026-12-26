@@ -76,10 +76,8 @@ OLD_CAP = (
     "The vault's protocol/vault-files.md still shows the old cap of 30 and lacks the cap "
     "command; the update path (maybe juno migrate) is unchecked."
 )
-NEW_CAP = (
-    "The vault protocol/vault-files.md still shows the old cap text (limit 30); "
-    "the update path is unchecked."
-)
+CAP = "The vault-files page still shows the old cap of 30 and lacks the cap command"
+CAP_WHY = f"{CAP}, so new users miss it"
 PLUGIN_CACHE = (
     "Plugin cache is still 1.0.3, so the card masking and auto ticket counting fixes need a "
     "plugin update and a new session; vault snapshot also pending."
@@ -129,11 +127,11 @@ class Stale(WriteCase):
 
 class NearDuplicate(WriteCase):
     def test_near_duplicate_updates_the_existing_line(self) -> None:
-        self.put("threads.md", f"# Threads\n\n- [juno-memory] {OLD_CAP} · since 2026-11-10\n")
-        code, out = self.juno("thread", "add", "--tag", "juno-memory", NEW_CAP)
+        self.put("threads.md", f"# Threads\n\n- [juno-memory] {CAP} · since 2026-11-10\n")
+        code, out = self.juno("thread", "add", "--tag", "juno-memory", CAP_WHY)
         self.assertEqual(code, 0, out)
         rows = [x for x in self.get("threads.md").splitlines() if x.startswith("- ")]
-        self.assertEqual(rows, [f"- [juno-memory] {NEW_CAP} · since 2026-11-10"])
+        self.assertEqual(rows, [f"- [juno-memory] {CAP_WHY} · since 2026-11-10"])
         self.assertIn("updated", out)
 
     def test_distinct_threads_do_not_merge(self) -> None:

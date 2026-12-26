@@ -56,11 +56,17 @@ class Pitfalls(Learn):
     def item(self, text: str, triggers: list[str], **more: str) -> dict[str, Any]:
         return {"text": text, "evidence": "ev seen", "triggers": triggers, **more}
 
-    def test_the_issues_word_split_pair_updates_the_line_without_a_model_decision(self) -> None:
+    def test_the_issues_word_split_pair_updates_the_line_the_model_names(self) -> None:
+        for triggers in (["for-loop"], ["for-loop", "word-split"]):
+            self.seed(line(LITERAL_EXEC, "word-split"))
+            claim = {"same_as": self.pid(LITERAL_EXEC)}
+            self.learn("pitfalls", self.item(LITERAL_LOOP, triggers, **claim))
+            (kept,) = self.rows()
+            self.assertIn(LITERAL_EXEC, kept)
+            self.assertIn("triggers: word-split, for-loop", kept)
         self.seed(line(LITERAL_EXEC, "word-split"))
         self.learn("pitfalls", self.item(LITERAL_LOOP, ["for-loop"]))
-        (kept,) = self.rows()
-        self.assertIn("triggers: word-split, for-loop", kept)
+        self.assertEqual(len(self.rows()), 2)  # nobody said that they are one
 
     def test_a_reworded_lesson_the_model_names_updates_the_existing_line(self) -> None:
         self.assertFalse(pitfalldup.near_text(EXEC, LOOP))
@@ -136,8 +142,8 @@ class Pitfalls(Learn):
         self.assertTrue(kept.endswith(time.strftime(" · %Y-%m-%d")), kept)
 
     def test_a_pair_said_to_be_different_is_not_merged_at_session_end(self) -> None:
-        near = "zsh passes an unquoted variable that holds several file names to a loop as one"
-        self.assertTrue(pitfalldup.near_text(EXEC, near))
+        near = EXEC.replace("an unquoted variable that holds", "unquoted variables that hold")
+        self.assertTrue(dupcand.same_lines(line(EXEC), line(near)))
         for new, claim in ((LOOP, self.pid(EXEC)), (near, self.pid(EXEC)), (near, "")):
             with self.subTest(new=new, claim=claim):
                 self.seed(line(EXEC, "zsh, word-split"))
@@ -225,12 +231,12 @@ class Self(Learn):
         self.assertEqual((self.seen(), out["same_as"]), ([1, 1], {"unrelated": 1}))
         self.seed_self(old)
         twin = old.replace("short", "long")
-        self.assertIsNotNone(writegate.duplicate([old], twin, "none"))
+        self.assertIsNone(writegate.duplicate([old], twin, "none"))
         self.say(twin)
         self.assertEqual(self.seen(), [1, 1])
 
     def test_a_self_pair_said_to_be_different_is_not_merged(self) -> None:
-        for new, claim in ((self.NEW, "distinct"), (self.OLD + " only", None)):
+        for new, claim in ((self.NEW, "distinct"), (self.OLD.replace("the tool", "tools"), None)):
             self.seed_self(self.OLD)
             acks = dupcand.add_acks("", self.REL, [self.OLD, new], {})
             self.write(dupcand.ACK_FILE, acks)
@@ -407,12 +413,12 @@ class Verbs(WriteCase):
 
     def test_a_near_duplicate_pair_can_be_called_different_too(self) -> None:
         a = line("The export job of the shop stops above ten thousand rows of orders")
-        b = line("The export job of the shop stops above ten thousand rows of refunds")
+        b = line("Export jobs of the shop stop above ten thousand rows of orders")
         self.put("pitfalls.md", f"{a}\n{b}\n")
         self.assertIn("group 1: lines 1, 2", self.ok("consolidate", "pitfalls.md"))
         self.ok(
             "fix", "--distinct", "pitfalls.md:1,2", "--was", "rows of orders",
-            "--was", "rows of refunds", "--evidence", QUOTE,
+            "--was", "Export jobs", "--evidence", QUOTE,
         )  # fmt: skip
         self.assertIn("no near-duplicate lines", self.ok("consolidate", "pitfalls.md"))
 
@@ -433,7 +439,7 @@ class Verbs(WriteCase):
         self.assertIn("- One", self.get("pitfalls.md"))
 
     def test_a_hand_written_pitfall_is_not_merged_into_one_said_to_be_different(self) -> None:
-        near = "zsh passes an unquoted variable that holds several file names to a loop as one"
+        near = EXEC.replace("an unquoted variable that holds", "unquoted variables that hold")
         said = "the loop printed one line for three files"
         self.prompt(said, "pid00002")
         text = f"# Pitfalls\n\n{line(EXEC, 'zsh, word-split')}\n"
@@ -460,7 +466,7 @@ class OtherCase(unittest.TestCase):
 
     def merges(self, a: str, b: str, preset: str = "none") -> set[bool]:
         """Both ways round: which line is the older one changes nothing."""
-        return {dupcand.same_failure(line(x), y, [], "ev", preset) for x, y in ((a, b), (b, a))}
+        return {dupcand.same_lines(line(x), line(y), preset) for x, y in ((a, b), (b, a))}
 
     def test_a_different_number_place_time_or_negation_keeps_two_lines(self) -> None:
         cases = [
@@ -505,25 +511,25 @@ class OtherCase(unittest.TestCase):
         b = "Run the migration after the deploy and the smoke check before the deploy"
         self.assertEqual(self.merges(a, b), {False})
 
-    def test_a_line_that_only_says_more_is_still_the_same_lesson(self) -> None:
+    def test_a_line_that_only_adds_a_plain_reason_is_the_same_lesson(self) -> None:
         a = "In zsh, quote a glob that may match nothing"
-        for b in (
-            "In zsh, always quote a glob that may match nothing, or the command stops",
-            "In zsh, quote a glob that may match nothing, or the command does not start",
-            "In zsh, quote a glob that may match nothing before you run 2 commands in one line",
+        for b, want in (
+            ("In zsh, always quote a glob that may match nothing, because the command stops", True),
+            ("In zsh, quote a glob that may match nothing, or the command does not start", False),
+            ("In zsh, quote a glob that may match nothing before you run 2 commands", False),
         ):
-            self.assertEqual(self.merges(a, b), {True}, b)
+            self.assertEqual(self.merges(a, b), {want}, b)
 
-    def test_one_error_joins_only_lessons_that_share_a_word_of_their_own(self) -> None:
+    def test_one_error_joins_no_two_lessons(self) -> None:
         old = line("Quote the value of --include in zsh", "--include", self.ERROR)
-        for text, want in (
-            ("The vendor folder needs its own ignore file", False),  # only the trigger
-            ("No matches found means that the flag --include came first", False),  # the error
-            ("A zsh command fails there", False),  # the tool and words of any lesson
-            ("A star needs a quote there", True),
+        for text in (
+            "The vendor folder needs its own ignore file",
+            "A zsh command fails there",
+            "A star needs a quote there",
         ):
-            got = dupcand.same_failure(old, text, ["--include"], self.ERROR)
-            self.assertIs(got, want, text)
+            new = line(text, "--include", self.ERROR)
+            self.assertFalse(dupcand.same_lines(old, new), text)
+            self.assertEqual(len(dupcand.groups([(1, old), (2, new)])), 1, text)  # listed
 
 
 class Labelled(unittest.TestCase):
@@ -547,9 +553,7 @@ class Labelled(unittest.TestCase):
     def got(self, kind: str, half: str, step: str) -> Score:
         rows = [p for p in self.pairs() if (p["kind"], p["half"]) == (kind, half)]
         steps = {
-            ("pitfall", "auto"): lambda a, b: dupcand.same_failure(
-                line(a["text"], ", ".join(a["triggers"]), a["evidence"]), b["text"], b["triggers"], b["evidence"]
-            ),
+            ("pitfall", "auto"): lambda a, b: dupcand.same_lines(line(a["text"]), line(b["text"])),
             ("pitfall", "listed"): lambda a, b: bool(
                 dupcand.groups(
                     [

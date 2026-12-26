@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from juno import config
-from juno.adapters import gate, knowledgetriggers, moveio, queues, store, triggervet
+from juno.adapters import forgotten, gate, knowledgetriggers, moveio, queues, store, triggervet
 from juno.cmd import fix, gateio, linkargs, write
 from juno.core import (
     candidates,
@@ -117,7 +117,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         if specs:
             new = linkline.with_links(new, specs, canon)
         res = gate.commit(cfg, seg, "knowledge", rel, new, src)
-    return gateio.report(res, "fact written to")
+        gone = forgotten.replaced(cfg, seg, res, old, new, src)
+    return gateio.report(res, "fact written to", gone)
 
 
 def triggers_check(cfg: config.Config, raw: str) -> list[str]:

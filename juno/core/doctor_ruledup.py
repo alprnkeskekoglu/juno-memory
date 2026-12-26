@@ -8,20 +8,30 @@ removing a rule takes the user's own words.
 
 from collections.abc import Collection, Mapping
 
-from juno.core import ruledup
-from juno.core.vaultfmt import rule_scope
+from juno.core import dupcand, ruledup
+from juno.core.vaultfmt import rule_entries, rule_scope
 
 Check = tuple[str, str, str]
 SHOWN = 5
 
 
 def duplicate_checks(
-    files: Mapping[str, str], preset: str, stopwords: Collection[str]
+    files: Mapping[str, str],
+    preset: str,
+    stopwords: Collection[str],
+    acks: str = "",
 ) -> list[Check]:
+    """`acks`: the record of pairs said to be different (`juno rule add --distinct`)."""
     found: list[str] = []
     for name, text in sorted(files.items(), key=lambda kv: (kv[0] != "global.md", kv[0])):
         scope = rule_scope(f"rules/{name}") or name
-        found += [f"{scope} {i} ~ {j}" for i, j in ruledup.pairs(text, preset, stopwords)]
+        said = [entry.text or "" for entry in rule_entries(text)]
+        acked = dupcand.parse_acks(acks, f"rules/{name}")
+        found += [
+            f"{scope} {i} ~ {j}"
+            for i, j in ruledup.pairs(text, preset, stopwords)
+            if dupcand.pair_key(said[i - 1], said[j - 1]) not in acked
+        ]
     if not found:
         return []
     more = f", and {len(found) - SHOWN} more" if len(found) > SHOWN else ""

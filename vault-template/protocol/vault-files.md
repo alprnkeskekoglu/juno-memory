@@ -1,6 +1,6 @@
 # Vault files: tickets, repo profiles, notes, knowledge, decisions, pitfalls, threads
 
-Part of [[core]]. Every write is a `juno` verb; Edit and Write on vault files are refused. Each verb scans for secrets and customer data, anchors `--evidence`, updates a near-duplicate instead of adding, respects its caps and prints a write id for `juno undo`.
+Part of [[core]]. Every write is a `juno` verb; Edit and Write on vault files are refused. Each verb scans for secrets and customer data, anchors `--evidence`, updates a line that says the same instead of adding, respects its caps and prints a write id for `juno undo`.
 
 ## Evidence
 `--evidence` is one of: words I typed or chose this segment (20+ characters, verbatim), or `repo:<name>` / `ticket:<KEY>` that this session touched. `decision` and `self` accept only my words.

@@ -5,7 +5,7 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate, ledgerio, queues, store
+from juno.adapters import forgotten, gate, ledgerio, queues, store
 from juno.cmd import fix, gateio, write
 from juno.cmd.write import Refused
 from juno.core import extract, fold, itemblock, mdscan, threadscan, writegate
@@ -84,20 +84,17 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
         lines, live = mdscan.rows(current), mdscan.live_rows(current)
         open_lines = [x for x in live if x.startswith("- ")]
         preset = write.preset(cfg)
-        if fold.fold(text, preset) in fold.fold("\n".join(open_lines), preset):
-            print("Juno: thread already open")
-            return 0
         near = threadscan.near_index(live, tags, text, preset)
         if near is not None:
-            line = threadscan.reword(lines[near], text)
-            if line == lines[near].rstrip():
+            if threadscan.open_already(lines[near], text, preset):
                 print("Juno: thread already open")
                 return 0
-            lines[near] = line
-            gate.commit(
-                cfg, seg, "thread", "threads.md", writegate.join(lines), f"segment {seg.seg8}"
-            )
-            print(f"Juno: near-duplicate thread updated in threads.md:\n{line}")
+            line = lines[near] = threadscan.reword(lines[near], text)
+            new, proof = writegate.join(lines), f"segment {seg.seg8}"
+            res = gate.commit(cfg, seg, "thread", "threads.md", new, proof)
+            gone = forgotten.replaced(cfg, seg, res, current, new, proof)
+            print(f"Juno: thread updated in threads.md:\n{line}")
+            gateio.replaced_note(gone)
             return 0
         if len(open_lines) >= MAX_LINES:
             raise Refused(

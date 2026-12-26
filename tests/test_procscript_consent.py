@@ -1,8 +1,10 @@
 """#133: whose word stores a script, on which machine it counts, and what is never written through."""
 
+import math
 import os
 import re
 import shutil
+import time
 import unittest
 
 from juno.adapters import procscripts, skillsync, store
@@ -54,11 +56,33 @@ class Consent(Case):
         ):  # fmt: skip
             self.refuse(text)
 
-    def test_later_words_take_it_back(self) -> None:
+    def test_whatever_is_typed_next_ends_it(self) -> None:
+        for later in ("no, do not accept the script after all", "hang on", "run the tests"):
+            sha = self.shown()
+            self.says(AGREE)
+            self.says(later)
+            out = self.refused("procedures", "script", "page", "--accept", sha, "--evidence", AGREE)
+            self.assertIn("one option being `page \u00b7 Accept the script`", out)
+
+    def test_the_words_serve_once(self) -> None:
         sha = self.shown()
-        self.says(AGREE, "pid1")
-        self.says("no, do not accept the script after all", "pid2")
+        self.says(AGREE)
+        self.script("--accept", sha, "--evidence", AGREE)
+        draft = procscripts.draft_path(self.cfg, "page")
+        self.assertFalse(os.path.exists(draft))
+        self.script("--remove", "--evidence", AGREE)
+        self.assertFalse(os.path.exists(draft))
+        out = self.refused("procedures", "script", "page", "--accept", sha, "--evidence", AGREE)
+        self.assertIn("no draft", out)
+        self.assertIn(sha, self.script())
         self.refused("procedures", "script", "page", "--accept", sha, "--evidence", AGREE)
+        self.assertFalse(self.in_vault())
+
+    def test_removing_a_stored_script_drops_a_newer_draft(self) -> None:
+        self.accepted()
+        self.script()
+        self.script("--remove", "--evidence", WORDS)
+        self.assertFalse(os.path.exists(procscripts.draft_path(self.cfg, "page")))
 
     def test_a_word_of_the_day_or_a_stop_since_accepts_nothing(self) -> None:
         self.refuse(
@@ -90,16 +114,14 @@ class Consent(Case):
             handle.write("draft")
         self.says(words)
         self.refused("procedures", "script", "page", "--accept", sha, "--evidence", words)
-        os.remove(other)
+        self.assertEqual(procscripts.alone_since(self.cfg, "page"), math.inf)
+        time.sleep(0.01)
+        os.remove(other)  # the earlier words may have meant that one
+        self.refused("procedures", "script", "page", "--accept", sha, "--evidence", words)
+        time.sleep(0.01)
+        self.says(words)
         self.script("--accept", sha, "--evidence", words)
         self.assertTrue(self.in_vault())
-
-    def test_a_script_stored_since_leaves_the_earlier_words_unclear(self) -> None:
-        self.accepted()
-        self.assertEqual(list(procscripts.other_drafts(self.cfg, "other")), ["page"])
-        stored = os.path.getmtime(self.vp("procedures/page.py"))
-        self.assertEqual(procscripts.other_drafts(self.cfg, "other")["page"], stored)
-        self.assertEqual(procscripts.other_drafts(self.cfg, "page"), {})
 
     def test_words_in_english_and_turkish_and_a_chosen_answer_accept_it(self) -> None:
         for n, text in enumerate((AGREE, "page \u00b7 beti\u011fi kabul ediyorum")):
@@ -145,7 +167,7 @@ class Machine(Case):
 
     def test_a_restored_vault_asks_once_and_needs_no_new_runs(self) -> None:
         self.accepted()
-        for name in ("procedures.json", "scripts/accepted.json", "scripts/page.py"):
+        for name in ("procedures.json", "scripts/accepted.json"):
             os.remove(os.path.join(self.cfg.state, name))
         skillsync.reconcile(self.cfg)
         self.assertFalse(self.exported())
@@ -158,7 +180,7 @@ class Machine(Case):
         self.accepted()
         path = procscripts.accepted_path(self.cfg)
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-        for text in ("{", "[]", '{"page": 1}'):
+        for text in ("{", "[]", '{"page": 1}', "[" * 200_000):
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(text)
             self.assertEqual(self.row()["script"], "unaccepted", text)

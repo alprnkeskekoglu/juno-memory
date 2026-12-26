@@ -49,6 +49,7 @@ from juno.core import (
     doctor_scope,
     doctor_tickets,
     doctor_topics,
+    dupcand,
     inject,
     jsonl,
     mdscan,
@@ -189,7 +190,10 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     )
     out += doctor_pinned.pinned_checks(rule_files, cfg.get_int("caps", "pinned_rules_chars"))
     out += doctor_ruledup.duplicate_checks(
-        rule_files, cfg.get_str("language", "preset"), cfg.language_list("stopwords")
+        rule_files,
+        cfg.get_str("language", "preset"),
+        cfg.language_list("stopwords"),
+        view.read(dupcand.ACK_FILE),
     )
     out += dv.budget_checks(
         view.read("core.md"),
@@ -250,7 +254,8 @@ def gotchas_cuts(
             continue
         items = [(n, x) for n, x in enumerate(mdscan.live_rows(body), 1) if x.startswith("- ")]
         cut = packfit.cut_lines(view, caps, name, "Gotchas")
-        found[name] = (len(cut), bool(consolidate.near_groups(items, preset)), ranked)
+        near = (consolidate.near_groups(items, preset, listed=x) for x in (False, True))
+        found[name] = (len(cut), any(near), ranked)
     return found
 
 

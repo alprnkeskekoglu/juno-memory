@@ -4,10 +4,11 @@ it, `--archive` included."""
 
 import os
 import time
+from collections import Counter
 
 from juno import config
 from juno.adapters import fs, gate
-from juno.core import mdscan, vaultfmt, writegate
+from juno.core import itemblock, mdscan, vaultfmt, writegate
 from juno.core.ledger import Segment
 
 ARCHIVE = "archive/decayed/forgotten-{month}.md"
@@ -72,3 +73,42 @@ def keep(
         refresh=refresh,
         model_check=False,
     )
+
+
+def whole(text: str, lines: list[str]) -> list[str]:
+    """The items of `text` that begin with these lines, each with all that belongs to it."""
+    found = itemblock.Items(mdscan.rows(text))
+    items: dict[str, str] = {}
+    for at in found.bullets():
+        items.setdefault(
+            found.lines[at], "\n".join(found.lines[slice(*found.span(at))]).rstrip("\n")
+        )
+    return [items.get(line, line) for line in lines]
+
+
+def replaced(
+    cfg: config.Config,
+    seg: Segment,
+    res: gate.Result,
+    old: str,
+    new: str,
+    evidence: str,
+    extra: dict[str, object] | None = None,
+    engine: bool = False,
+) -> list[str]:
+    """The bullets of `old` whose text the write `res` took out of the file, put in the archive as
+    `juno forget` does and undone with it. A line that only got another date or trigger is still
+    there. The entry holds the whole item: the lines below it may stay under the new words."""
+    if not res.changed:
+        return []
+    before, after = (
+        [x for x in mdscan.live_rows(text) if x.startswith("- ")] for text in (old, new)
+    )
+    said = {writegate.claim(line) for line in after}
+    gone = [x for x in (Counter(before) - Counter(after)) if writegate.claim(x) not in said]
+    if gone:
+        tail = f" · replaced {time.strftime('%Y-%m-%d')} · from {res.rel} · {res.id}"
+        kept = [itemblock.stamped(x, tail) for x in whole(old, gone)]
+        hidden = private(old)
+        keep(cfg, seg, "replace-archive", kept, evidence, res.id, extra, engine, not engine, hidden)
+    return gone

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from juno import config
-from juno.adapters import cardjob, gate, ledgerio, nativescan, queues
+from juno.adapters import cardjob, forgotten, gate, ledgerio, nativescan, queues
 from juno.adapters import env as envmod
 from juno.cmd import gateio, import_settle, project, write
 from juno.core import candidates, fold, nativememory, selfguard, selfmodel, writegate
@@ -78,6 +78,7 @@ def put_vault(
         if item.repo and new != old:
             new = writegate.set_field(new, "updated", day)
         res = gate.commit(cfg, seg, "import", rel, new, proof, run_cap=False, extra=extra)
+        gateio.replaced_note(forgotten.replaced(cfg, seg, res, old, new, proof, extra))
     return res.changed
 
 

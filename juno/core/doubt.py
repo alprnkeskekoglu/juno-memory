@@ -58,6 +58,14 @@ QUALIFIERS = {
         "first/last",
         "minimum min/maximum max",
         "only/unless except",
+        # commands and what they do: two of them are two facts, in whatever words the rest is
+        "install/uninstall/publish",
+        "read/write",
+        "import/export",
+        "push/pull",
+        "upload/download",
+        "create/delete",
+        "start/stop",
     ),
     "tr": (
         "once oncesi oncesinde onceden/sonra sonrasi sonrasinda sonradan",

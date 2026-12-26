@@ -1,11 +1,10 @@
 """Candidates for "this line teaches the same thing as that one" (#8).
 
-`pitfalldup` merges two pitfalls on its own only when they share most words or quote the same
-error. Rewordings share little text, and whether they teach one lesson is a judgement, so it is
-split: the session-end model names the existing line a new one repeats (by the id the prompt
-showed), and `related` / `related_self` check that the two have something in common, so a wrong
-answer cannot join lines that have nothing to do with each other. They cannot tell a repetition
-from a neighbour on the same subject; that part is the model's.
+The engine merges two pitfalls on its own only when their texts say the same (`sameline`).
+Rewordings share little text, and whether they teach one lesson is a judgement, so it is split:
+the session-end model names the existing line a new one repeats (by the id the prompt showed), and
+`related` / `related_self` check that the two have something in common and do not contradict each
+other. They cannot tell a repetition from a neighbour on the same subject; that part is the model's.
 
 `groups` lists what may be a duplicate among the lines already in the file, for `consolidate` and
 doctor: lines with the same specific trigger, or the same error once paths, quoted values and
@@ -19,13 +18,14 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from juno.core import (
-    doubt,
     fold,
     jsonl,
+    mdscan,
     patterns,
     pitfalldup,
     pitfallfmt,
     ruledup,
+    sameline,
     selfmodel,
     topics,
     writegate,
@@ -117,10 +117,14 @@ def specific_triggers(triggers: Iterable[str]) -> set[str]:
 def related(line: str, text: str, triggers: list[str], evidence: str, preset: str = "none") -> bool:
     """Whether the model's "same lesson" for a pitfall line and a new item may be believed: one
     specific trigger or one error in common; or a plain trigger (`zsh`, `kubectl`) together with
-    a word of the lesson itself, since a tool name alone joins every lesson about that tool."""
+    a word of the lesson itself, since a tool name alone joins every lesson about that tool. Two
+    lines of one frame are about one thing too, unless they contradict each other
+    (`sameline.contradicts`)."""
     have = pitfalldup.split(line)
-    if have is None:
+    if have is None or sameline.contradicts(have[0], text, preset):
         return False
+    if sameline.framed(have[0], text, preset):
+        return True
     old_text, old_triggers, old_evidence = have
     shared = {fold.fold(t, preset) for t in old_triggers} & {fold.fold(t, preset) for t in triggers}
     if specific_triggers(shared) or set(error_keys(old_evidence, preset)) & set(
@@ -131,43 +135,24 @@ def related(line: str, text: str, triggers: list[str], evidence: str, preset: st
     return bool(shared and (stems(old_text, preset) & stems(text, preset)) - names)
 
 
-def same_failure(
-    line: str, text: str, triggers: list[str], evidence: str, preset: str = "none"
-) -> bool:
-    """Whether the engine may merge the two on its own: most words shared, or one error message
-    quoted by both and a word of the lesson itself in common, which is no trigger, no word of the
-    evidence and no word of any lesson. Neither the same evidence without an error in it (a
-    prompt, a result) nor one error with one trigger joins two lessons, and two texts that differ
-    in a number, an opposite, a place or a negation (`doubt.differ`) stay two."""
-    have = pitfalldup.split(line) if line.startswith("- ") else None
-    if have is None:
-        return False
-    old_text, old_triggers, old_evidence = have
-    if pitfalldup.near_text(old_text, text, preset):
-        return not doubt.differ(old_text, text, preset)
-    old, new = (
-        "; ".join(p for p in proof.split("; ") if names_error(normalised(p, preset)))
-        for proof in (old_evidence, evidence)
-    )
-    if not pitfalldup.same_error(old, new, preset):
-        return False
-    named = stems(" ".join([*old_triggers, *triggers, old_evidence, evidence]), preset)
-    cues = ERROR_CUE_RE.findall(fold.fold(f"{old_text} {text}", preset))
-    common = stems(" ".join([*cues, *topics.GENERIC_TRIGGERS]), preset)
-    lesson = (stems(old_text, preset) & stems(text, preset)) - named - common
-    return bool(lesson) and not doubt.differ(old_text, text, preset)
-
-
 def same_lines(x: str, y: str, preset: str = "none") -> bool:
-    """`same_failure` for two lines of the file: the engine's own rule, so that no list calls two
-    lessons copies that a session end would keep apart."""
-    parts = pitfalldup.split(y) if y.startswith("- ") else None
-    return parts is not None and same_failure(x, *parts, preset)
+    """The engine's own rule for two pitfall lines: their texts say the same (`sameline`). One
+    error, one trigger or most words in common never join two lessons without a judgement; such a
+    pair is listed (`groups`). A line with a pattern keeps its text, so one that says more is no
+    copy of it."""
+    one, two = pitfallfmt.parse(x), pitfallfmt.parse(y)
+    return one is not None and two is not None and same_fields(one, two, preset)
+
+
+def same_fields(one: pitfallfmt.Fields, two: pitfallfmt.Fields, preset: str) -> bool:
+    found = sameline.compare(one.text, two.text, preset)
+    held = {"new": one, "old": two}.get(found)
+    return bool(found) and not (held and (held.guard or held.error))
 
 
 def pairs(text: str, preset: str = "none") -> list[tuple[int, int]]:
     """1-based file line numbers of every near-duplicate pair among the pitfall lines."""
-    rows = [(n, row) for n, row in enumerate(text.splitlines(), 1) if row.startswith("- ")]
+    rows = [(n, row) for n, row in enumerate(mdscan.live_rows(text), 1) if row.startswith("- ")]
     return [
         (a, b)
         for i, (a, x) in enumerate(rows)
@@ -186,34 +171,40 @@ def keeper(lines: Sequence[str]) -> tuple[int | None, bool]:
     return (held[0] if held else None), len(guarded) > 1
 
 
-def merge_command(ref: str, was: str, lines: Sequence[str]) -> str:
-    """The command that makes one lesson of the lines, ready to run; with a pattern on one of them
-    it keeps that line. `ref`: the quoted `<file>:<a>,<b>`; `was`: its `--was` arguments."""
+def merge_command(ref: str, was: str, lines: Sequence[str], preset: str = "none") -> str:
+    """The command that makes one lesson of the lines. With a pattern on one of them that line
+    stays, and the command is ready to run when it says all that the others say. `ref`: the quoted
+    `<file>:<a>,<b>`; `was`: its `--was` arguments."""
     index, several = keeper(lines)
     if several:
         return "several have a guard: keep the line that `juno guard list` shows as active"
-    text = '"<one new line>"' if index is None else shlex.quote(lines[index])
+    if index is None:
+        text = '"<one new line>"'
+    elif all(sameline.covers(text_of(lines[index]), text_of(x), preset) for x in lines):
+        text = shlex.quote(lines[index])
+    else:
+        text = f'"<line {index + 1} of these with its pattern, and what the others add>"'
     return f"juno fix --merge {ref} {was} --evidence E {text}"
 
 
 def find(
-    lines: Sequence[str],
-    text: str,
-    triggers: list[str],
-    evidence: str,
-    preset: str = "none",
-    skip: Collection[int] = (),
+    lines: Sequence[str], text: str, preset: str = "none", skip: Collection[int] = ()
 ) -> int | None:
-    """The first line that describes the same failure; `skip`: lines said to be another lesson."""
+    """The first line whose text says the same (`same_lines`); `skip`: lines said to be another
+    lesson."""
+    new = pitfallfmt.Fields(text, "", "", "")
     for index, row in enumerate(lines):
-        if index not in skip and same_failure(row, text, triggers, evidence, preset):
+        have = pitfallfmt.parse(row) if index not in skip else None
+        if have and same_fields(have, new, preset):
             return index
     return None
 
 
 def related_self(old: str, new: str, preset: str = "none") -> bool:
     """The same for two self lines: a word in common that is about the subject, and no opposite
-    words (`selfmodel.opposed`)."""
+    words (`selfmodel.opposed`, `sameline.contradicts`)."""
+    if sameline.contradicts(old, new, preset):
+        return False
     shared = stems(old, preset, SELF_FILLER) & stems(new, preset, SELF_FILLER)
     return bool(shared) and not selfmodel.opposed(old, new, preset)
 
@@ -264,7 +255,7 @@ def closest_self(
     rows = [
         (len(stems(entry.text, preset, SELF_FILLER) & wanted), entry.seen, entry.last, name, entry)
         for name, text in files.items()
-        for entry in (selfmodel.parse(x) for x in text.splitlines() if x.startswith("- "))
+        for entry in (selfmodel.parse(x) for x in mdscan.live_rows(text) if x.startswith("- "))
         if not entry.superseded
     ]
     kept: dict[str, tuple[str, str]] = {}

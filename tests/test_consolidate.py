@@ -58,7 +58,8 @@ class Consolidate(Base):
         before = self.get(REL)
         out = self.ok("consolidate", REL, "--section", "Gotchas")
         self.assertIn("lines 3, 11, 27", out)
-        self.assertEqual(out.count("group "), 1, out)
+        self.assertEqual(out.count("possible 1 (words)"), 1, out)
+        self.assertIn("no near-duplicate lines", out)  # none of them only repeats another
         for number, text in SAME.items():
             self.assertIn(f"{number}: {text}", out)
         self.assertEqual(self.get(REL), before)

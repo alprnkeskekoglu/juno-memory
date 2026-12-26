@@ -294,7 +294,8 @@ class Accept(ReplayCase):
         self.log(*self.failed(6))
         code, out = self.accept()
         self.assertEqual(code, 2)
-        self.assertIn("did not choose", out)
+        self.assertIn("latest word does not accept", out)
+        self.assertRegex(out, r"one option being `\w+ \u00b7 Accept the guard`")
         self.assertEqual(guardio.load(self.cfg), {})
 
     def test_outside_the_limits_it_is_refused_with_the_numbers(self) -> None:

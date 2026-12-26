@@ -2,7 +2,7 @@ from typing import Any
 
 from juno.adapters import prefsstate, queues
 from juno.adapters.learnkinds.base import Ctx, list_md, status_of, vault_text
-from juno.core import candidates, extract, ruledup, rulepolicy, topics, vaultfmt
+from juno.core import candidates, extract, rulepolicy, sameline, topics, vaultfmt
 from juno.core.errors import Refused
 from juno.core.textchecks import as_list
 
@@ -79,18 +79,15 @@ def rule_context(ctx: Ctx) -> extract.RuleContext:
 
 
 def restated(ctx: Ctx, cand: candidates.Item) -> bool:
-    """The candidate restates a rule of its own scope file in other words (#86)."""
+    """A rule of the candidate's own scope file already says all of it (#86). A rule that is only
+    alike stays a candidate: the user decides."""
     try:
         relpath = rulepolicy.parse_scope(str(cand.get("scope") or "")).relpath
     except Refused:
         return False
-    found = ruledup.find(
-        vaultfmt.rule_entries(vault_text(ctx.cfg, relpath)),
-        str(cand.get("rule") or ""),
-        ctx.seg.rules.preset,
-        ctx.cfg.language_list("stopwords"),
-    )
-    return found is not None
+    rule, preset = str(cand.get("rule") or ""), ctx.seg.rules.preset
+    entries = vaultfmt.rule_entries(vault_text(ctx.cfg, relpath))
+    return any(sameline.covers(entry.text or "", rule, preset) for entry in entries)
 
 
 def queue_rules(ctx: Ctx, items: list[object]) -> dict[str, int]:

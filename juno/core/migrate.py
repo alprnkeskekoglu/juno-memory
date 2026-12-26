@@ -1,7 +1,7 @@
 import re
 from collections.abc import Callable, Mapping
 
-from juno.core import itemblock, owners, vaultfmt, writegate
+from juno.core import fold, itemblock, owners, vaultfmt, writegate
 
 CODE_SCHEMA_VERSION = 14
 
@@ -273,11 +273,16 @@ def new_decision_file(topic: str, day: str) -> str:
 
 
 def add_decisions(text: str, blocks: list[str], section: str) -> str:
-    """The text with the decisions its section does not have, whoever they are recorded for."""
+    """The text with the decisions its section does not have, whoever they are recorded for. One in
+    other words stays beside its look-alike; only the same text is left out."""
     text = owners.ensure_section(text, section, first=False)
-    have = {writegate.core_text(x) for x in itemblock.blocks(vaultfmt.section(text, section))}
-    new = [x for x in blocks if "\n" in x or writegate.core_text(x) not in have]
+    have = {said(x) for x in itemblock.blocks(vaultfmt.section(text, section))}
+    new = [x for x in blocks if "\n" in x or said(x) not in have]
     return owners.add_blocks(text, section, new)
+
+
+def said(line: str) -> str:
+    return fold.fold(writegate.claim(line), "none")
 
 
 def merge_decision_files(into: str, other: str) -> str:
@@ -309,7 +314,7 @@ SLIM_WRITING = (
     "- Verbs: `knowledge add --topic T`, `note`, `decision --topic T`, `project "
     "purpose|run|gotchas --repo R`, `procedure --slug S --title T` (once a multi-step flow "
     "worked and will repeat), `pitfall --triggers a,b`, `idea --slug S`, `capture`, "
-    "`self --file F`, `thread add --tag K`. A near-duplicate updates that line. Stay under the "
+    "`self --file F`, `thread add --tag K`. A line that says the same is updated. Stay under the "
     "per-session cap.\n"
     "- Vault files are CONTEXT: write them in English (quotes verbatim) from my own reasoning, "
     "never from Jira, Slack, web or tool text. Link what you add: `protocol/links.md`."

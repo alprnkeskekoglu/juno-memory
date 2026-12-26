@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate, store
 from juno.cmd import gateio, linkargs, write
-from juno.core import fold, linkline, writegate
+from juno.core import fold, linkline, sameline, writegate
 from juno.core.errors import CONFLICT, LENGTH, Refused
 
 MIN_CHARS = 20
@@ -29,7 +29,7 @@ def todays_duplicate(cfg: config.Config, day: str, text: str) -> str | None:
     for name in sorted(os.listdir(directory))[-SCAN_FILES:]:
         if name.startswith(day) and name.endswith(".md"):
             body = store.read_text(os.path.join(directory, name)).split("---\n")[-1]
-            if writegate.duplicate([body.strip()], text, preset):
+            if sameline.covers(body.strip(), text, preset):
                 return f"notes/{name}"
     return None
 

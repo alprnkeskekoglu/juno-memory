@@ -29,6 +29,7 @@ class Result:
     id: str | None
     rel: str
     changed: bool
+    notes: tuple[str, ...] = ()  # what else the user should hear about the write
 
 
 def prefixes(cfg: config.Config) -> list[str]:
@@ -301,7 +302,7 @@ def commit(
     if rel == "pitfalls.md":
         from juno.adapters import guardio  # late: pitfalls only
 
-        guardio.follow(cfg, old, new_text)
+        return Result(wid, rel, True, tuple(guardio.follow(cfg, old, new_text, verb == "undo")))
     return Result(wid, rel, True)
 
 

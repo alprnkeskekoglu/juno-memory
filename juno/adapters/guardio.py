@@ -1,13 +1,16 @@
 """`<state>/guards.json`: which guards the user accepted, and the check before a Bash call (#119).
 
 Per pitfall name: `status` (`active`, `off`, or `candidate` once a changed line was noticed), `sha`
-and `text` (hashes of the accepted pattern and lesson), `t` (when it became active), `windows` (the
-times it was active, which a replay leaves out), the `replay` counts it was accepted with, and
+and `text` (hashes of the accepted pattern and lesson), `t` (when it became active), `used` (when
+the user's words last served, for an acceptance or `off`), `windows` (the times it was active,
+which a replay leaves out), `back` (a write ended it, `juno undo` may bring it back), the `replay`
+counts it was accepted with, and
 counts: commands it `denied`, denied ones that were `resent`,
 and commands that `passed` because it had denied often enough. Never a command, an error text or
 the pattern itself."""
 
 import contextlib
+import copy
 import json
 import os
 import sys
@@ -56,7 +59,10 @@ def update(
     store.state_dir(cfg)
     with fs.locked(path(cfg) + ".lock", timeout):
         records = load(cfg)
+        before = copy.deepcopy(records)
         change(records)
+        if records == before:
+            return
         text = json.dumps({"v": VERSION, "guards": records}, indent=1, sort_keys=True) + "\n"
         fs.atomic_write(path(cfg), text.encode("utf-8"), 0o600)
 
@@ -73,6 +79,7 @@ def activate(
             "sha": guards.sha(row.pattern),
             "text": guards.sha(row.text),
             "t": stamp,
+            "used": stamp,
             "windows": [*guardrecord.closed(old, stamp), [stamp, None]][-WINDOWS:],
             "replay": replay,
             "denied": 0,
@@ -86,12 +93,7 @@ def activate(
 def turn_off(cfg: config.Config, row: guards.Row, now: float | None = None) -> None:
     stamp = round(time.time() if now is None else now, 3)
 
-    def change(records: dict[str, guards.Record]) -> None:
-        record = records.get(row.name)
-        if record is not None:
-            record.update(status=guards.OFF, windows=guardrecord.closed(record, stamp))
-
-    update(cfg, change)
+    update(cfg, lambda records: guardrecord.off(records, row, stamp))
 
 
 def change_all(
@@ -120,16 +122,25 @@ def sync(cfg: config.Config, now: float) -> None:
     change_all(cfg, lambda records: guardrecord.settle(records, lines, now))
 
 
-def follow(cfg: config.Config, before: str, after: str) -> None:
-    """After a write of Juno to pitfalls.md: the acceptance goes along with its line. When the
-    state cannot be written nothing goes along, and the line is a candidate again."""
-    preset = cfg.get_str("language", "preset")
+def follow(cfg: config.Config, before: str, after: str, undo: bool = False) -> list[str]:
+    """After a write of Juno to pitfalls.md: end the acceptance of each lesson or pattern it
+    changed, and say so. The file is written by then, so the write stands whatever happens; an
+    acceptance that could not be ended counts for no line that differs from it."""
     try:
+        preset = cfg.get_str("language", "preset")
         old, new = guards.lines(before, preset), guards.lines(after, preset)
-        now = time.time()
-        change_all(cfg, lambda records: guardrecord.carry(records, old, new, now))
-    except (OSError, TimeoutError) as exc:
+        now = round(time.time(), 3)
+
+        def change(records: guardrecord.Records) -> guardrecord.Records:
+            return guardrecord.after_write(records, old, new, now, undo)
+
+        records = load(cfg)
+        notes = guardrecord.notes(records, change(records), old, new)
+        change_all(cfg, change)
+        return notes
+    except Exception as exc:
         store.log_error(cfg, "guards", exc)
+        return []
 
 
 def count(cfg: config.Config, keys: list[str], field: str) -> None:

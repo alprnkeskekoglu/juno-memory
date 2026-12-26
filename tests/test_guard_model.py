@@ -3,11 +3,14 @@ for this very lesson, is listed as active, and `guard off` stops it."""
 
 import contextlib
 import io
+import json
+import os
 import random
 import unittest
+from unittest import mock
 
 from juno.adapters import guardio, store, writelog
-from juno.core import dupcand, extract_place, guards, patterns, pitfallfmt
+from juno.core import dupcand, extract_place, guardrecord, guards, patterns, pitfallfmt, topics
 from tests.support.guardcase import PATTERN, TEXT, WRONG, GuardCase, activate, pitfall
 from tests.support.write import WriteCase
 
@@ -45,15 +48,13 @@ class Vault(WriteCase, GuardCase):
 
 
 class Model(Vault):
-    """`roots`: the lessons a line comes from, as far as Juno's own verbs say so. `yes`: what the
-    user accepted, as (lesson, pattern)."""
+    """`yes`: what the user accepted and did not turn off since, as (lesson, pattern)."""
 
     def runTest(self) -> None:
         pass
 
     def start(self, seed: int) -> None:
         self.random, self.calls, self.made = random.Random(seed), 0, 0
-        self.roots: dict[str, set[str]] = {}
         self.yes: set[tuple[str, str]] = set()
         self.log: list[str] = []
 
@@ -72,22 +73,21 @@ class Model(Vault):
     def add(self) -> None:
         text, pattern = self.text(), self.pattern()
         guard = [f"--guard={pattern}"] if pattern else []
-        if self.verb("pitfall", "--evidence", SAID, *guard, text):
-            self.roots[text] = {text}
+        self.verb("pitfall", "--evidence", SAID, *guard, text)
 
     def accept(self) -> None:
         rows = [r for r in self.rows() if r.status == guards.CANDIDATE]
         if rows:
             row = self.random.choice(rows)
             guardio.activate(self.cfg, row, {"failed": 6, "succeeded": 0})
-            self.yes |= {(root, row.pattern) for root in self.roots[row.text]}
+            self.yes.add((row.text, row.pattern))
             self.log.append(f"  accept {row.text} {row.pattern}")
 
     def off(self) -> None:
         if rows := self.rows():
             row = self.random.choice(rows)
             self.verb("guard", "off", row.name)
-            self.yes -= {(root, row.pattern) for root in self.roots[row.text]}
+            self.yes = {(text, pattern) for text, pattern in self.yes if text != row.text}
             self.assertNotIn((row.text, row.pattern), self.active(), "off did not stop it")
 
     def forget(self) -> None:
@@ -102,8 +102,7 @@ class Model(Vault):
             if self.random.random() < 0.5:
                 new = old._replace(text=self.text())
             line = pitfallfmt.render(new)
-            if self.verb("fix", *self.at(old.text), "--evidence", SAID, line):
-                self.roots.setdefault(new.text, set()).update(self.roots[old.text])
+            self.verb("fix", *self.at(old.text), "--evidence", SAID, line)
 
     def merge(self) -> None:
         if len(lines := self.lines()) > 1:
@@ -112,9 +111,7 @@ class Model(Vault):
             guard = self.random.choice([one.guard, two.guard])
             line = pitfallfmt.render(one._replace(text=text, guard=guard))
             where = self.at(one.text, two.text)
-            if self.verb("fix", "--merge", *where, "--evidence", SAID, line):
-                brought = [x for x in (one, two) if x.guard == guard]
-                self.roots.setdefault(text, set()).update(*(self.roots[x.text] for x in brought))
+            self.verb("fix", "--merge", *where, "--evidence", SAID, line)
 
     def session_end(self) -> None:
         text, guard = self.text(), self.random.choice(list(FORMS))
@@ -129,7 +126,6 @@ class Model(Vault):
             before, [item], "some words of evidence", "1234abcd", "2026-01-02", shown, (),
             patterns.search, lambda raw: guard,
         )  # fmt: skip
-        self.roots.setdefault(text, {text})
         if new:
             self.put("pitfalls.md", new)
             guardio.follow(self.cfg, before, new)
@@ -146,12 +142,10 @@ class Model(Vault):
             self.verb("undo", self.random.choice(ids[-3:]))
 
     def by_hand(self) -> None:
-        """No verb sees it, so a line with a new text is a new lesson."""
         lines = [f for _, f in self.lines()]
         kind = self.random.choice(["text", "guard", "delete", "new"])
         at = self.random.randrange(len(lines)) if lines else 0
         text = self.text()
-        self.roots[text] = {text}
         if kind == "new" or not lines:
             lines.append(Fields(text, "-", "e; segment 1234abcd", "2026-01-02", self.pattern()))
         elif kind == "text":
@@ -175,9 +169,7 @@ class Model(Vault):
             why = self.denied(f"{form} {self.calls}", session_id=f"s-{self.calls}")
             denying |= {(text, pattern) for text in texts if text in why}
         self.assertEqual(denying, self.active(), "what denies and what is listed differ")
-        for text, pattern in denying:
-            accepted = {root for root in self.roots[text] if (root, pattern) in self.yes}
-            self.assertTrue(accepted, f"{text} {pattern} denies and was never accepted")
+        self.assertLessEqual(denying, self.yes, "it denies and was not accepted as it stands")
 
 
 SEEDS = 40
@@ -252,23 +244,69 @@ class Follow(Vault):
         self.ok("pitfall", f"--guard={PATTERN}", self.OTHER)
         self.nothing_denies()
 
-    def test_a_reworded_lesson_keeps_it_through_fix_and_undo(self) -> None:
-        self.accepted()
-        old = guardio.load(self.cfg).popitem()[1]
-        wid = self.wid(self.ok("fix", *self.at(TEXT), pitfall(TEXT + ", also in a loop")))
-        self.assertEqual(self.active(), {(TEXT + ", also in a loop", PATTERN)})
-        self.assertIn("also in a loop", self.denied(WRONG))
-        (record,) = guardio.load(self.cfg).values()
-        self.assertEqual(record["windows"], old["windows"])
-        self.assertEqual(self.juno("undo", wid)[0], 0)
-        self.assertEqual(self.active(), {(TEXT, PATTERN)})
+    def undone(self, out: str) -> str:
+        code, back = self.juno("undo", self.wid(out))
+        self.assertEqual(code, 0, back)
+        return back
 
-    def test_only_the_case_changed(self) -> None:
+    def test_a_reworded_lesson_ends_it_and_undo_brings_it_back(self) -> None:
+        for new in (TEXT + ", also in a loop", "Never deploy on a Friday afternoon", TEXT.upper()):
+            with self.subTest(new):
+                self.accepted()
+                out = self.ok("fix", *self.at(TEXT), pitfall(new))
+                name = topics.pitfall_name(new, "multi")
+                self.assertIn("is no longer active", out)
+                self.assertIn(f"`juno guard accept {name}`", out)
+                self.nothing_denies()
+                back = self.undone(out)
+                self.assertIn("is active again", back)
+                self.assertEqual(self.active(), {(TEXT, PATTERN)})
+                (record,) = [r for r in guardio.load(self.cfg).values() if r["status"] == "active"]
+                (start, end), (again, still) = guardrecord.windows(record)[-2:]
+                self.assertTrue(start <= (end or 0) <= again)
+                self.assertIsNone(still)
+                self.assertTrue(self.denied(WRONG, session_id=f"back-{name}"))
+                guardio.turn_off(self.cfg, self.rows()[0])
+
+    def test_so_do_a_changed_pattern_and_a_merge(self) -> None:
         self.accepted()
-        self.ok("fix", *self.at(TEXT), pitfall(TEXT.upper()))
-        self.assertEqual(self.active(), {(TEXT.upper(), PATTERN)})
-        self.put("pitfalls.md", pitfall() + "\n")  # by hand
+        out = self.ok("fix", *self.at(TEXT), pitfall(guard="--exclude=x"))
+        self.assertIn("is no longer active", out)
         self.nothing_denies()
+        self.assertIn("is active again", self.undone(out))
+        self.accepted(pitfall(self.OTHER, guard=""))
+        out = self.ok("fix", "--merge", *self.at(TEXT, self.OTHER), pitfall(TEXT + " or a dir"))
+        self.assertIn(f"accept {topics.pitfall_name(TEXT + ' or a dir', 'multi')}`", out)
+        self.nothing_denies()
+
+    def test_new_triggers_evidence_or_a_date_change_nothing(self) -> None:
+        self.accepted()
+        old = guardio.load(self.cfg)
+        out = self.ok("fix", *self.at(TEXT), pitfall(triggers="zsh,glob", error="no matches found"))
+        self.assertNotIn("guard", out)
+        self.assertEqual(self.active(), {(TEXT, PATTERN)})
+        self.assertEqual(guardio.load(self.cfg), old)
+
+    def test_off_in_between_holds_after_an_undo(self) -> None:
+        self.accepted()
+        out = self.ok("fix", *self.at(TEXT), pitfall(TEXT + " at all"))
+        (row,) = self.rows()
+        self.assertEqual(self.juno("guard", "off", row.name)[0], 0)
+        self.assertNotIn("active again", self.undone(out))
+        self.nothing_denies()
+
+    def test_only_an_undo_brings_it_back(self) -> None:
+        self.accepted()
+        self.ok("fix", *self.at(TEXT), pitfall(TEXT + " at all"))
+        self.ok("fix", *self.at(TEXT + " at all"), pitfall())
+        self.nothing_denies()
+
+    def test_the_session_end_run_says_so_too(self) -> None:
+        self.accepted()
+        before = self.get("pitfalls.md")
+        found = guardio.follow(self.cfg, before, before.replace(TEXT, TEXT + " at all"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("is no longer active", found[0])
 
     def test_a_lesson_that_stood_there_before_takes_nothing_over(self) -> None:
         self.accepted(pitfall(self.OTHER, guard=""))
@@ -276,12 +314,22 @@ class Follow(Vault):
         self.ok("fix", "--merge", *self.at(TEXT, self.OTHER), line)
         self.nothing_denies()
 
-    def test_a_guard_turned_off_stays_off_when_it_is_reworded(self) -> None:
+    def test_a_broken_state_never_makes_the_write_fail(self) -> None:
+        """The file is written by then: a verb that fails would say that nothing was."""
+        deep = "[" * 200_000 + "]" * 200_000
+        record = {"status": "active", "sha": guards.sha(PATTERN), "text": guards.sha(TEXT)}
+        odd = {"v": 1, "guards": {"a": {**record, "windows": [[1, 2, 3], "x"], "replay": [[]]}}}
+        for n, text in enumerate((deep, f'{{"v": 1, "guards": {deep}}}', json.dumps(odd))):
+            self.accepted()
+            with open(guardio.path(self.cfg), "w", encoding="utf-8") as handle:
+                handle.write(text)
+            self.ok("fix", *self.at(TEXT), pitfall(f"{TEXT} {n}"))
+            self.assertIn(f"{TEXT} {n}", self.get("pitfalls.md"))
         self.accepted()
-        guardio.turn_off(self.cfg, self.rows()[0])
-        self.ok("fix", *self.at(TEXT), pitfall(TEXT + " at all"))
-        (row,) = self.rows()
-        self.assertEqual((row.status, row.why), (guards.CANDIDATE, "turned off"))
+        with mock.patch.object(guardrecord, "after_write", side_effect=KeyError("x")):
+            self.ok("fix", *self.at(TEXT), pitfall(TEXT + " again"))
+        self.nothing_denies()
+        self.assertIn("KeyError", store.read_text(os.path.join(self.cfg.state, "hook-errors.log")))
 
     def test_a_file_that_is_hidden_for_a_while_ends_nothing(self) -> None:
         self.accepted()

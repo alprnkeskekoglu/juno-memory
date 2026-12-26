@@ -13,7 +13,7 @@ Q1 = "I would rather ship the small fix today and refactor the module next week"
 Q2 = "again: ship the small fix first, the refactor can wait until next week"
 Q3 = "no, do the full refactor now, the small fix only hides the real problem"
 TEXT = "Prefers the small fix now over the refactor when time is short"
-TEXT2 = "Prefers the small fix now over the refactor when time is short today"
+TEXT2 = "Always prefers small fixes over the refactor when time is short"
 NEW = "Wants the full refactor before any small fix is shipped"
 
 

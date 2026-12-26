@@ -363,7 +363,7 @@ RESTATED = "Run make lint before committing"
 
 
 class NearDuplicateRuleCandidates(ExtractCase):
-    """#86: a candidate that restates a rule of its own scope file in other words is dropped as
+    """#86: a candidate that restates a rule of its own scope file in the same words is dropped as
     a duplicate, not queued as a new rule."""
 
     QUOTE = "always run make lint before you commit"
@@ -372,7 +372,7 @@ class NearDuplicateRuleCandidates(ExtractCase):
         self.start(self.QUOTE)
         self.write(
             "rules/global.md",
-            '- 2026-01-01 · Always run make lint before every commit · src: user abcd1234 · "x"\n',
+            '- 2026-01-01 · Always run the make lint before committing · src: user abcd1234 · "x"\n',
         )
         row = self.ext(rules=[{"rule": RESTATED, "scope": "global", "quote": self.QUOTE}])
         self.assertEqual((row["rules"]["duplicate"], row["rules"]["queued"]), (1, 0))

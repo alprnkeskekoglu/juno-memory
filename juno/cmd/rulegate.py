@@ -12,7 +12,7 @@ import os
 from juno import config
 from juno.adapters import forgotten, fs, gate, writelog
 from juno.cmd import write
-from juno.core import emptyfile, rulehistory, topics
+from juno.core import dupcand, emptyfile, ruledup, rulehistory, topics
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry
 
@@ -89,3 +89,17 @@ def append(
 
 def note(res: gate.Result) -> str:
     return f" (write {res.id}; revert with `juno undo {res.id}`)" if res.id else ""
+
+
+def apart(
+    cfg: config.Config, seg: Segment, parent: gate.Result, before: str, rule: str, quote: str
+) -> None:
+    """Record that `rule` is another rule than those like it, as `juno fix --distinct` does, so
+    that doctor does not list them; linked to the rule write."""
+    alike = ruledup.alike(before, rule, write.preset(cfg), cfg.language_list("stopwords"))
+    old = new = gate.read(cfg, dupcand.ACK_FILE)
+    fields = {"t": write.today(), "evidence": quote}
+    for text in alike:
+        new = dupcand.add_acks(new, parent.rel, [text, rule], fields)
+    if new != old:
+        commit(cfg, seg, "distinct", dupcand.ACK_FILE, new, quote, link=parent.id)

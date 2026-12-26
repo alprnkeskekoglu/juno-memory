@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import forgotten, gate
 from juno.cmd import backlog, gateio, write
 from juno.core import mdscan, rulepolicy, runtimeblock, vaultfmt, writegate
 from juno.core.errors import CAP, FORMAT, MISSING, USAGE, Refused
@@ -61,7 +61,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         if new != old:
             new = writegate.set_field(new, "updated", day)
         res = gate.commit(cfg, seg, "project", rel, new, evidence)
-    return gateio.report(res, "profile line written to")
+        gone = forgotten.replaced(cfg, seg, res, old, new, evidence)
+    return gateio.report(res, "profile line written to", gone)
 
 
 def do_runtime(

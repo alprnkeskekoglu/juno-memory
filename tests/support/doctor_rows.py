@@ -258,14 +258,14 @@ def same_error_pitfalls(case: WriteCase) -> None:
 
 def twin_text_pitfalls(case: WriteCase) -> None:
     line = "- {} of the shop export · triggers: export · evidence; segment a · 2026-11-01\n"
-    case.put("pitfalls.md", line.format(GLOB_A) + line.format(GLOB_A + " twice"))
+    case.put("pitfalls.md", line.format(GLOB_A) + line.format("Always " + GLOB_A))
 
 
 def guarded_pitfalls(*guards: str) -> Setup:
     """Near-duplicate pitfalls, one per guard; an empty one has none."""
 
     def setup(case: WriteCase) -> None:
-        texts = (f"{GLOB_A} of the shop export", f"{GLOB_A} twice of the shop export")
+        texts = (f"{GLOB_A} of the shop export", f"{GLOB_A} of shop exports")
         rows = [
             f"- {text} · triggers: export{f' · guard: {g}' if g else ''} · evidence; segment a "
             "· 2026-11-01\n"

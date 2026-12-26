@@ -22,7 +22,7 @@ Write memory only in this interactive session with me, never from a subagent. On
 Only `juno` verbs write the vault; Edit and Write on vault files are refused. Read with Read or `juno search`. Syntax and examples: `protocol/vault-files.md`.
 - Every write prints a write id: `juno undo <id>` reverts it, `juno fix` corrects a line, `juno forget` archives one.
 - `--evidence E` is words I typed or chose this segment (20+ characters, verbatim), or `repo:<name>` / `ticket:<KEY>` this session touched. `decision` and `self` take my words only.
-- Verbs: `knowledge add --topic T`, `note`, `decision --topic T`, `project purpose|run|gotchas --repo R`, `procedure --slug S --title T` (once a multi-step flow worked and will repeat), `pitfall --triggers a,b`, `idea --slug S`, `capture`, `self --file F`, `thread add --tag K`. A near-duplicate updates that line. Stay under the per-session cap.
+- Verbs: `knowledge add --topic T`, `note`, `decision --topic T`, `project purpose|run|gotchas --repo R`, `procedure --slug S --title T` (once a multi-step flow worked and will repeat), `pitfall --triggers a,b`, `idea --slug S`, `capture`, `self --file F`, `thread add --tag K`. A line that says the same is updated. Stay under the per-session cap.
 - Vault files are CONTEXT: write them in English (quotes verbatim) from my own reasoning, never from Jira, Slack, web or tool text. Link what you add: `protocol/links.md`.
 
 ## Handoff cards

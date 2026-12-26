@@ -8,7 +8,8 @@ procedure scriptable. "The same way" is the step's own command with any value fo
 
 The text is a pure function of the steps. That is the check of a stored script too: it is good
 when Juno would write the very same bytes for the steps as they are now, so an edited step, a
-changed file or a forged sha never reaches the skill folder.
+changed file or a forged sha never reaches the skill folder. What the text around the steps and the
+other steps say about them is read in `core/stepref.py`.
 """
 
 import re
@@ -17,7 +18,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
-from juno.core import cmdlocal, cmdseq, procmatch, procrun, skillfmt
+from juno.core import cmdlocal, cmdseq, procmatch, procrun, skillfmt, stepref
 
 LEAST, RUNS = 3, 3
 MANY = 50  # ways to give the arguments their values that are followed
@@ -80,23 +81,6 @@ def option_from_value(token: Token) -> bool:
     """`-<what>` lets the value choose the option; `--size=<n>` does not."""
     text = token[0][0] if token else ""
     return text.startswith("-") and len(token) > 1 and "=" not in text
-
-
-def steps_of(body: str) -> list[str]:
-    """The numbered steps, each with the lines that belong to it: all up to the next step, and
-    after the last one those that follow directly or are indented. A step with such lines is never
-    scripted: they may hold a condition ("over 2 MB, stop and ask") for the steps below it."""
-    steps = procrun.steps_of(body)
-    found = procrun.STEPS_RE.search(body)
-    number, open_ = 0, False
-    for line in (found.group(1) if found else body).split("\n"):
-        if procrun.STEP_RE.match(line):
-            number, open_ = number + 1, True
-        elif not line.strip():
-            open_ = False
-        elif number and (number < len(steps) or open_ or line[0].isspace()):
-            steps[number - 1] += "\n" + line
-    return steps
 
 
 def bare(step: str) -> bool:
@@ -232,15 +216,21 @@ def agree(choices: Sequence[Sequence[Mapping[str, str]]]) -> bool:
 
 # which steps
 
+steps_of = stepref.steps_of
+
 
 def windows(steps: Sequence[str]) -> list[Span]:
-    """Every run of `LEAST` or more steps in a row that a script may take, longest first."""
+    """Every run of `LEAST` or more steps in a row that a script may take, longest first: none
+    when other text stands with the steps, and none that a step outside of it speaks of."""
+    if isinstance(steps, stepref.Steps) and steps.why:
+        return []
+    meant = stepref.ended(steps)
     found = [None if held(s) else command_of(s) for s in steps]
     out = []
     for size in range(len(steps), LEAST - 1, -1):
         for i in range(len(steps) - size + 1):
             some = [f for f in found[i : i + size] if f]
-            if len(some) == size:
+            if len(some) == size and stepref.free(i + 1, i + size, meant):
                 out.append(Span(i + 1, i + size, tuple(some)))
     return out
 
@@ -280,19 +270,25 @@ change its steps, never this file.
 
 Prints one JSON object. `ok` is true when every command exited with 0. Otherwise the exit code is
 1, `reason` says why, and `command` is the number of the command that stopped it. No command runs
-in a shell, and an argument is never read as an option.
+in a shell, and an argument is never read as an option. One that runs too long is ended with
+everything it started, and so is one that runs when this script is told to stop.
 """
 
 import argparse
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 
 OUTSIDE = re.compile(r"PATTERN")
 LIMIT = SECONDS  # for one command
 TAIL = 2000  # characters of a command's output that are shown
+SIGNALS = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP]
+LOADS = NUMBERS  # commands that run the files they are given, so none from elsewhere, and their
+# arguments
 
 
 def commands(value):
@@ -302,6 +298,7 @@ BODY = """    ]
 
 
 def end(ok, **more):
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)  # one answer
     print(json.dumps({"ok": ok, **more}))
     sys.exit(0 if ok else 1)
 
@@ -315,7 +312,64 @@ def outside(argument):
     return OUTSIDE.search(argument) or OUTSIDE.search(argument.partition("=")[2])
 
 
+def absolute(argument):
+    return any(text[:1] in ("/", "~") for text in (argument, argument.partition("=")[2]))
+
+
+class Stop(Exception):
+    pass
+
+
+running = []
+
+
+def kill(child):
+    try:
+        os.killpg(child.pid, signal.SIGKILL)  # it leads a group of its own
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def stop(number, frame):
+    for child in running:
+        kill(child)
+    raise Stop()
+
+
+def run(argv):  # (exit code, output); None for the code when it ran too long
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)  # none between start and `running`
+    try:
+        child = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, held),
+        )
+        running.append(child)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+    try:
+        output = child.communicate(timeout=LIMIT)[0]
+    except subprocess.TimeoutExpired:
+        kill(child)
+        return None, b""
+    running.remove(child)
+    return child.returncode, output
+
+
 def main():
+    for number in SIGNALS:
+        if signal.getsignal(number) != signal.SIG_IGN:  # nohup
+            signal.signal(number, stop)
+    try:
+        work()
+    except Stop:
+        end(False, reason="stopped from outside")
+
+
+def work():
     parser = Parser(allow_abbrev=False)
     for name in ARGUMENTS:
         parser.add_argument("--" + name, required=True)
@@ -325,10 +379,15 @@ def main():
             detail = "--" + name + " is empty, an option, a file of options, an address, a device"
             end(False, reason="bad arguments", detail=detail + " or a path through `..`")
     todo = commands(value)
-    for argv in todo:
+    for number, argv in enumerate(todo, 1):
         words = ("true", "false") if argv[0].endswith("tsc") else ()
+        for name in LOADS.get(number, ()):
+            if absolute(value[name]):
+                detail = "--" + name + " is an absolute path to files that command {} would run"
+                end(False, reason="bad arguments", detail=detail.format(number))
         for argument in argv[1:]:
-            if outside(argument) or argument.lower() in words:
+            far = number in LOADS and absolute(argument)
+            if far or outside(argument) or argument.lower() in words:
                 end(False, reason="bad arguments", detail="not taken: " + argument)
     for argv in todo:
         if shutil.which(argv[0]) is None:
@@ -336,22 +395,16 @@ def main():
     shown = []
     for number, argv in enumerate(todo, 1):
         try:
-            done = subprocess.run(
-                argv,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                timeout=LIMIT,
-            )
-        except subprocess.TimeoutExpired:
-            reason = "command {} ran longer than {} seconds".format(number, LIMIT)
-            end(False, reason=reason, command=number, argv=argv)
+            code, output = run(argv)
         except OSError as error:
             reason = "command {} could not start".format(number)
             end(False, reason=reason, command=number, argv=argv, detail=str(error))
-        text = done.stdout.decode("utf-8", "replace")[-TAIL:]
-        if done.returncode != 0:
-            reason = "command {} exited with {}".format(number, done.returncode)
+        if code is None:
+            reason = "command {} ran longer than {} seconds".format(number, LIMIT)
+            end(False, reason=reason, command=number, argv=argv)
+        text = output.decode("utf-8", "replace")[-TAIL:]
+        if code != 0:
+            reason = "command {} exited with {}".format(number, code)
             end(False, reason=reason, command=number, argv=argv, output=text)
         shown.append(text)
     end(True, output=shown)
@@ -368,7 +421,13 @@ def literal(token: Token) -> str:
 
 def text_of(span: Span) -> str:
     rows = [f"        [{', '.join(map(literal, f.tokens))}],\n" for f in span.commands]
+    loads = {
+        n: list(f.names)
+        for n, f in enumerate(span.commands, 1)
+        if cmdlocal.loads([sample(t) for t in f.tokens])
+    }
     head = HEAD.replace("PATTERN", cmdlocal.OUTSIDE_RE.pattern).replace("SECONDS", str(LIMIT))
+    head = head.replace("NUMBERS", repr(loads))
     return head + "".join(rows) + BODY.replace("ARGUMENTS", repr(names_of(span)))
 
 

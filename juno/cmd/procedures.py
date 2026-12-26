@@ -168,7 +168,8 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
         if r["script"]:
             marks.append(f"script {r['script']}")
         elif r["scriptable"] and r["state"] != "archived":
-            marks.append(f"scriptable (steps {r['scriptable'][0]} to {r['scriptable'][-1]})")
+            some = f"steps {r['scriptable'][0]} to {r['scriptable'][-1]}"
+            marks.append(f"scriptable ({some}): `juno procedures script {r['slug']}`")
         if r["propose_archive"]:
             marks.append(f"archive it? {r['propose_archive']}")
         if r["missing"]:
