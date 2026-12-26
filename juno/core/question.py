@@ -21,6 +21,8 @@ ASK_PHRASES_TR = tuple(
         "ne kadar sureyle", "ne kadar suredir", "ne kadar sure", "ne kadar sik", "ne kadar",
         "ne zamandan", "ne zamandir", "ne zaman", "ne icin", "ne diye", "ne sekilde", "ne tur",
         "ne gibi", "hangi gun", "var mi", "var miydi", "yok mu", "yok muydu", "ile ilgili",
+        "ne karar verdik", "ne karar vermistik", "ne karar aldik", "ne karar almistik",
+        "daha once", "en son", "gecen sefer",
     )
 )  # fmt: skip
 ASK_TR = frozenset(
@@ -59,6 +61,8 @@ ASK_PHRASES_EN = tuple(
     for p in (
         "how long", "how many", "how much", "how often", "how far", "how come",
         "what kind of", "what sort of", "what happens", "what happened", "what about",
+        "did we decide", "had we decided", "have we decided", "we decided",
+        "remind me", "last time",
     )
 )  # fmt: skip
 ASK_EN = frozenset("what whats which who whom whose when where why how".split())
@@ -68,7 +72,7 @@ FUNCTION_EN = frozenset(
     " your their his her its this that these those there here than then if so can could will"
     " would shall should may might must about any some use uses used using get gets got need"
     " needs want wants know please also just only still again ever already more most very much"
-    " many".split()
+    " many before earlier previously".split()
 )
 # What follows an apostrophe: an English clitic, or a Turkish chain of plural, possessive, case and
 # `-ki` endings on a name (`Task'ta`, `cluster'larını`, `depo'daki`). Folded letters.

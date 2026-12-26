@@ -7,6 +7,7 @@ ranked by the units they hold, a rare one counting more than a common one: a com
 title no longer beats the rare word the question is about."""
 
 import math
+import re
 from collections.abc import Collection, Mapping, Sequence
 from itertools import pairwise
 from typing import NamedTuple
@@ -20,6 +21,7 @@ class Unit(NamedTuple):
     guesses: Sequence[str] = ()  # typo fixes and stems (`"para"*`): a match that counts half
     fixed: bool = False  # a ticket key, path, dotted name or URL: always a rare word
     name: bool = False  # a name: `fixed`, or a word with an ending after an apostrophe
+    part: float = 1.0  # of one word for `share`: each half of `channel-demo` counts 1/2
 
 
 GUESS = 0.5
@@ -29,6 +31,7 @@ GUESS = 0.5
 ENOUGH = 0.4
 UNKNOWN = 1 / 3
 JUDGED_FROM = 3  # one of two topic words is already half of the question
+HYPHENED_RE = re.compile(r"\w+(?:-\w+)+")
 Held = Mapping[int, float]  # position of a unit: 1, or GUESS when only a guess matches
 
 
@@ -70,6 +73,7 @@ def plan(
     asking = {t.start for run in question.runs(text, preset) for t in run.tokens}
     added = translations(english, preset) + translations(synonyms, preset)
     names = question.names(text, preset)
+    joined = list(HYPHENED_RE.finditer(text))
     units: dict[str, Unit] = {}
     for token in question.scan(text, preset):
         if token.span:
@@ -83,9 +87,24 @@ def plan(
         for key, stem, words in added:
             if folded.startswith(key) if stem else folded == key:
                 terms += [quoted(w) for w in words]
-        unit = Unit(token.word, list(dict.fromkeys(terms)), name=token.start in names)
+        unit = Unit(
+            token.word,
+            list(dict.fromkeys(terms)),
+            name=token.start in names,
+            part=hyphen_part(joined, token.start),
+        )
         units.setdefault(folded, unit)
     return list(units.values())
+
+
+def hyphen_part(joined: Sequence[re.Match[str]], at: int) -> float:
+    """1 over the number of words the hyphens around offset `at` join (`e-posta`: 1/2)."""
+    return next((1 / (m.group().count("-") + 1) for m in joined if m.start() <= at < m.end()), 1.0)
+
+
+def size(units: Sequence[Unit]) -> float:
+    """How many words a wording asks about; a hyphenated one is one word."""
+    return round(sum(u.part for u in units), 6)
 
 
 def topic_pairs(text: str, preset: str) -> list[str]:
@@ -126,8 +145,10 @@ def rank_key(units: Sequence[Unit], weights: Sequence[float], held: Held) -> tup
 def share(units: Sequence[Unit], held: Held, unsure: Collection[int]) -> float:
     """The share of the topic words a passage holds. A word it lacks counts whole, or UNKNOWN when
     its position is in `unsure`: the passage may be about it under another name."""
-    missing = sum(UNKNOWN if n in unsure else 1.0 for n in range(len(units)) if n not in held)
-    return sum(held.values()) / (len(held) + missing) if units else 1.0
+    whole = sum(
+        u.part * (UNKNOWN if n in unsure and n not in held else 1.0) for n, u in enumerate(units)
+    )
+    return sum(units[n].part * value for n, value in held.items()) / whole if units else 1.0
 
 
 def title_parts(title: str, heading: str) -> list[str]:

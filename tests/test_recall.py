@@ -111,6 +111,16 @@ class Block(Base):
             rel = "knowledge/retry.md" if name == "retry policy" else "notes/exact.md"
             self.assertIn(rel, recall.block(self.cfg, typed, 4000), name)
 
+    def test_the_words_that_ask_about_the_past_do_not_count_against_a_note(self) -> None:
+        self.put("notes/quasar.md", "# Lamps\n\nThe quasarlamp stays on the shared line.\n")
+        index.sync(self.cfg)
+        for typed in (
+            "what did we decide before about quasarlamp on tower-bridge?",
+            "remind me what we decided last time about quasarlamp and the tower",
+            "daha önce quasarlamp için ne karar vermiştik, tower-bridge",
+        ):
+            self.assertIn("notes/quasar.md", recall.block(self.cfg, typed, 4000), typed)
+
     def test_off_or_no_room_gives_nothing(self) -> None:
         index.sync(self.cfg)
         self.assertEqual(recall.block(self.cfg, "export job retry neydi?", 100), "")

@@ -129,7 +129,9 @@ class Reader:
         """Whether the best of these hits is about the question at all. A hit that holds a ticket
         key, path, dotted name or URL of the wording, or that the wording names, always is, and so
         is any hit of a wording with fewer than JUDGED_FROM topic words."""
-        if len(units) < core.JUDGED_FROM or any(h["score"] == search.TICKET_SCORE for h in hits):
+        if core.size(units) < core.JUDGED_FROM or any(
+            h["score"] == search.TICKET_SCORE for h in hits
+        ):
             return True
         rowids = [self.passages_of(h) for h in hits]
         found = [self.held(units, ids) for ids in rowids]

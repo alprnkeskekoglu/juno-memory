@@ -21,6 +21,12 @@ class Share(unittest.TestCase):
         units = [unit(w) for w in "abcd"]
         self.assertAlmostEqual(coverage.share(units, {0: 1.0}, {1, 2, 3}), 0.5)
 
+    def test_a_hyphenated_word_counts_once(self) -> None:
+        units = coverage.plan("channel-demo zeppelin e-posta", "tr", {}, {})
+        self.assertEqual([u.part for u in units], [0.5, 0.5, 1.0, 0.5, 0.5])
+        self.assertEqual(coverage.size(units), 3)
+        self.assertAlmostEqual(coverage.share(units, {2: 1.0}, ()), 1 / 3)
+
     def test_a_name_is_found_word_by_word(self) -> None:
         self.assertTrue(coverage.named_in("what about the Retry policy here", "retry policy", "tr"))
         self.assertFalse(coverage.named_in("retry the policy", "Retry policy", "tr"))
