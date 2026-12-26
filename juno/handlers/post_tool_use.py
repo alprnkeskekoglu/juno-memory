@@ -7,6 +7,7 @@ from juno.adapters import (
     agentcalls,
     armsio,
     asklog,
+    bashwork,
     ledgerio,
     repos,
     status,
@@ -62,14 +63,6 @@ def mark_write(cfg: config.Config, rec: Record, real: str, sid: object) -> None:
         rec["edits"] = [[hit[0], repos.repo_ticket(cfg, hit[1])]]
 
 
-def commit_rows(cfg: config.Config, command: str, cwd: str) -> list[list[str | None]]:
-    home = cfg.env.get("HOME") or os.path.expanduser("~")
-    rows: list[list[str | None]] = []
-    for path in toolrec.commit_dirs(command, cwd, home):
-        rows += [[repo, ticket] for repo, ticket in repos.repos_for(cfg, [path]).items()]
-    return rows
-
-
 def tool_record(
     cfg: config.Config, tool: object, tool_in: dict[str, Any], payload: dict[str, Any], cwd: str
 ) -> tuple[Record, dict[str, str | None]]:
@@ -96,7 +89,8 @@ def tool_record(
         command = raw if isinstance(raw, str) else ""
         if toolrec.is_boundary(command, stdout if isinstance(stdout, str) else ""):
             rec["boundary"] = True
-            rec["commits"] = commit_rows(cfg, command, cwd)
+            rec["commits"] = []
+        rec |= bashwork.work_rows(cfg, command, cwd)
     return rec, found
 
 
@@ -172,7 +166,7 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
         record_answers(cfg, seg, payload)
     view = DiskVault(cfg)
     last_prompt = next(reversed(seg.prompts.values()), "")
-    worked = dict([*rec.get("edits", []), *rec.get("commits", [])])
+    worked = dict([*rec.get("edits", []), *rec.get("commits", []), *rec.get("changes", [])])
     text = delivery.deliver_packs(
         cfg,
         view,

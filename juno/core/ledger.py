@@ -9,7 +9,7 @@ from juno.core import fold, prompts, sessionkey
 from juno.core.detect import Tickets
 
 MAX_LINE_BYTES = 4000
-SHRINKABLE = ("repos", "edits", "commits", "tickets", "cmd_tickets", "keys")
+SHRINKABLE = ("repos", "edits", "commits", "changes", "tickets", "cmd_tickets", "keys")
 SIGNALS = ("write", "rule", "staged", "cue")
 NOT_DECISIONS = ("card", "undo")
 COMPACT_TURNS = 2
@@ -313,6 +313,8 @@ class Segment:
             self.edits[repo] += 1
         for repo, ticket in self.commit_rows(rec):
             self.work(repo, ticket, main, self.commit_tickets)
+        for repo, ticket in rec.get("changes") or []:  # files changed through Bash: they attribute
+            self.work(repo, ticket, main, self.ticket_edits)  # the ticket, and count no edit
         if not rec.get("agent"):
             self.on_keys(rec)
         if rec.get("boundary"):
