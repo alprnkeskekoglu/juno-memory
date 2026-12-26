@@ -14,8 +14,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import gate, proccurator, procpool, procrunio, skillsync, store
+from juno.adapters import gate, proccurator, procpool, procrunio, procscripts, skillsync, store
 from juno.cmd import gateio, proccoverage, write
+from juno.cmd import procscript as procscript_cmd
 from juno.core import (
     proccurate,
     procearn,
@@ -23,6 +24,7 @@ from juno.core import (
     procmatch,
     procpurpose,
     procrun,
+    procscript,
     prompts,
     vaultfmt,
     writegate,
@@ -71,6 +73,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "coverage", help="per live procedure the installed skill nearest to it (read-only)"
     )
     cover.add_argument("--json", action="store_true")
+    procscript_cmd.add_arguments(sub)
     sub.add_parser("sync", help="bring the exported skills in step with the vault now")
 
 
@@ -109,9 +112,10 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
     out = []
     found = everything(cfg)
     worth = procrunio.standings(cfg, {slug: text for slug, _, _, text in found})
-    for slug, fields, _, _ in found:
+    for slug, fields, body, text in found:
         mine = runs.get(slug, [])
         count = Counter(str(r.get("outcome")) for r in mine)
+        span = procscript.scriptable(procscript.steps_of(body), mine)
         kinds = Counter(ok_kind(r) for r in mine if r.get("outcome") == "ok")
         if vaultfmt.is_archived(fields):
             state = "archived"
@@ -136,6 +140,8 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
                 "covered_by": str(fields.get(procfmt.COVERED_BY) or ""),
                 "earned": worth[slug].level == procearn.EARNED,
                 "provisional": worth[slug].level == procearn.PROVISIONAL,
+                "scriptable": list(range(span.first, span.last + 1)) if span else [],
+                "script": procscripts.look(cfg, slug, text).state,
                 "missing": list(missing.get(slug) or []),
             }
         )
@@ -159,6 +165,10 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
         marks += [f"{r[procrun.IRRELEVANT]} {procrun.IRRELEVANT}"] * bool(r[procrun.IRRELEVANT])
         marks += ["earned"] * r["earned"] + ["provisional"] * r["provisional"]
         marks += ["pinned"] * r["pinned"] + ["skill"] * r["skill"]
+        if r["script"]:
+            marks.append(f"script {r['script']}")
+        elif r["scriptable"] and r["state"] != "archived":
+            marks.append(f"scriptable (steps {r['scriptable'][0]} to {r['scriptable'][-1]})")
         if r["propose_archive"]:
             marks.append(f"archive it? {r['propose_archive']}")
         if r["missing"]:
@@ -255,11 +265,16 @@ def sync(cfg: config.Config, args: argparse.Namespace) -> int:
         f"skills: {len(report.written)} written, {len(report.removed)} removed"
         + (f", {len(report.skipped)} folders not Juno's" if report.skipped else "")
     )
+    for slug in report.drifted:
+        what = f"scripts/{slug}.py" if slug in report.scripts else "SKILL.md"
+        kept = os.path.join(cfg.state, "backups", "skills")
+        print(f"{slug}: {what} was changed in the skill folder; that copy is in {kept}")
     return 0
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     action = args.action
     lists = {"candidates": proccoverage.candidates, "coverage": proccoverage.coverage}
+    lists |= {"script": procscript_cmd.do}
     body = {"list": show, "merges": merges, "sync": sync, **lists}.get(action, change)
     return gateio.run_verb(args, env, body)

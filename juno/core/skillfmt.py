@@ -130,7 +130,9 @@ def render(
     review: bool = False,
     name: str = "",
     note: str = "",
+    scripted: str = "",
 ) -> str:
+    """`scripted`: the body to show instead, with the fixed steps as one script call (#133)."""
     fields, body = vaultfmt.parse_frontmatter(text)
     head = [
         "---",
@@ -154,7 +156,7 @@ def render(
         head += [REVIEW, ""]
     if note:
         head += [note, ""]
-    content = body.strip()
+    content = (scripted or body).strip()
     if not procfmt.HEADING_RE.search(content):
         content = "## Steps\n\n" + content
     return "\n".join(head) + "\n" + content + "\n"

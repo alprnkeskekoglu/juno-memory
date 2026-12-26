@@ -22,7 +22,7 @@ def dated(day: str, verified: str = "test", **extra: object) -> str:
 
 class Budget(Base):
     def rendered(self) -> dict[str, str]:
-        return skillsync.wanted(self.cfg)
+        return {slug: skill.content for slug, skill in skillsync.wanted(self.cfg).items()}
 
     def listed(self, out: dict[str, str]) -> set[str]:
         return {slug for slug, text in out.items() if INVOCABLE in text.splitlines()}

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from juno import config
-from juno.adapters import ledgerio, procrunio, skillsync, topicsio
+from juno.adapters import fs, ledgerio, procrunio, skillsync, topicsio
 from juno.adapters.vaultview import DiskVault
 from juno.core import procearn, procfmt, procrun, skillfmt, topics
 from tests.support.hooks import HookCase
@@ -448,6 +448,33 @@ class OldFile(Case):
                 handle.write(raw)
             self.assertEqual(procrunio.last_ok(self.cfg), {})
             skillsync.reconcile(self.cfg)
+
+    def test_two_session_ends_at_once_keep_both_rows(self) -> None:
+        """Each one judges first, then joins what is stored by the time it has the lock."""
+        self.put("procedures/deploy.md", proc())
+        judge, first = procrunio.proccredit.judge, []
+
+        def slow(*args: object) -> object:
+            if not first:
+                first.append(1)
+                self.segment("seg-b", *CLEAN)  # ends while seg-a is being judged
+            return judge(*args)  # type: ignore[arg-type]
+
+        with mock.patch.object(procrunio.proccredit, "judge", slow):
+            self.segment("seg-a", *CLEAN)
+        rows = procrunio.load(self.cfg)["deploy"]
+        self.assertEqual([r["sid"] for r in rows], ["seg-b", "seg-a"])
+
+    def test_a_busy_lock_loses_no_state_and_stops_no_sync(self) -> None:
+        self.earn()
+        before = procrunio.read(self.cfg)
+        os.rename(self.vp("procedures/deploy.md"), self.vp("procedures/ship.md"))
+        lock = fs.locked(procrunio.path(self.cfg) + ".lock")
+        with lock, mock.patch.object(procrunio, "LOCK_SECONDS", 0.01):
+            skillsync.reconcile(self.cfg)
+        self.assertEqual(procrunio.read(self.cfg), before)
+        skillsync.reconcile(self.cfg)
+        self.assertIn(MAY, self.skill("ship"))
 
     def test_a_broken_part_is_left_out(self) -> None:
         self.put("procedures/deploy.md", proc())

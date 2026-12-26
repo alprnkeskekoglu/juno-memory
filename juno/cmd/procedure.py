@@ -117,7 +117,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         origin, verified = was_origin, procfmt.rewritten(was, "")
     text = procfmt.procedure_text(
         title, write.today(), seg.seg8, steps, triggers, repos, origin, verified,
-        when, pitfalls, checks, pinned, procfmt.asks_of(had),
+        when, pitfalls, checks, pinned, procfmt.asks_of(had), procfmt.script_of(had),
     )  # fmt: skip
     writegate.check_length(text, "procedure")
     with write.locked(cfg):
