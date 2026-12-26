@@ -346,14 +346,14 @@ class Run(CardCase):
             with self.subTest(before=before):
                 self.assertEqual(self.undo_case(before, terms), before.encode("utf-8"))
 
-    def test_undo_run_keeps_the_lines_of_a_file_without_a_final_newline(self) -> None:
-        # undo reverts lines (writegate.revert) for every verb: the lines come back, the file
-        # ends with a newline and LF line ends
+    def test_undo_run_restores_the_exact_bytes_of_an_unchanged_file(self) -> None:
+        # nothing was written since, so undo puts back the text itself (#124): no newline is
+        # added at the end and CRLF line ends stay
         self.dirty("check the bucket and journal flows")
         got = self.undo_case("- deploy = release", ["bucket", "storage"])
-        self.assertEqual(got, b"- deploy = release\n")
+        self.assertEqual(got, b"- deploy = release")
         got = self.undo_case("- deploy = release\r\n- ship = publish\r\n", ["journal", "receipts"])
-        self.assertEqual(got, b"- deploy = release\n- ship = publish\n")
+        self.assertEqual(got, b"- deploy = release\r\n- ship = publish\r\n")
 
     def test_undo_run_deletes_a_file_the_run_created(self) -> None:
         os.unlink(self.vp("glossary.md"))

@@ -12,7 +12,7 @@ from juno.adapters import fs, learnio, ledgerio, proccandio, skillcatalog, skill
 from juno.core import doctor_learning, proccurate, procmatch, prompts, skillcover
 from juno.core.errors import Refused
 from juno.handlers import post_tool_use
-from tests.support import procflows
+from tests.support import procflows, slack, timing
 from tests.support.cardcase import CardCase
 from tests.test_writegate_cli import QUOTE, Base
 
@@ -110,6 +110,7 @@ class Reading(unittest.TestCase):
                 found = skillcover.read("s", text)
                 self.assertFalse(skillcover.cover(skillcover.commands(STEPS), found).covers)
 
+    @timing
     def test_a_hostile_file_is_read_in_bounded_time(self) -> None:
         size = skillcatalog.MAX_BYTES
         for unit in ("```", "`", "`` ", "<<A\n", "\n", "~~~\n", "'\"", "```\n<<A\n"):
@@ -118,7 +119,7 @@ class Reading(unittest.TestCase):
                     text = (start + unit * size)[:size]
                     begun = time.monotonic()
                     skillcover.read("s", text)
-                    self.assertLess(time.monotonic() - begun, 3.0)
+                    self.assertLess(time.monotonic() - begun, slack(3.0))
 
     def test_a_fence_closes_with_its_own_kind_and_length(self) -> None:
         text = (
