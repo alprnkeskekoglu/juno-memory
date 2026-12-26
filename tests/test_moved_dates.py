@@ -51,6 +51,17 @@ class Provenance(WriteCase):
         found = self.fields(head("verified: soon"), "- A · 2026-10-20")
         self.assertNotIn("verified", found)
 
+    def test_a_profile_dated_in_the_future_is_dated_today(self) -> None:
+        self.assertEqual(self.fields(head("updated: 2999-01-01"), "- a")["updated"], TODAY)
+        got = self.fields(head("verified: 2999-01-01", "updated: 2026-01-05"), "- a")
+        self.assertEqual((got.get("verified"), got["updated"]), (None, "2026-01-05"))
+        file = {"verified": "2999-01-01", "updated": "2999-01-01", "valid_from": "2999-01-01"}
+        got = movedates.absorbed(file, head("updated: 2999-01-01"), ["- a"], "x", ago(0))
+        self.assertEqual((got["verified"], got["updated"], got["valid_from"]), ("", *[ago(0)] * 2))
+        text = "---\nverified: 2999-01-01\n---\n\n- a\n"
+        got_text = movedates.unchecked(text, ago(0), {"updated": "2999-01-01"})
+        self.assertIn(f"updated: {ago(0)}\n", got_text)
+
     def test_no_date_anywhere_is_today_and_still_not_verified(self) -> None:
         found = self.fields(["# demo"], "- A")
         self.assertEqual((found["updated"], found["valid_from"]), (TODAY, TODAY))

@@ -21,6 +21,13 @@ def day_of(fields: Mapping[str, Any], name: str) -> str:
     return found.isoformat() if found else ""
 
 
+def past_day(fields: Mapping[str, Any], name: str, today: str) -> str:
+    """`day_of`, never after today: a file dated in the future would not get old before that day.
+    A check that lies ahead has not been made, so it is no `verified`."""
+    day = day_of(fields, name)
+    return day if day <= today else "" if name == "verified" else today
+
+
 def line_days(lines: Iterable[str], today: str) -> list[str]:
     found = [d for line in lines for d in LINE_DATE_RE.findall(line.rstrip())]
     return [d for d in found if stale.parse_date(d) and d <= today]
@@ -31,9 +38,13 @@ def moved_provenance(profile: list[str], moved: list[str], src: str, today: str)
     lines. `updated` is the oldest line date (a mixed file is checked early rather than late),
     else the profile's own; today only when the profile has no date at all."""
     fields, _ = vaultfmt.parse_frontmatter("\n".join(profile))
-    verified = day_of(fields, "verified")
+    verified = past_day(fields, "verified", today)
     days = line_days(moved, today)
-    written = min(days, default="") or day_of(fields, "updated") or day_of(fields, "valid_from")
+    written = (
+        min(days, default="")
+        or past_day(fields, "updated", today)
+        or past_day(fields, "valid_from", today)
+    )
     known = [d for d in (*days, verified) if d] or [written or today]
     sources = [*vaultfmt.field_items(fields, "sources"), src]
     checked = {"verified": verified} if verified else {"updated": written or today}
@@ -54,9 +65,9 @@ def absorbed(
     came = moved_provenance(profile, moved, src, today)
     own, _ = vaultfmt.parse_frontmatter("\n".join(profile))
     dated = [line_days([line], today) for line in moved]
-    unknown = day_of(own, "updated") or today
+    unknown = past_day(own, "updated", today) or today
     newest = max(max(days, default=unknown) for days in dated)
-    old = {k: day_of(fields, k) for k in ("verified", "updated", "valid_from")}
+    old = {k: past_day(fields, k, today) for k in ("verified", "updated", "valid_from")}
     written = min(line_days(moved, today), default="") or came.get("updated") or unknown
     sources = [*vaultfmt.field_items(dict(fields), "sources"), *came["sources"][1:-1].split(", ")]
     out = {
@@ -101,10 +112,11 @@ def unchecked(text: str, today: str, profile: Mapping[str, Any]) -> str:
     """The text with the move's `verified` line replaced in place by `updated`; every other byte
     is kept. "" when the front matter has no such line."""
     fields, _ = vaultfmt.parse_frontmatter(text)
-    old = day_of(fields, "verified")
+    old = past_day(fields, "verified", today)
     days = line_days(text.splitlines(), today)
-    day = min(days, default="") or day_of(profile, "updated") or day_of(fields, "valid_from") or old
-    have = day_of(fields, "updated")
+    day = min(days, default="") or past_day(profile, "updated", today)
+    day = day or past_day(fields, "valid_from", today) or old or today
+    have = past_day(fields, "updated", today)
     lines = text.splitlines(keepends=True)
     end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), 0)
     at = next((i for i in range(1, end) if lines[i].startswith("verified:")), None)
