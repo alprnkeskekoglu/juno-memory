@@ -23,6 +23,7 @@ class Route(NamedTuple):
     old: str = ""  # that file's text now, "" for a new one
     problem: str | None = None
     text: str = ""  # the whole new text, when the item adds nothing to the old one
+    fresh: bool = False  # a new file: `procgate` judges it first
 
 
 def text_of(ctx: Ctx, slug: str) -> str:
@@ -97,7 +98,7 @@ def route(ctx: Ctx, found: dict[str, Any]) -> Route:
     if near:  # the same commands, maybe another flow: never overwritten on that alone
         ctx.result["procedure_alike"] = near.slug
         return Route(found, problem="alike")
-    return Route({**found, "slug": free_slug(ctx, slug)})
+    return Route({**found, "slug": free_slug(ctx, slug)}, fresh=True)
 
 
 def from_archive(ctx: Ctx, found: dict[str, Any], hit: procarchive.Hit) -> Route:

@@ -1,6 +1,6 @@
 from typing import Any
 
-from juno.adapters import gate, proccurator, procpool, procroute, vaultview
+from juno.adapters import gate, proccurator, procgate, procpool, procroute, vaultview
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today
 from juno.core import (
     privacy,
@@ -29,8 +29,9 @@ def instructions(ctx: Ctx) -> list[str]:
     return [
         '- "procedures": at most 1 {"slug", "title", "steps", "triggers", "repos"}: a repeatable '
         "step sequence that worked in this segment and will be needed again (a build or render "
-        "pipeline, a release, a deploy check, a migration). A multi-step flow this segment built "
-        "and verified working counts as repeatable unless the user said it is one-off. "
+        "pipeline, a release, a deploy check, a migration). Propose it also when it ran only once: "
+        "Juno holds a new flow back and writes it when it works again on another day. Leave out "
+        "a flow the user called one-off and one that serves a single ticket or fix. "
         '"slug": lowercase words joined by `-`. "title": 5-80 chars. "steps": 2-12 strings of '
         "5-200 chars. At least 2 steps, and at least half of them, name a command, file name or "
         "path (a token with a digit or one of `/ . _ -`) that this segment ran or that appears "
@@ -48,7 +49,7 @@ def instructions(ctx: Ctx) -> list[str]:
         'Optional: "when" (one line, 20-200 chars: when the flow applies), "pitfalls" (0-5 '
         "lines: a failure this segment hit and the fix that worked), "
         '"verification" (0-3 lines: how to tell the flow worked). A flow under "Repeated flows" '
-        "ran in other sessions too: write it when it worked here, unless a procedure covers it."
+        "ran in other sessions too: propose it when it worked here, unless a procedure covers it."
     ]
 
 
@@ -125,10 +126,22 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
 
 
 def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
-    cfg = ctx.cfg
+    """The file the item is written to now, or why not: a new flow waits (`candidate`) until it
+    repeats, and none is written that an installed skill covers (#131)."""
     way = procroute.route(ctx, found)
     if way.problem:
         return None, way.problem
+    placed, problem = rendered(ctx, way)
+    back = procroute.RESTORED_KEY in ctx.result
+    if placed and (way.fresh or back):  # one that comes back has repeated long ago
+        problem = procgate.judge(ctx, way.found, placed.text, repeat=way.fresh)
+        if problem:
+            ctx.result.pop(procroute.RESTORED_KEY, None)
+    return (None, problem) if problem else (placed, None)
+
+
+def rendered(ctx: Ctx, way: procroute.Route) -> tuple[Placed | None, str | None]:
+    cfg = ctx.cfg
     found, old = way.found, way.old
     rel = f"procedures/{found['slug']}.md"
     kept = procroute.unarchived(old)  # an archived file only gets here to come back
@@ -181,8 +194,10 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
         return
     placed, dropped = propose(ctx, data)
     write(ctx, placed)
-    ctx.result[KEY] = {
-        "written": [slug for item in placed for slug in item.notes],
-        "dropped": next(iter(dropped), None),
-    }
-    sections[KEY] = status_of(1, len(placed), dropped)
+    reason = next(iter(dropped), None)
+    if procgate.settle(ctx, sections):
+        sections[KEY], reason = procfmt.CANDIDATE, None
+    else:
+        sections[KEY] = status_of(1, len(placed), dropped)
+    written = [slug for item in placed for slug in item.notes]
+    ctx.result[KEY] = {"written": written, "dropped": reason}

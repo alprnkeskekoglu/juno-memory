@@ -58,7 +58,9 @@ class CardRun(CardCase):
         self, lines: list[str], slug: str = "new-flow", **extra: object
     ) -> tuple[dict[str, object], str]:
         self.dirty()
-        raw = json.dumps({"procedures": [procflows.item(slug, lines, **extra)]})
+        item = procflows.item(slug, lines, **extra)
+        procflows.seen_before(self.cfg(), item)
+        raw = json.dumps({"procedures": [item]})
         ran = [(c, False) for c in procflows.COMMANDS]
         result, sections = learnio.apply(self.cfg(), self.seg(), raw, "-", [], commands=ran)
         return result, sections["procedures"]
@@ -173,6 +175,7 @@ class CardRun(CardCase):
         self.assertEqual(verdict and verdict[1], "words")
         self.archive("old-flow", old, "obsolete")
         self.dirty()
+        procflows.seen_before(self.cfg(), procflows.item("new-flow", new))
         raw = json.dumps({"procedures": [procflows.item("new-flow", new)]})
         ran = [(c, False) for c in ("make bundle", "newctl push site", "newctl status site")]
         sections = learnio.apply(self.cfg(), self.seg(), raw, "-", [], commands=ran)[1]

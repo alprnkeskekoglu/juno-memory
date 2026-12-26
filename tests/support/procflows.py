@@ -3,9 +3,12 @@ written six times (`ARCHIVED`, `NEW_ONE`, `NEW_TWO`), in the score pattern issue
 
 import json
 import os
+import time
 from collections.abc import Sequence
 
-from juno.core import procfmt, procmatch
+from juno import config
+from juno.adapters import proccandio
+from juno.core import proccandidate, procfmt, procmatch
 
 TOOL = "scripts/board.py"
 # Titles and steps. N1 leaves the usage step out; N2 and copies 1-3 run all seven commands.
@@ -111,3 +114,17 @@ def transcript(folder: str, commands: Sequence[str]) -> str:
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("".join(json.dumps(row) + "\n" for row in rows))
     return path
+
+
+def seen_before(cfg: config.Config, flow: object, times: int = 0) -> None:
+    """The flow already ran in earlier sessions, each on another day: as often as it takes for
+    the next one to write it (#131), or `times`. An item the kind refuses is left alone."""
+    steps = flow.get("steps") if isinstance(flow, dict) else None
+    if not isinstance(flow, dict) or not isinstance(steps, list):
+        return
+    lines = [str(flow.get("title")), *map(str, steps)]
+    mine = procmatch.Proc(lines, flow.get("repos") or [], flow.get("triggers") or [])
+    now = time.time()
+    for n in range(times or proccandidate.needed(steps) - 1):
+        day = proccandio.day_of(now - (n + 1) * 86400)
+        proccandio.keep(cfg, proccandidate.item(str(flow["slug"]), mine, f"past-{n}", day), now)

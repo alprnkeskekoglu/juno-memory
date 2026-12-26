@@ -26,6 +26,7 @@ class Ctx:
     run: str = ""
     commands: list[tuple[str, bool]] = field(default_factory=list)  # (Bash command, failed)
     searches: list[Search] = field(default_factory=list)  # vault searches with their hits
+    flow: Any = None  # what `procgate.judge` found, for its `settle`
 
     def extra(self) -> dict[str, object]:
         return {"actor": ACTOR, "run": self.run}

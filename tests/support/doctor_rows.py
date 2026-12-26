@@ -156,6 +156,12 @@ def held_back_flow(case: WriteCase) -> None:
 OVERFLOW_ID = "r0f0f0f"
 
 
+def waiting_flow(case: WriteCase) -> None:
+    from tests.support import procflows
+
+    procflows.seen_before(case.cfg, procflows.item("new-flow", procflows.NEW_ONE), 1)
+
+
 def queued_overflow(case: WriteCase) -> None:
     """#85: the weekly run queued the Gotchas move; the user chose its id."""
     from juno.adapters import overflowio, queues
@@ -359,5 +365,14 @@ EXTRA_ROWS = (
         "copies of archived files",
         ("procedures", "restore", "old-flow", "--evidence", QUOTE),
         held_back_flow,
+    ),
+    Row(
+        "flows that wait",
+        "juno procedures candidates",
+        "procedures",
+        "wait to repeat",
+        ("procedures", "candidates"),
+        waiting_flow,
+        lists=True,
     ),
 )

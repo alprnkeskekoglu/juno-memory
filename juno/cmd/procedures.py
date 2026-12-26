@@ -1,9 +1,9 @@
-"""`juno procedures`: list, pin, unpin, archive, restore, merges and sync.
+"""`juno procedures`: list, pin, unpin, archive, restore, merges, candidates, coverage and sync.
 
-`list`, `merges` and `sync` write nothing to the vault. `pin`, `unpin`, `archive` and `restore`
-change front matter through the gate and need the user's own words as evidence; `archive` also
-stores why (`--reason`) and what covers the flow (`--covered-by`), which the session-end run
-follows (#82).
+`list`, `merges`, `candidates`, `coverage` and `sync` write nothing to the vault. `pin`, `unpin`,
+`archive` and `restore` change front matter through the gate and need the user's own words as
+evidence; `archive` also stores why (`--reason`) and what covers the flow (`--covered-by`), which
+the session-end run follows (#82).
 """
 
 import argparse
@@ -16,7 +16,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import gate, proccurator, procpool, procrunio, skillsync, store
-from juno.cmd import gateio, write
+from juno.cmd import gateio, proccoverage, write
 from juno.core import procfmt, procmatch, procpurpose, procrun, skillfmt, vaultfmt, writegate
 from juno.core.errors import CONFLICT, FORMAT, MISSING, Refused
 
@@ -50,6 +50,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     sub.add_parser(
         "merges", help="pairs alike enough to merge, and pairs with the same purpose (read-only)"
     )
+    seen = sub.add_parser("candidates", help="flows that wait to repeat (read-only)")
+    seen.add_argument("--json", action="store_true")
+    cover = sub.add_parser(
+        "coverage", help="per live procedure the installed skill nearest to it (read-only)"
+    )
+    cover.add_argument("--json", action="store_true")
     sub.add_parser("sync", help="bring the exported skills in step with the vault now")
 
 
@@ -213,5 +219,6 @@ def sync(cfg: config.Config, args: argparse.Namespace) -> int:
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     action = args.action
-    body = {"list": show, "merges": merges, "sync": sync}.get(action, change)
+    lists = {"candidates": proccoverage.candidates, "coverage": proccoverage.coverage}
+    body = {"list": show, "merges": merges, "sync": sync, **lists}.get(action, change)
     return gateio.run_verb(args, env, body)

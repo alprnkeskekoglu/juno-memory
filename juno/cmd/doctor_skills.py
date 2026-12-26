@@ -1,6 +1,6 @@
 """Doctor rows for the procedure skills Juno exports: how many, folders it did not write, and the
 skill listing they add to every session against `[skills] listing_chars`; and the archived
-procedures that hold a session-end flow back (#82)."""
+procedures that hold a session-end flow back (#82) and the flows that wait to repeat (#131)."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -50,9 +50,12 @@ def skill_checks(cfg: config.Config) -> list[Check]:
 def archive_checks(
     cfg: config.Config, rows: Sequence[Mapping[str, Any]], now: float
 ) -> list[Check]:
-    from juno.adapters import procpool  # late: doctor reads it only here
+    from juno.adapters import proccandio, procpool  # late: doctor reads them only here
 
     reasons = {slug: item.reason for slug, item in procpool.archived(cfg).items()}
-    return doctor_learning.unexplained_checks(
-        procpool.unexplained(cfg)
-    ) + doctor_learning.blocked_checks(rows, reasons, now)
+    return (
+        doctor_learning.unexplained_checks(procpool.unexplained(cfg))
+        + doctor_learning.blocked_checks(rows, reasons, now)
+        + doctor_learning.covered_checks(rows, procpool.pool(cfg), now)
+        + doctor_learning.candidate_checks(len(proccandio.load(cfg, now)))
+    )

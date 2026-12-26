@@ -6,15 +6,15 @@ kind over 7 days and warns when a kind keeps proposing and never writes.
 """
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+from juno.core import procfmt
 from juno.core.doctor_runs import number as num
 
 Check = tuple[str, str, str]
 WINDOW = 7 * 86400
 STALL = 3  # proposals with no write before a kind counts as stalled
-SETTLED = frozenset({"archived_copy"})  # a decision on the item, not a failed proposal
 
 
 def skill_checks(owned: Sequence[str], skipped: Sequence[str], export: bool) -> list[Check]:
@@ -112,6 +112,41 @@ def blocked_checks(
     ]
 
 
+def covered_checks(
+    rows: Sequence[Mapping[str, Any]], live: Collection[str], now: float
+) -> list[Check]:
+    """The flows of the last 7 days an installed skill covers (#131), until they are written."""
+    logged = [r.get("covered_by") for r in rows if now - num(r.get("t")) <= WINDOW]
+    found = {
+        f"procedures/{c.get('slug')}.md ({c.get('skill')})"
+        for c in logged
+        if isinstance(c, dict) and c.get("slug") not in live
+    }
+    if not found:
+        return []
+    return [
+        (
+            "INFO",
+            "learning drops",
+            f"not written, an installed skill covers the flow: {', '.join(sorted(found))}; "
+            "/juno:learn writes it all the same",
+        )
+    ]
+
+
+def candidate_checks(count: int) -> list[Check]:
+    if not count:
+        return []
+    return [
+        (
+            "INFO",
+            "procedures",
+            f"{count} flows wait to repeat on another day before they become procedures; "
+            "juno procedures candidates lists them",
+        )
+    ]
+
+
 def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
     recent = [r for r in rows if now - num(r.get("t")) <= WINDOW]
     drops: dict[str, Counter[str]] = {}
@@ -128,10 +163,12 @@ def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
             proposed[kind] += int(num(counts.get(kind))) if counts else 0
             if status == "ok":
                 written[kind] += 1
+            elif status == procfmt.CANDIDATE and counts:
+                proposed[kind] -= int(num(counts.get(kind)))
             elif status.startswith("dropped:"):
                 reason = status.split(":", 1)[1]
                 drops.setdefault(kind, Counter())[reason] += 1
-                if reason in SETTLED and counts:
+                if reason in procfmt.SETTLED and counts:
                     proposed[kind] -= int(num(counts.get(kind)))
     if not drops:
         return [("PASS", "learning drops", "nothing proposed at session end was dropped (7 days)")]

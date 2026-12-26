@@ -1,5 +1,6 @@
 import argparse
 import os
+import time
 from collections.abc import Mapping
 
 from juno import config
@@ -12,6 +13,7 @@ from juno.core import (
     procids,
     procmatch,
     procverify,
+    skillcover,
     topics,
     trigshape,
     vaultfmt,
@@ -132,7 +134,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         res = gate.commit(cfg, seg, "procedure", rel, text, evidence)
     triggervet.report(vetted)
     if not live:
-        archive_note(cfg, slug, old, procmatch.Proc([title, *steps], repos, triggers))
+        mine = procmatch.Proc([title, *steps], repos, triggers)
+        archive_note(cfg, slug, old, mine)
+        cover_note(cfg, seg, mine)
     if ids:
         print(f"Juno: an id repeated across steps is written as {', '.join(ids.values())}")
     if warning:
@@ -154,6 +158,23 @@ def archive_note(cfg: config.Config, slug: str, old: str, mine: procmatch.Proc) 
             f"Juno: the archived procedures/{hit.slug}.md is alike ({procmatch.why(hit.near)}; "
             f"archived as {hit.item.reason}); to have that one back instead: "
             f'`juno procedures restore {hit.slug} --evidence "<your words>"`'
+        )
+
+
+def cover_note(cfg: config.Config, seg: Segment, mine: procmatch.Proc) -> None:
+    """The user asked, so it is written; a skill that covers the flow is named (#131). What the
+    session-end run kept of the flow is settled with it."""
+    from juno.adapters import proccandio, skillcatalog  # late: only a new procedure reads them
+
+    try:
+        proccandio.forget(cfg, mine, time.time())
+    except Exception as exc:  # the procedure is written: nothing here may fail the verb
+        store.log_error(cfg, "procedure-candidates", exc)
+    found = skillcatalog.covering(cfg, [*seg.repos, *mine.repos], mine.texts[1:])
+    if found:
+        print(
+            f"Juno: warning: the installed skill {found[0].skill} already covers this flow "
+            f"({skillcover.share_text(found[0])}); archive the procedure when the skill is enough"
         )
 
 
