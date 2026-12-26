@@ -18,7 +18,7 @@ from juno.adapters import stalefix as adapter
 from juno.cmd import fix, forget, snapshot, write
 from juno.core import cardfmt, itemblock, knowunits, stale, stalerow, writegate
 from juno.core import stalefix as core
-from juno.core.errors import Refused
+from juno.core.errors import CONFLICT, Refused
 from juno.core.ledger import Segment
 
 LOCK_SECONDS = 10.0
@@ -221,7 +221,7 @@ def commit_changes(
                     more = lines[index + 1 : itemblock.span(lines, index)[1]]
                     # its own sentence goes with it; what the check did not find gone stays
                     if any(x in texts or knowunits.BULLET_RE.match(x.strip()) for x in more):
-                        raise Refused("lines that were not found gone hang on this one")
+                        raise Refused("lines that were not found gone hang on this one", CONFLICT)
                     res = forget.move(cfg, seg, rel, lines, index, proof, extra, run_cap=False)
             except (Refused, ValueError) as error:
                 reject(row, scan.rel, v.line, f"write refused: {error}")
