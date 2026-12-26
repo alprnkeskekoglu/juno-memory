@@ -8,7 +8,7 @@ from typing import Any
 
 from juno.adapters import forgotten, queues, writelog
 from juno.cmd import job
-from juno.core import userglossary
+from juno.core import migrate, userglossary
 from tests.support.cardcase import card, with_extract
 from tests.test_empty_files import QUOTE, Base
 from tests.test_extract import ExtractCase
@@ -214,6 +214,20 @@ class SessionEnd(ExtractCase):
         self.assertEqual(rows[1]["pitfalls"]["written"][0]["same_as"], "unrelated")
         self.assertEqual(len(self.rows("pitfalls.md")), 2)
 
+    def test_install_and_publish_stay_two_with_and_without_a_claim(self) -> None:
+        from juno.core import dupcand
+
+        one = "npm install fails behind the proxy unless the registry is set in npmrc"
+        two = "npm publish fails behind the proxy unless the token is set in npmrc"
+        item = {"evidence": "src/money.py", "triggers": ["npm-proxy"]}
+        for claim in ({}, {"same_as": dupcand.line_id("p", one)}):
+            self.write("pitfalls.md", "# Pitfalls\n")
+            self.run_twice(
+                {"pitfalls": [{**item, "text": one}]},
+                {"pitfalls": [{**item, "text": two, **claim}]},
+            )
+            self.assertEqual(len(self.rows("pitfalls.md")), 2)
+
     def test_threads(self) -> None:
         def item(text: str) -> dict[str, Any]:
             return {"threads": {"open": [{"tag": "billing-api", "text": text}]}}
@@ -267,6 +281,15 @@ class Job(IrisCase):
         self.assertEqual(self.statuses(result), ["written", "written", "refused"])
         text = self.get("knowledge/channel-demo.md")
         self.assertEqual((READS in text, WRITES in text, AGAIN in text), (True, True, False))
+
+
+class Migration(unittest.TestCase):
+    def test_two_decision_files_keep_both_wordings_and_one_of_the_same_text(self) -> None:
+        head = "---\ntopic: ABC-6\n---\n## Current\n\n"
+        one = f"- {READS} (user abcd1234, 2026-05-04)"
+        two = f"- {WHY} (user abcd1234, 2026-05-05)"
+        merged = migrate.merge_decision_files(f"{head}{one}\n", f"{head}{one}\n{two}\n")
+        self.assertEqual(bullets(merged), [one, two])
 
 
 class Glossary(unittest.TestCase):

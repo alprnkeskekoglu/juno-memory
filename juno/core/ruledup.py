@@ -23,6 +23,7 @@ reversal, and the refusal says so instead of "nearly the same" (upstream #1182).
 """
 
 import re
+import shlex
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
@@ -139,13 +140,17 @@ def find(
     return None
 
 
-def refusal(scope: str, relpath: str, near: Near) -> NearDuplicate:
+def refusal(scope: str, relpath: str, near: Near, rule: str) -> NearDuplicate:
     n = near.index
+    anyway = (
+        f"; if both rules hold, run `juno rule add --distinct --scope {scope} --quote "
+        f'"<your words>" {shlex.quote(rule)}`'
+    )
     if near.reverses:
         return NearDuplicate(
             f"the new rule reverses rule {n} of {relpath} (line {near.entry.number}): "
             f'"{near.entry.text}"; to replace it, run `juno rule change --scope {scope} --quote '
-            f'"<your words>" {n} "<new text>"`',
+            f'"<your words>" {n} "<new text>"`{anyway}',
             near,
         )
     message = (
@@ -158,7 +163,13 @@ def refusal(scope: str, relpath: str, near: Near) -> NearDuplicate:
             f"; the new text only adds emphasis, so to keep the rule in every prompt run "
             f'`juno rule pin --scope {scope} --quote "<your words>" {n}`'
         )
-    return NearDuplicate(message, near)
+    return NearDuplicate(message + anyway, near)
+
+
+def alike(text: str, rule: str, preset: str, stopwords: Collection[str]) -> list[str]:
+    """The rules of the file that `rule` seems to restate."""
+    found = [e.text for e in rule_entries(text) if e.text]
+    return [x for x in found if same_rule(x, rule, preset, stopwords)]
 
 
 def pairs(text: str, preset: str, stopwords: Collection[str]) -> list[tuple[int, int]]:

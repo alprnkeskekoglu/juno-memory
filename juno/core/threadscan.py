@@ -29,6 +29,19 @@ def parse(line: str) -> tuple[list[str], str, str | None]:
 
 OLDEST = 3
 FULL_SIGNAL = "threads.md is full"
+TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b")
+CHECK_RE = re.compile(r"\bAC\s?(\d{1,3})\b")
+
+
+def same_check(old: str, new: str, tags: list[str] | None = None) -> bool:
+    """Both name the same ticket key (in the text, or a ticket-shaped shared `tags`) and the same
+    acceptance check (`AC5`): one question about one check, however it is worded (#75). A shared
+    ticket alone is not enough: `reword` would replace a different question on that ticket. Nor is
+    one check of several: the others would go."""
+    keys = {t for t in tags or [] if TICKET_RE.fullmatch(t)}
+    tickets = (set(TICKET_RE.findall(old)) | keys) & (set(TICKET_RE.findall(new)) | keys)
+    checks = set(CHECK_RE.findall(old))
+    return bool(tickets and checks) and checks == set(CHECK_RE.findall(new))
 
 
 def oldest(lines: list[str], count: int = OLDEST) -> list[str]:
@@ -40,17 +53,22 @@ def oldest(lines: list[str], count: int = OLDEST) -> list[str]:
 
 
 def near_index(lines: list[str], tags: list[str], text: str, preset: str = "none") -> int | None:
-    """Index of the open thread line sharing a tag whose text says the same (`sameline`)."""
+    """Index of the open thread line sharing a tag whose text says the same (`sameline`), else of
+    one that asks about the same ticket's same acceptance check."""
     wanted = {t.casefold() for t in tags}
+    check = None
     for index, line in enumerate(lines):
         match = vaultfmt.THREAD_RE.match(line.rstrip())
-        if not match:
+        shared = [t.strip() for t in match.group(1).split(",")] if match else []
+        shared = [t for t in shared if t.casefold() in wanted]
+        if not match or not shared:
             continue
-        have = {t.strip().casefold() for t in match.group(1).split(",")}
         body = SINCE_RE.sub("", match.group(2)).rstrip()
-        if have & wanted and sameline.compare(body, text, preset):
+        if sameline.compare(body, text, preset):
             return index
-    return None
+        if check is None and same_check(body, text, shared):
+            check = index
+    return check
 
 
 def open_already(line: str, text: str, preset: str = "none") -> bool:

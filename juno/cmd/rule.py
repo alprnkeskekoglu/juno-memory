@@ -30,6 +30,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     add.add_argument("--quote", required=True, help="verbatim words the user typed or chose")
     add.add_argument("--triggers", help="comma separated triggers (topic scopes)")
     add.add_argument("--pin", action="store_true", help="also pin the rule (re-sent every prompt)")
+    add.add_argument("--distinct", action="store_true", help="add it beside a rule that is alike")
     add.add_argument("rule")
     lst = sub.add_parser("list", help="print every rule, numbered per file")
     lst.add_argument("--json", action="store_true")
@@ -103,7 +104,12 @@ def triggers_note(triggers: list[str] | None) -> str:
 
 
 def caps_hit(
-    cfg: config.Config, scope: rulepolicy.Scope, text: str, rule: str, skip: int = 0
+    cfg: config.Config,
+    scope: rulepolicy.Scope,
+    text: str,
+    rule: str,
+    skip: int = 0,
+    distinct: bool = False,
 ) -> bool:
     return rulepolicy.check_caps(
         scope.name,
@@ -115,6 +121,7 @@ def caps_hit(
         write.preset(cfg),
         cfg.language_list("stopwords"),
         skip,
+        distinct,
     )
 
 
@@ -149,7 +156,7 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         text = read(cfg, scope.relpath)
         triggers = rulepolicy.topic_triggers(scope.name, text, args.triggers, write.preset(cfg))
-        if caps_hit(cfg, scope, text, rule):
+        if caps_hit(cfg, scope, text, rule, distinct=args.distinct):
             print(f"Juno: rule already present in {scope.relpath}: {rule}")
             if args.pin:
                 same = next(e for e in rule_entries(text) if e.text == rule)
@@ -158,6 +165,8 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
             return 0
         new = rulepolicy.append_line(text, scope.name, line, triggers)
         res = rulegate.commit(cfg, seg, "add", scope.relpath, new, quote)
+        if args.distinct:
+            rulegate.apart(cfg, seg, res, text, rule, quote)
     added(cfg, seg, scope.name, rule)
     print(
         f"Juno: rule added to {scope.relpath}{rulegate.note(res)}:\n{line}{triggers_note(triggers)}"

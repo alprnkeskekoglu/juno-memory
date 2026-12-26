@@ -56,12 +56,17 @@ class Pitfalls(Learn):
     def item(self, text: str, triggers: list[str], **more: str) -> dict[str, Any]:
         return {"text": text, "evidence": "ev seen", "triggers": triggers, **more}
 
-    def test_the_issues_word_split_pair_differs_in_two_words_and_stays_two_lines(self) -> None:
-        """The engine cannot tell it from `reads` and `writes`, so a named line changes nothing."""
-        for claim in ({}, {"same_as": self.pid(LITERAL_EXEC)}):
+    def test_the_issues_word_split_pair_updates_the_line_the_model_names(self) -> None:
+        for triggers in (["for-loop"], ["for-loop", "word-split"]):
             self.seed(line(LITERAL_EXEC, "word-split"))
-            self.learn("pitfalls", self.item(LITERAL_LOOP, ["for-loop", "word-split"], **claim))
-            self.assertEqual(len(self.rows()), 2)
+            claim = {"same_as": self.pid(LITERAL_EXEC)}
+            self.learn("pitfalls", self.item(LITERAL_LOOP, triggers, **claim))
+            (kept,) = self.rows()
+            self.assertIn(LITERAL_EXEC, kept)
+            self.assertIn("triggers: word-split, for-loop", kept)
+        self.seed(line(LITERAL_EXEC, "word-split"))
+        self.learn("pitfalls", self.item(LITERAL_LOOP, ["for-loop"]))
+        self.assertEqual(len(self.rows()), 2)  # nobody said that they are one
 
     def test_a_reworded_lesson_the_model_names_updates_the_existing_line(self) -> None:
         self.assertFalse(pitfalldup.near_text(EXEC, LOOP))

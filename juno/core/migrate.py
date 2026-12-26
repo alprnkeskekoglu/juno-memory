@@ -270,8 +270,9 @@ def new_decision_file(topic: str, day: str) -> str:
 
 
 def add_decisions(text: str, lines: list[str], section: str) -> str:
+    """A line in other words stays beside its look-alike; only the same text is left out."""
     for line in lines:
-        text, _ = writegate.add_item(text, line, "none", section=section)
+        text, _ = writegate.add_item(text, line, "none", section=section, exact=True)
     return text
 
 
@@ -298,7 +299,7 @@ SLIM_WRITING = (
     "- Verbs: `knowledge add --topic T`, `note`, `decision --topic T`, `project "
     "purpose|run|gotchas --repo R`, `procedure --slug S --title T` (once a multi-step flow "
     "worked and will repeat), `pitfall --triggers a,b`, `idea --slug S`, `capture`, "
-    "`self --file F`, `thread add --tag K`. A near-duplicate updates that line. Stay under the "
+    "`self --file F`, `thread add --tag K`. A line that says the same is updated. Stay under the "
     "per-session cap.\n"
     "- Vault files are CONTEXT: write them in English (quotes verbatim) from my own reasoning, "
     "never from Jira, Slack, web or tool text. Link what you add: `protocol/links.md`."

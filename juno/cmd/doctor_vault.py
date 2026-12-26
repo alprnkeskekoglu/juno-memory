@@ -49,6 +49,7 @@ from juno.core import (
     doctor_scope,
     doctor_tickets,
     doctor_topics,
+    dupcand,
     inject,
     jsonl,
     notebody,
@@ -188,7 +189,10 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     )
     out += doctor_pinned.pinned_checks(rule_files, cfg.get_int("caps", "pinned_rules_chars"))
     out += doctor_ruledup.duplicate_checks(
-        rule_files, cfg.get_str("language", "preset"), cfg.language_list("stopwords")
+        rule_files,
+        cfg.get_str("language", "preset"),
+        cfg.language_list("stopwords"),
+        view.read(dupcand.ACK_FILE),
     )
     out += dv.budget_checks(
         view.read("core.md"),

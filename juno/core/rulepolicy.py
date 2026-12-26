@@ -94,18 +94,20 @@ def check_caps(
     preset: str = "none",
     stopwords: Collection[str] = (),
     skip: int = 0,
+    distinct: bool = False,
 ) -> bool:
     """True when `rule` is already in the file word for word; refuses a rule that restates one
     in other words (#86) and a rule over the caps. `skip` is the rule number `rule change`
-    replaces: it is left out of the comparison and of the caps."""
+    replaces: it is left out of the comparison and of the caps. `distinct`: the user says that a
+    rule like it is another one."""
     entries = rule_entries(text)
     if skip:
         text = remove_line(text, entries[skip - 1].number)
     if any(e.text == rule for i, e in enumerate(entries, 1) if i != skip):
         return True
-    near = ruledup.find(entries, rule, preset, stopwords, skip)
+    near = None if distinct else ruledup.find(entries, rule, preset, stopwords, skip)
     if near is not None:
-        raise ruledup.refusal(scope, relpath, near)
+        raise ruledup.refusal(scope, relpath, near, rule)
     entries = rule_entries(text)
     if len(entries) >= line_cap:
         raise Refused(

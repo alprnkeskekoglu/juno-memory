@@ -117,10 +117,13 @@ def related(line: str, text: str, triggers: list[str], evidence: str, preset: st
     """Whether the model's "same lesson" for a pitfall line and a new item may be believed: one
     specific trigger or one error in common; or a plain trigger (`zsh`, `kubectl`) together with
     a word of the lesson itself, since a tool name alone joins every lesson about that tool. Two
-    lines of one frame that differ in a word are never one (`sameline.contradicts`)."""
+    lines of one frame are about one thing too, unless they contradict each other
+    (`sameline.contradicts`)."""
     have = pitfalldup.split(line)
     if have is None or sameline.contradicts(have[0], text, preset):
         return False
+    if sameline.framed(have[0], text, preset):
+        return True
     old_text, old_triggers, old_evidence = have
     shared = {fold.fold(t, preset) for t in old_triggers} & {fold.fold(t, preset) for t in triggers}
     if specific_triggers(shared) or set(error_keys(old_evidence, preset)) & set(

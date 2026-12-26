@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
-from juno.core import fold
+from juno.core import doubt, fold
 
 OPEN = "\"'`([{\u201c\u2018\u00ab"
 CLOSE = "\"'`)]}\u201d\u2019\u00bb.,;:!?"
@@ -39,6 +39,10 @@ LEADS = frozenset(
     "over under via through inside outside between across against per since because within".split()
 )
 JOINS = frozenset("and or but than then so of by as not only".split())
+PLACES = frozenset(
+    "in to from for into onto over under via through inside outside between across against per "
+    "with within since".split()
+)  # LEADS that only say where or with what
 REASONS = frozenset("because so cunku boylece".split())
 QUALIFIERS = LEADS - {"because"} | frozenset(
     "not no nor neither none nothing nobody only once except instead but than till near least most "
@@ -258,17 +262,14 @@ def covers(old: str, new: str, preset: str = "none") -> bool:
     return compare(old, new, preset) in ("equal", "old")
 
 
-def contradicts(a: str, b: str, preset: str = "none") -> bool:
-    """Two lines of one frame with another word in one place (`reads`, `writes`), a limit only one
-    of them has (`never`, `on staging`), or the same words in another order: whoever calls them one
-    lesson, they are two. Lines without a common frame are somebody's to judge."""
-    if compare(a, b, preset):
-        return False
+def slots(a: str, b: str, preset: str) -> list[tuple[list[Word], list[Word]]] | None:
+    """Where two lines of one frame differ: the words of `a` and of `b` in each such place. None
+    when they share no frame."""
     import difflib  # late: hooks load this module
 
     language = language_of(a, b, preset)
     same = matcher(a, b)
-    one, two = words(a, language), words(b, language)
+    one, two = list(words(a, language)), list(words(b, language))
     kinds: list[Word] = []
 
     def kind(word: Word) -> int:
@@ -278,10 +279,49 @@ def contradicts(a: str, b: str, preset: str = "none") -> bool:
         return at
 
     x, y = [kind(w) for w in one], [kind(w) for w in two]
-    if sorted(x) == sorted(y):
-        return True
     found = difflib.SequenceMatcher(None, x, y, autojunk=False)
-    ops = [op for op in found.get_opcodes() if op[0] != "equal"]
-    return found.ratio() >= FRAME and any(
-        op == "replace" or any(limits(w) for w in [*one[i:j], *two[k:m]]) for op, i, j, k, m in ops
-    )
+    if sorted(x) != sorted(y) and found.ratio() < FRAME:
+        return None
+    return [(one[i:j], two[k:m]) for op, i, j, k, m in found.get_opcodes() if op != "equal"]
+
+
+def framed(a: str, b: str, preset: str = "none") -> bool:
+    """Whether two lines say things of one frame: they have something in common."""
+    return slots(a, b, preset) is not None
+
+
+def contradicts(a: str, b: str, preset: str = "none") -> bool:
+    """Whether two lines of one frame clearly say two things, whoever calls them one lesson: the
+    same words in another order, a number, place, opposite or negation (`doubt.differ`), a limit
+    only one has, or another word in just one place (`reads`, `writes`). With other words in two
+    places or more it may be a rewording, and lines without a common frame are not alike enough to
+    contradict: that is the judgement of the one who called them the same."""
+    if compare(a, b, preset):
+        return False
+    found = slots(a, b, preset)
+    if found is None:
+        return False
+    if doubt.differ(a, b, preset):
+        return True
+    left, right = ([w for part in side for w in part] for side in zip(*found, strict=True))
+    if hard_limits(left) != hard_limits(right) or same_words(left, right, matcher(a, b)):
+        return True
+    # `grant ... to` and `revoke ... from`: the preposition goes with the verb, it is no other place
+    changed = [[*x, *y] for x, y in found if x and y]
+    return bool(changed) and sum(any(w.text not in PLACES for w in slot) for slot in changed) < 2
+
+
+def same_words(a: Sequence[Word], b: Sequence[Word], same: Same) -> bool:
+    """The same words in whatever order: here, swapped roles."""
+    rest = list(b)
+    for word in a:
+        at = next((i for i, x in enumerate(rest) if same(word, x)), None)
+        if at is None:
+            return False
+        del rest[at]
+    return not rest
+
+
+def hard_limits(found: Sequence[Word]) -> set[str]:
+    """The limits among the words; a preposition alone (`in`, `for`) is none."""
+    return {w.text for w in found if limits(w) and w.text not in PLACES}

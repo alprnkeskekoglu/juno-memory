@@ -172,8 +172,14 @@ def join(lines: list[str]) -> str:
 
 
 def add_item(
-    text: str, line: str, preset: str, section: str | None = None, base: str = ""
+    text: str,
+    line: str,
+    preset: str,
+    section: str | None = None,
+    base: str = "",
+    exact: bool = False,
 ) -> tuple[str, str]:
+    """(text, `added`, `updated` or `same`); `exact`: only the same text counts as there."""
     lines = (text or base).splitlines()
     start, end = 0, len(lines)
     mask = vaultfmt.fence_mask(lines)
@@ -192,13 +198,16 @@ def add_item(
             len(lines),
         )
     items = [i for i in range(start, end) if lines[i].startswith("- ") and not mask[i]]
-    found = duplicate([claim(lines[i]) for i in items], claim(line), preset)
+    said = [claim(lines[i]) for i in items]
+    if exact and fold.fold(claim(line), preset) in [fold.fold(x, preset) for x in said]:
+        return text, "same"
+    found = None if exact else duplicate(said, claim(line), preset)
     if found:
         from juno.core import sameline
 
-        index, exact = found
+        index, equal = found
         have = sameline.compare(claim(lines[items[index]]), claim(line), preset)
-        if exact or have == "old":  # the line there says all of it, and the reason too
+        if equal or have == "old":  # the line there says all of it, and the reason too
             return text, "same"
         lines[items[index]] = line
         return join(lines), "updated"

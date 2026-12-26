@@ -146,8 +146,30 @@ class OneWord(unittest.TestCase):
                 self.assertFalse(dupcand.related(row, b, ["--include"], "ev", "multi"))
                 self.assertFalse(dupcand.related_self(a, b, "multi"))
 
+    def test_two_commands_are_two_facts_in_whatever_words_the_rest_is(self) -> None:
+        for a, b in (
+            ("npm install fails behind the proxy unless the registry is set in npmrc",
+             "npm publish fails behind the proxy unless the token is set in npmrc"),
+            ("The export job reads the ledger table in one batch",
+             "The export job writes the invoice table in one batch"),
+            ("Restart the worker on staging when the queue is full",
+             "Restart the worker on production when the queue is slow"),
+            ("Run the import for the shop table when the lock is free",
+             "Never run the import for the order table when the lock is free"),
+            ("Grant the reader role to the account of the exporter",
+             "Revoke the reader role from the account of the exporter"),
+            ("The script succeeds although the last command failed",
+             "The script fails although the last command succeeded"),
+            ("Copy the dump to the backup volume", "Copy the dump from the backup volume"),
+        ):  # fmt: skip
+            self.assertTrue(sameline.contradicts(a, b), (a, b))
+            self.assertTrue(sameline.contradicts(b, a), (a, b))
+
     def test_a_rewording_is_no_contradiction(self) -> None:
         for a, b in (
+            ("a variable holding several words is not word-split in an exec command",
+             "a variable holding several names is not word-split in a for loop"),
+            ("Quote the glob in the shell", "Quote the glob in the shell and the script"),
             ("An unquoted glob that hits nothing stops zsh", "Quote every star, the shell ends without a match"),
             ("Wants short answers", "Prefers answers that fit in a few lines"),
         ):  # fmt: skip
