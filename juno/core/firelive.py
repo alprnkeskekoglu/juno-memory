@@ -4,7 +4,8 @@ Doctor warns about an item injected too often, and the user narrows its triggers
 away or archives the file. The fire log keeps the old rows for a week, so a row counts only when:
 - the item still exists (a pitfall's name is a hash of its text: a reworded or merged line left
   its old name behind) and is not archived or private;
-- it is newer than the last logged write that changed the item's triggers (`changed_at`);
+- it is newer than the last logged write that took a trigger from the item (`narrowed_at`; a new
+  trigger makes no old fire impossible);
 - one of the triggers it matched is still in the list. This covers a change the write log does not
   hold (an edit by hand, a rotated log): a call that also matched a kept trigger would still
   inject the item, so it counts.
@@ -69,8 +70,8 @@ def _side(lines: list[str], name: str, preset: str) -> Triggers | None:
     return frozenset(topics.field_list(vaultfmt.parse_fields([row]).get("triggers"), preset))
 
 
-def changed_at(records: Sequence[Record], name: str, preset: str = "none") -> float:
-    """When a logged write (an undo too) last changed the item's triggers, or 0.0."""
+def narrowed_at(records: Sequence[Record], name: str, preset: str = "none") -> float:
+    """When a logged write (an undo too) last took a trigger from the item, or 0.0."""
     rel = item_file(name)
     last = 0.0
     for rec in records:
@@ -80,7 +81,7 @@ def changed_at(records: Sequence[Record], name: str, preset: str = "none") -> fl
         hunks = writegate.decode(rec.get("hunks"))
         old = _side([x for h in hunks for x in h.old], name, preset)
         new = _side([x for h in hunks for x in h.new], name, preset)
-        if old != new:
+        if old and old - (new or frozenset()):
             last = float(stamp)
     return last
 
@@ -103,7 +104,7 @@ def live(
         name = str(row["name"])
         if name not in known:
             current = current_triggers(name, read, preset)
-            known[name] = (current, 0.0 if current is None else changed_at(records, name, preset))
+            known[name] = (current, 0.0 if current is None else narrowed_at(records, name, preset))
         current, since = known[name]
         return current is not None and row["t"] > since and still_matches(row, current)
 

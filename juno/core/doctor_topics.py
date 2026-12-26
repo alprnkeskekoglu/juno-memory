@@ -1,6 +1,5 @@
 """Doctor checks for trigger matching (#36): files that are never found, items fired most."""
 
-import re
 import shlex
 from collections.abc import Callable, Collection, Mapping
 
@@ -77,8 +76,8 @@ def fix_command(name: str, read: Callable[[str], str], preset: str, rest: list[s
     else:
         rel = firelive.item_file(name)
         lines = read(rel).splitlines()
-        # A list written one item per line has no line to replace.
-        at = next((i for i, x in enumerate(lines) if re.match(r"triggers:[ \t]*\S", x)), None)
+        # `juno fix` takes the items of a list written one per line along with its first line.
+        at = next((i for i, x in enumerate(lines) if topics.TRIGGERS_RE.match(x)), None)
         if at is None:
             return ""
         ref, was, new = f"{rel}:{at + 1}", lines[at][:40], f"triggers: [{shown}]"

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from tests.support.write import WriteCase
 
 QUOTE = "this is the first typed prompt"
+TOPIC_ORDER = "take deploy out of the triggers of that rule"
 
 Setup = Callable[[WriteCase], None]
 
@@ -118,6 +119,7 @@ def noisy_topic(case: WriteCase) -> None:
         "# Rules: topic:typed\ntriggers: deploy, release-train\n\n"
         "- 2026-01-01 · Keep the output short · src: unquoted\n",
     )
+    case.prompt(TOPIC_ORDER, "pid00050")
     fires(case, "topic-typed", "deploy", 600)
 
 
@@ -342,7 +344,7 @@ EXTRA_ROWS = (
         "narrow it: juno rule triggers",
         (
             *("rule", "triggers", "--scope", "topic:typed", "--set", "release-train"),
-            *("--quote", QUOTE),
+            *("--quote", TOPIC_ORDER),
         ),
         noisy_topic,
     ),

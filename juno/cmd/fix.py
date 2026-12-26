@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate
 from juno.cmd import gateio, write
-from juno.core import fold, writegate
+from juno.core import fold, vaultfmt, writegate
 from juno.core.errors import CONFLICT, LENGTH, MISSING, USAGE, Refused
 
 NEW_MAX = 800
@@ -80,7 +80,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         rel, lines, index = locate(cfg, args.ref, args.was[0], forget=False)
         bullet = lines[index].startswith("- ") and not text.startswith("- ")
-        lines[index] = ("- " if bullet else "") + text
+        lines[index : vaultfmt.item_end(lines, index, text)] = [("- " if bullet else "") + text]
         res = gate.commit(cfg, seg, "fix", rel, writegate.join(lines), evidence)
     return gateio.report(res, "line corrected in")
 

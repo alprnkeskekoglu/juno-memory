@@ -165,6 +165,21 @@ def block_list(lines: list[str], start: int) -> tuple[list[str], bool, int]:
     return items, bad, j
 
 
+def item_end(lines: list[str], index: int, text: str) -> int:
+    """Where the front matter field at `index` ends when `text` replaces it: a bare `triggers:`
+    has its items on the lines below, and they go when the new line holds the whole list."""
+    old, new = FM_KEY_RE.match(lines[index]), FM_KEY_RE.match(text)
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), 0)
+    if not (old and new and lines[0].rstrip() == "---" and index < end):
+        return index + 1
+    if strip_comment(old[2] or "") or old[1] != new[1] or not (new[2] or "").startswith("["):
+        return index + 1
+    items, bad, stop = block_list(lines[:end], index + 1)
+    while stop > index + 1 and not lines[stop - 1].lstrip().startswith("-"):
+        stop -= 1  # a comment below the list is not one of its items
+    return stop if items and not bad else index + 1
+
+
 def parse_fields(lines: list[str]) -> Fields:
     fields: Fields = {}
     i = 0

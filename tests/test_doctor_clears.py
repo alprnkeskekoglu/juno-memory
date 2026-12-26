@@ -47,9 +47,9 @@ class Base(WriteCase):
             if c["name"] == name and status in ("", c["status"])
         ]
 
-    def run_printed(self, detail: str) -> str:
+    def run_printed(self, detail: str, words: str = QUOTE) -> str:
         """Run the command a warning prints, with the user's words in the placeholder."""
-        command = detail[detail.index("juno ") :].replace('"<your words>"', shlex.quote(QUOTE))
+        command = detail[detail.index("juno ") :].replace('"<your words>"', shlex.quote(words))
         return self.ok(*shlex.split(command)[1:])
 
 
@@ -119,7 +119,69 @@ class Threads(Base):
 
 class RuleTriggers(Base):
     def triggers(self, *argv: str) -> tuple[int, str]:
-        return self.juno("rule", "triggers", "--scope", "topic:typed", *argv, "--quote", QUOTE)
+        words = f"set the triggers of that rule to {argv[1]}"
+        self.prompt(words, "pid00090")
+        return self.said(words, *argv)
+
+    def said(self, quote: str, *argv: str) -> tuple[int, str]:
+        return self.juno("rule", "triggers", "--scope", "topic:typed", *argv, "--quote", quote)
+
+    def test_words_that_do_not_order_the_change_are_refused(self) -> None:
+        self.put(TOPIC, topic("deploy, release-train, kubectl"))
+        before = self.get(TOPIC)
+        for n, (words, argv) in enumerate(
+            (
+                ("please deploy the service to staging now", ("--set", "zz-nothing")),
+                ("deploy, release-train and kubectl are all down", ("--set", "zz-nothing")),
+                ("the rule about triggers is really annoying me", ("--set", "zz-nothing")),
+                ("drop deploy from the triggers of that rule", ("--set", "zz-nothing")),
+                ("drop deploy from the triggers of that rule", ("--set", "kubectl, release")),
+                ("drop deploy from the triggers of that rule", ("--add", "zz-nothing")),
+                ("run zz-nothing on the staging machine now", ("--add", "zz-nothing")),
+                ("set the triggers of that rule to kubectl, deploy", ("--set", "kubectl")),
+                ("the rulers of kubectl deploy release-train", ("--set", "zz-nothing")),
+            )
+        ):
+            with self.subTest(words=words, argv=argv):
+                self.prompt(words, f"pid0010{n}")
+                code, out = self.said(words, *argv)
+                self.assertEqual(code, 2, out)
+                self.assertIn("Set the triggers to: ", out)
+                self.assertEqual(self.get(TOPIC), before)
+
+    def test_words_that_name_the_change_are_taken(self) -> None:
+        for n, (words, argv, want) in enumerate(
+            (
+                ("drop deploy from the rule's triggers", ("--set", "kubectl, b-c"), "kubectl, b-c"),
+                ("deploy tetikleyicisini kaldır lütfen", ("--set", "kubectl, b-c"), "kubectl, b-c"),
+                ("let kubectl be the only trigger there", ("--set", "kubectl"), "kubectl"),
+                (
+                    "bu kural zz-y yazınca da gelsin",
+                    ("--add", "zz-y"),
+                    "deploy, kubectl, b-c, zz-y",
+                ),
+            )
+        ):
+            with self.subTest(words=words):
+                self.put(TOPIC, topic("deploy, kubectl, b-c"))
+                self.prompt(words, f"pid0020{n}")
+                code, out = self.said(words, *argv)
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"triggers: {want}\n", self.get(TOPIC))
+
+    def test_half_a_sentence_does_not_order_half_a_list(self) -> None:
+        self.put(TOPIC, topic("deploy, kubectl, b-c"))
+        self.prompt("ok. set the triggers to kubectl, b-c. deploy runs now", "pid00300")
+        half = "set the triggers to kubectl"
+        self.assertEqual(self.said(half, "--set", "kubectl")[0], 2)
+        self.assertEqual(self.said(half, "--set", "kubectl, b-c")[0], 0)
+
+    def test_a_chosen_option_that_shows_the_new_list_is_an_order(self) -> None:
+        self.put(TOPIC, topic("deploy, kubectl, b-c"))
+        self.answer("Set the triggers to: kubectl, b-c")
+        self.assertEqual(self.said("Set the triggers to: kubectl", "--set", "kubectl")[0], 2)
+        self.assertEqual(self.said("Set the triggers to: kubectl", "--set", "b-c, kubectl")[0], 0)
+        self.assertIn("triggers: b-c, kubectl\n", self.get(TOPIC))
 
     def test_set_replaces_the_line_keeps_the_old_list_and_undo_restores_both(self) -> None:
         self.put(TOPIC, topic("alpha-x, beta-y, gamma-z"))
@@ -190,8 +252,21 @@ class Fires(Base):
         [warn] = self.warned()
         self.assertIn("topic-typed was injected 600 times", warn)
         self.assertIn("juno rule triggers --scope topic:typed --set release-train", warn)
-        self.run_printed(warn)
+        words = "take deploy out of the triggers of that rule"
+        self.prompt(words, "pid00091")
+        self.run_printed(warn, words)
         self.assertIn("triggers: release-train\n", self.get(TOPIC))
+        self.assertEqual(self.warned(), [])
+
+    def test_a_new_trigger_hides_no_noise(self) -> None:
+        self.put(TOPIC, topic("deploy, release-train"))
+        fires(self, "topic-typed", "deploy", 600)
+        words = "add gamma-z to the triggers of that rule"
+        self.prompt(words, "pid00092")
+        argv = ("rule", "triggers", "--scope", "topic:typed", "--quote", words)
+        out = self.ok(*argv, "--add", "gamma-z")
+        self.assertEqual(len(self.warned()), 1)
+        self.ok("undo", self.wid(out))  # takes a trigger out: the fires before it are past
         self.assertEqual(self.warned(), [])
 
     def test_a_lone_or_generic_rest_still_names_the_verb(self) -> None:
@@ -212,6 +287,21 @@ class Fires(Base):
         self.run_printed(warn)
         self.assertIn("triggers: [make release-train]\n", self.get("procedures/ship.md"))
         self.assertEqual(self.warned(), [])
+
+    def test_a_procedure_with_one_trigger_per_line_is_narrowed_too(self) -> None:
+        for name, pad in (("ship", "  "), ("ship-it", "")):
+            rel = f"procedures/{name}.md"
+            front = f"---\ntitle: Ship it\nupdated: 2026-01-01\ntriggers:\n{pad}- deploy\n"
+            front += f"{pad}- make release-train\n# why\nsource: abcd1234\n---\n"
+            self.put(rel, front + "\n1. Run make\n2. Check it\n")
+            before = self.get(rel)
+            fires(self, f"procedure-{name}", "deploy", 400)
+            [warn] = self.warned()
+            out = self.run_printed(warn)
+            self.assertIn("triggers: [make release-train]\n# why\nsource:", self.get(rel))
+            self.assertEqual(self.warned(), [])
+            self.ok("undo", self.wid(out))
+            self.assertEqual(self.get(rel), before)
 
     def test_a_merged_away_pitfall_is_not_named(self) -> None:
         self.put("pitfalls.md", "# Pitfalls\n\n" + LINE.format(OTHER, "lock-file") + "\n")
