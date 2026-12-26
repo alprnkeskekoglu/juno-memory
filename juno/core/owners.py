@@ -1,8 +1,8 @@
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
-from juno.core import fold, taskfile, vaultfmt, writegate
+from juno.core import fold, itemblock, mdscan, taskfile, vaultfmt, writegate
 from juno.core.detect import Tickets
 
 HEADING_RE = re.compile(r"^#{1,2}\s")
@@ -41,14 +41,10 @@ def legacy_decision_rels(kind: str, key_or_name: str) -> list[str]:
 
 
 def merged_decisions(owner_section: str, *legacy_currents: str) -> list[str]:
-    seen: set[str] = set()
-    merged: list[str] = []
-    for text in (owner_section, *legacy_currents):
-        for line in text.splitlines():
-            if line.strip() and line not in seen:
-                seen.add(line)
-                merged.append(line)
-    return merged
+    """The lines of the owner's decisions and of the legacy ones it does not have. A decision goes
+    with all its lines: two of them may each say "  only on staging"."""
+    legacy = [itemblock.blocks(x) for x in legacy_currents]
+    return itemblock.joined(itemblock.merged(itemblock.blocks(owner_section), *legacy))
 
 
 def heading_index(lines: list[str], name: str) -> int | None:
@@ -101,29 +97,39 @@ def archive_rel(topic: str) -> str:
     return f"{ARCHIVE_DIR}/{topic}.md"
 
 
-def archive_append(text: str, topic: str, lines: list[str]) -> str:
-    """Append `lines` under `## History` of an archive file ("" when missing); idempotent."""
+def archive_append(text: str, topic: str, blocks: Sequence[str]) -> str:
+    """Append whole items (`itemblock.blocks`) under `## History` of an archive file ("" when
+    missing); idempotent."""
     if not text.strip():
         text = f"# Superseded decisions: {topic}\n\n## History\n"
-    present = set(text.split("\n"))
-    new = [x for x in dict.fromkeys(lines) if x not in present]
-    parts = ensure_section(text, "History", first=False).split("\n")
-    head = heading_index(parts, "History")
+    return add_blocks(ensure_section(text, "History", first=False), "History", blocks)
+
+
+def add_blocks(text: str, name: str, blocks: Sequence[str]) -> str:
+    """The text with the blocks its `## name` section does not have; its own lines stay as they
+    are."""
+    parts = text.split("\n")
+    head = heading_index(parts, name)
     assert head is not None
     mask = vaultfmt.fence_mask(parts)
     end = next(
         (i for i in range(head + 1, len(parts)) if not mask[i] and HEADING_RE.match(parts[i])),
         len(parts),
     )
-    last = end
-    while last > head + 1 and parts[last - 1] == "":
-        last -= 1
-    body = parts[head + 1 : last]
-    if not body:
-        new = ["", *new]
-    rest = parts[last:] or [""]
-    return "\n".join([*parts[:last], *new, *rest])
+    tail = end
+    while tail > head + 1 and parts[tail - 1] == "":
+        tail -= 1
+    section = parts[head + 1 : tail]
+    have = set(itemblock.blocks("\n".join(section)))
+    for block in dict.fromkeys(blocks):
+        if block in have:
+            continue
+        if any(x.strip() for x in section) and itemblock.is_bullet(block):
+            itemblock.insert(section, mdscan.rows(block), 0, len(section))
+        else:
+            section += ["", *mdscan.rows(block)]
+    return "\n".join([*parts[: head + 1], *section, *(parts[tail:] or [""])])
 
 
 def superseded_line(old: str, day: str, owner_rel: str, write_id: str) -> str:
-    return f"{old} · superseded {day} · from {owner_rel} · {write_id}"
+    return itemblock.stamped(old, f" · superseded {day} · from {owner_rel} · {write_id}")
