@@ -128,10 +128,11 @@ def split_ref(ref: str) -> tuple[str, int]:
 
 
 def check_target(rel: str, forget: bool) -> None:
-    top = rel.split("/", 1)[0]
-    if top in FORGET_DENIED or rel in FIX_DENIED_FILES:
+    # As a Mac opens it: `Rules/global.md` is `rules/global.md`.
+    name = fold.nfc(rel).casefold()
+    if name.split("/", 1)[0] in FORGET_DENIED or name in FIX_DENIED_FILES:
         raise Refused(f"{rel} is not corrected through fix/forget (rules use `juno rule`)")
-    if forget and rel == "threads.md":
+    if forget and name == "threads.md":
         raise Refused(
             "close threads with `juno thread close` (--line N --was TEXT --evidence YOUR_WORDS)"
         )

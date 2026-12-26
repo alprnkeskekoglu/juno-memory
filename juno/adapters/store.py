@@ -92,6 +92,23 @@ def vault_file(cfg: config.Config, *parts: str) -> str | None:
     return current if same else None
 
 
+def spelled(cfg: config.Config, rel: str) -> str:
+    """A vault path as the disk spells it. macOS opens `rules/global.md` for `Rules/global.md`, so
+    a path a caller typed is spelled first: guards, logs and links compare names."""
+    here, out = cfg.vault, []
+    for part in rel.split("/"):
+        try:
+            names = os.listdir(here)
+        except OSError:
+            names = []
+        if part not in names and os.path.exists(os.path.join(here, part)):
+            same = (n for n in names if norm(n) == norm(part))
+            part = unicodedata.normalize("NFC", next(same, part))
+        out.append(part)
+        here = os.path.join(here, part)
+    return "/".join(out)
+
+
 def in_vault(cfg: config.Config, path: str) -> bool:
     return vault_rel(cfg, path) is not None
 

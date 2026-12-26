@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from juno import config
-from juno.adapters import gate, knowledgetriggers, moveio, queues, triggervet
+from juno.adapters import gate, knowledgetriggers, moveio, queues, store, triggervet
 from juno.cmd import fix, gateio, linkargs, write
 from juno.core import (
     candidates,
@@ -130,7 +130,7 @@ def triggers_check(cfg: config.Config, raw: str) -> list[str]:
 
 def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
-    rel = args.file
+    rel = store.spelled(cfg, args.file)
     head, _, name = rel.partition("/")
     if head != "knowledge" or not topics.KNOWLEDGE_RE.match(name):
         raise Refused("give a knowledge file as knowledge/<topic>.md", USAGE)
@@ -160,7 +160,8 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     slug = writegate.check_slug(args.topic, "topic")
     found = triggers_check(cfg, args.triggers)
     src = gate.anchor(cfg, seg, args.evidence, user_only=False)
-    profile = f"projects/{repo}.md"
+    profile = store.spelled(cfg, f"projects/{repo}.md")
+    repo = profile.partition("/")[2][:-3]
     rel = f"knowledge/{repo}-{slug}.md"
     if not topics.KNOWLEDGE_RE.match(rel.partition("/")[2]):
         raise Refused(f"{rel} is not a valid knowledge file name", FORMAT)

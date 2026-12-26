@@ -235,6 +235,7 @@ def commit(
         extra = {**(extra or {}), **replaying.extra}
         if replaying.auto:
             engine, run_cap, refresh = True, False, False
+    rel = store.spelled(cfg, rel)
     path = vault_file(cfg, rel)
     existed = os.path.isfile(path)
     old = store.read_text(path)

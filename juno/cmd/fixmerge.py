@@ -29,7 +29,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         lines: list[str] = []
         for number, was in zip(numbers, args.was, strict=True):
-            _, lines, _ = fix.locate(cfg, f"{rel}:{number}", was, forget=True)
+            found, lines, _ = fix.locate(cfg, f"{rel}:{number}", was, forget=True)
+        rel = found
         heads = {consolidate.section_of(lines, n - 1) for n in numbers}
         if len(heads) > 1:
             raise Refused("the lines are not in the same section of the file", USAGE)

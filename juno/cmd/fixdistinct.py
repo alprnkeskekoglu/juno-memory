@@ -20,8 +20,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         texts: list[str] = []
         for number, was in zip(numbers, args.was, strict=True):
-            _, lines, index = fix.locate(cfg, f"{rel}:{number}", was, forget=False)
+            found, lines, index = fix.locate(cfg, f"{rel}:{number}", was, forget=False)
             texts.append(dupcand.text_of(lines[index]))
+        rel = found
         old = gate.read(cfg, dupcand.ACK_FILE)
         fields = {"t": write.today(), "evidence": evidence}
         new = dupcand.add_acks(old, rel, texts, fields)
