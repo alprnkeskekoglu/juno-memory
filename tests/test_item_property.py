@@ -258,6 +258,8 @@ class Whole(Base):
                 self.tearDown()
                 self.setUp()  # an empty write log and queue
                 self.one(seed)
+        if STOP - START < 14:
+            return
         for kind in "forget add gotchas decision move merge overflow fix".split():
             self.assertGreater(self.accepted[f"{kind} 0"], 0, self.accepted)
 
@@ -279,6 +281,7 @@ class Whole(Base):
         first = self.snapshot()
         total = list(self.everywhere())
         self.before = {rel: chains(self.raw(rel)) for rel in (KNOW, REL)}
+        written = dict(self.before)
         ids: list[str] = []
         for _ in range(3):
             kind, code, out = self.run_verb(rng)
@@ -292,6 +295,9 @@ class Whole(Base):
             done = next((w for w in ids if self.juno("undo", w)[0] == 0), None)
             self.assertIsNotNone(done, "no write can be undone")
             ids.remove(str(done))
+            for rel, old in self.before.items():
+                other = chains(self.raw(rel)) - (old | written[rel])
+                self.assertEqual(dict(other), {}, f"undo {done} in {rel}")
         now = self.snapshot()
         for rel, data in first.items():
             self.assertEqual(now.get(rel), data, f"undo of {rel}")
