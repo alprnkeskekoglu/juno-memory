@@ -10,6 +10,7 @@ from juno.core import (
     candidates,
     consolidate,
     linkline,
+    overflow,
     privacy,
     rulepolicy,
     topics,
@@ -172,16 +173,13 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         lines: list[str] = []
         for number, was in zip(numbers, args.was, strict=True):
             _, lines, _ = fix.locate(cfg, f"{profile}:{number}", was, forget=True)
+        spans = dict(overflow.gotchas_spans(lines))  # each bullet with all its lines
         for number in numbers:
-            line = lines[number - 1]
-            if (
-                not line.startswith("- ")
-                or consolidate.section_of(lines, number - 1) != "## Gotchas"
-            ):
+            if number - 1 not in spans or consolidate.section_of(lines, number - 1) != "## Gotchas":
                 raise Refused(
                     f"line {number} of {profile} is not a bullet under ## Gotchas", FORMAT
                 )
-            moved.append(line)
+            moved.append("\n".join(lines[number - 1 : spans[number - 1]]))
         head = writegate.frontmatter(
             {
                 "title": f"{repo} {slug}",
@@ -192,7 +190,7 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         )
         body = f"{head}\n# {repo}-{slug}\n\n" + "\n".join(moved) + "\n"
         for number in sorted(numbers, reverse=True):
-            del lines[number - 1]
+            del lines[number - 1 : spans[number - 1]]
         text = knowledgetriggers.with_triggers(body, found)
         res = moveio.move(
             cfg,

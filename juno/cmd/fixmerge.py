@@ -3,7 +3,7 @@ import argparse
 from juno import config
 from juno.adapters import forgotten, gate
 from juno.cmd import fix, forget, gateio, write
-from juno.core import consolidate, emptyfile, writegate
+from juno.core import consolidate, emptyfile, itemblock, writegate
 from juno.core.errors import LENGTH, USAGE, Refused
 
 
@@ -35,14 +35,16 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         if len(heads) > 1:
             raise Refused("the lines are not in the same section of the file", USAGE)
         first = min(numbers) - 1
-        gone = [lines[n - 1] for n in sorted(numbers)]
+        gone = [lines[first]]
         original = gate.read(cfg, rel)
         bullet = lines[first].startswith("- ") and not text.startswith("- ")
         lines[first] = ("- " if bullet else "") + text
         fix.check_patterns(rel, lines[first])
         for n in sorted(numbers, reverse=True):
-            if n - 1 != first:
-                del lines[n - 1]
+            if n - 1 != first:  # with the lines that belong to it, as `forget` takes it
+                start, end = itemblock.span(lines, n - 1)
+                gone.insert(1, "\n".join(lines[start:end]))
+                del lines[start:end]
         # A merged line that says nothing (`Links: ...`) empties the file, as a forget would.
         left = "\n".join(lines) + "\n"
         empty = emptyfile.empty(rel, left)
@@ -51,9 +53,10 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         day = write.today()
         # the line that stays as it was did not leave the vault
         gone = [old for old in gone if old != lines[first]] or gone
-        kept = [f"{old} · forgotten {day} · from {rel} · {res.id}" for old in gone]
+        tails = [f" · forgotten {day} · from {rel} · {res.id}"] * len(gone)
         if empty:
-            kept[-1] = emptyfile.archive_line(gone[-1], "forgotten", day, rel, res.id, left)
+            tails[-1] = emptyfile.archive_line("", "forgotten", day, rel, res.id, left)
+        kept = [itemblock.stamped(*x) for x in zip(gone, tails, strict=True)]
         hidden = forgotten.private(original)
         forgotten.keep(cfg, seg, "merge-archive", kept, evidence, res.id, hidden=hidden)
         note = forget.left_note(cfg, rel)

@@ -29,7 +29,9 @@ def past_day(fields: Mapping[str, Any], name: str, today: str) -> str:
 
 
 def line_days(lines: Iterable[str], today: str) -> list[str]:
-    found = [d for line in lines for d in LINE_DATE_RE.findall(line.rstrip())]
+    found = [
+        d for x in lines for line in x.split("\n") for d in LINE_DATE_RE.findall(line.rstrip())
+    ]
     return [d for d in found if stale.parse_date(d) and d <= today]
 
 

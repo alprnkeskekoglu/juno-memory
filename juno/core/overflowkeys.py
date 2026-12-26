@@ -44,7 +44,9 @@ def kind(trigger: str) -> int:
 
 def text_of(line: str) -> str:
     """What the line says: no bullet, date, source or pin field at its end; a ` · ` inside the
-    text is part of the text."""
+    text is part of the text. An item of several lines may have the fields after any of them."""
+    if "\n" in line:
+        return "\n".join(text_of(x) for x in line.split("\n"))
     parts = line.removeprefix("- ").rstrip().split(" · ")
     while len(parts) > 1 and FIELD_RE.fullmatch(parts[-1].strip()):
         parts.pop()
