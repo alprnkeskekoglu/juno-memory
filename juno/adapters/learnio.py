@@ -5,11 +5,20 @@ from collections.abc import Sequence
 from typing import Any
 
 from juno import config
-from juno.adapters import cardwrite, knowledgetriggers, learnkinds, overflowio, store, usageio
+from juno.adapters import (
+    cardwrite,
+    knowledgetriggers,
+    learnkinds,
+    overflowio,
+    procgate,
+    store,
+    usageio,
+)
 from juno.adapters.learnkinds.base import STATE_TAIL, Ctx
 from juno.core import extract, extract_prompt
 from juno.core.glossarylearn import Search
 from juno.core.ledger import Segment
+from juno.core.ownruns import Ran
 
 
 def enabled(cfg: config.Config) -> bool:
@@ -91,6 +100,7 @@ def apply(
     run: str | None = None,
     commands: list[tuple[str, bool]] | None = None,
     searches: list[Search] | None = None,
+    ran: list[Ran] | None = None,
     failures: list[tuple[str, str]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     ctx = Ctx(
@@ -104,6 +114,7 @@ def apply(
         run=run or "card-" + secrets.token_hex(4),
         commands=commands or [],
         searches=searches or [],
+        ran=ran or [],
         failures=failures or [],
     )
     ctx.result["run"] = ctx.run
@@ -132,6 +143,7 @@ def apply(
         ctx.result["trigger_candidates"] = knowledgetriggers.propose(ctx)
     except Exception as exc:
         store.log_error(cfg, "card-learn.knowledge-triggers", exc)
+    procgate.prepare(ctx, data)
     with contextlib.ExitStack() as stack:
         locked = [kind for kind in learnkinds.KINDS if kind.LOCKED]
         try:

@@ -38,7 +38,9 @@ def known_files(view: DiskVault, repo: str, preset: str) -> list[Known]:
     found: list[Known] = []
     for name in view.names("knowledge"):
         rel = f"knowledge/{name}"
-        text = view.read(rel)
+        text = view.readable(rel)
+        if text is None:
+            continue
         fields, body = vaultfmt.parse_frontmatter(text)
         repos = [r.casefold() for r in stale.file_repos("knowledge", fields, name)]
         if (

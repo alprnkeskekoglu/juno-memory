@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import armsio, evidenceio, judgeio, overflowio, reportio, store
+from juno.adapters import armsio, evidenceio, judgeio, overflowio, proccandio, reportio, store
 from juno.cmd import arm, decay
 from juno.core import isoweek, report, reportfmt
 from juno.core.errors import Refused
@@ -50,6 +50,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         sys.stderr.write("Juno: refused: another report is running\n")
         return 2
     queued = propose_overflow(cfg, now)
+    expire_candidates(cfg, now)
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True, default=str))
     else:
@@ -82,3 +83,11 @@ def propose_overflow(cfg: config.Config, now: float) -> int:
     except Exception as exc:
         store.log_error(cfg, "report.overflow", exc)
         return 0
+
+
+def expire_candidates(cfg: config.Config, now: float) -> None:
+    """The weekly run drops the flows that did not repeat in time (#131)."""
+    try:
+        proccandio.expire(cfg, now)
+    except OSError as exc:
+        store.log_error(cfg, "report.candidates", exc)

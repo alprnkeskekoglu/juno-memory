@@ -13,9 +13,9 @@ from juno.adapters import (
     prefsio,
     prefsstate,
     queues,
-    store,
     writelog,
 )
+from juno.adapters.vaultview import DiskVault
 from juno.core import doctor_threads, health, migrate, prefs, staged, threadscan
 from juno.core.doctor_vault import Check
 from juno.core.extract import THREAD_LINES
@@ -121,8 +121,9 @@ def refusal_checks(cfg: config.Config, now: float | None = None) -> list[Check]:
         for r in rows
         if r.get("verb") == "thread add" and r.get("code") == "cap" and r.get("kind") == "file"
     )
-    if full:
-        opened = len(threadscan.thread_lines(store.read_text(os.path.join(cfg.vault, THREADS))))
+    threads = DiskVault(cfg).readable(THREADS) if full else None
+    if threads is not None:  # an unreadable one has its own finding
+        opened = len(threadscan.thread_lines(threads))
         waiting = len(staged.held(queues.read(cfg, queues.RULES)))
         out.append(doctor_threads.refused(full, opened, THREAD_LINES, waiting, WEEK))
     return out

@@ -7,8 +7,8 @@ import os
 import unittest
 
 from juno.adapters import learnio, procrunio, skillsync
-from juno.core import procasks, procfmt, skillfmt, vaultfmt
-from tests.support import skillselect
+from juno.core import doctor_learning, procasks, procfmt, skillfmt, vaultfmt
+from tests.support import procflows, skillselect
 from tests.support.cardcase import CardCase
 from tests.test_writegate_cli import QUOTE, Base
 
@@ -51,6 +51,16 @@ class Phrase(unittest.TestCase):
         self.assertEqual(accept("send jane doe the report"), "")
         self.assertEqual(accept("raporu a.b@example.com adresine yolla"), "")
         self.assertEqual(accept("send jane the report"), "send jane the report")  # not listed
+
+    def test_a_phrase_clipped_out_of_a_longer_word_is_not_what_was_typed(self) -> None:
+        for phrase, prompt in (
+            ("raporu gönder jane", "raporu gönder jane.roe@corp.example adresine"),
+            ("raporu gönder ABC", "raporu gönder ABC-123"),
+            ("raporu gönder acme", "raporu gönder acme/secret-repo"),
+            ("example sitesini güncelle", "jane@shop-example sitesini güncelle"),
+        ):
+            self.assertEqual(accept(phrase, prompt), "", phrase)
+        self.assertEqual(accept("sayfayı yayınla", "(Sayfayı yayınla)!"), "Sayfayı yayınla")
 
     def test_a_paste_is_not_the_user_s_wording(self) -> None:
         pasted = '<pasted_content id="1">\nsayfayı yayınla\n</pasted_content>\nşuna bak'
@@ -181,6 +191,8 @@ class SessionEnd(CardCase):
         self.rel = "procedures/page.md"
 
     def learn(self, *items: object) -> dict[str, str]:
+        for item in items:
+            procflows.seen_before(self.cfg(), item)  # a new flow is written when it repeats (#131)
         raw = json.dumps({"procedures": list(items)})
         return learnio.apply(self.cfg(), self.seg(), raw, DIGEST, [])[1]
 
@@ -225,6 +237,17 @@ class SessionEnd(CardCase):
             self.assertEqual(sections["procedures"], "dropped:asks")
         self.assertEqual(self.read(self.rel), before)
 
+    def test_a_phrase_it_has_already_is_no_proposal(self) -> None:
+        self.learn(self.flow("siteye yükle"))
+        self.ran()
+        raw = json.dumps({"procedures": [{"slug": "page", "asks": ["siteye yükle"]}]})
+        found, sections = learnio.apply(self.cfg(), self.seg(), raw, DIGEST, [])
+        self.assertEqual((sections["procedures"], found["proposed"]["procedures"]), ("none", 0))  # type: ignore[index]
+
+    def test_refused_phrases_never_look_like_stalled_learning(self) -> None:
+        row = {"t": 1.0, "sections": {"procedures": "dropped:asks"}, "proposed": {"procedures": 1}}
+        self.assertEqual([c[0] for c in doctor_learning.drop_checks([row] * 5, 2.0)], ["INFO"])
+
     def test_the_prompt_lists_what_ran_with_its_phrases(self) -> None:
         self.learn(self.flow("siteye yükle"))
         self.assertNotIn("Ran clean", learnio.vault_state(self.cfg(), self.seg(), DIGEST))
@@ -237,6 +260,7 @@ class SessionEnd(CardCase):
         self.ran()
         steps = ["Run `sitectl build page.html`", "Run `sitectl check page.html --links`"]
         new = {"slug": "links", "title": "Check the links", "steps": steps, "asks": []}
+        procflows.seen_before(self.cfg(), new)
         digest = DIGEST + "sitectl check page.html --links\n"
         raw = json.dumps({"procedures": [new, {"slug": "page", "asks": ["siteye yükle"]}]})
         found, sections = learnio.apply(self.cfg(), self.seg(), raw, digest, [])

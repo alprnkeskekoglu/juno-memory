@@ -92,6 +92,7 @@ class Proc(NamedTuple):
     texts: Sequence[str]  # title and steps
     repos: Sequence[str] = ()
     triggers: Sequence[str] = ()
+    when: str = ""
 
 
 class Near(NamedTuple):
@@ -171,18 +172,13 @@ def located(tokens: list[str], shape: str) -> Step:
     return "", shape
 
 
-def step_command(step: str) -> list[Step]:
-    """The commands a step runs: its backticked ones, or else the first command in its prose (a
-    script, an interpreter, or the word after `run` that is no prose word), with a prose word
-    after it dropped."""
+def step_tokens(step: str) -> list[tuple[list[str], str]]:
+    """The tokens and the shape of each command a step runs: its backticked ones, or else the
+    first command in its prose (a script, an interpreter, or the word after `run` that is no
+    prose word), up to the next prose word."""
     codes = CODE_RE.findall(step)
     if codes:
-        return [
-            located(t, s)
-            for code in codes
-            for t in cmdseq.parts(code)
-            if (s := cmdseq.part_shape(t))
-        ]
+        return [(t, s) for code in codes for t in cmdseq.parts(code) if (s := cmdseq.part_shape(t))]
     tokens = [t.strip(EDGE) for t in PLACEHOLDER_RE.sub(PLACEHOLDER, step).split()]
     for i, token in enumerate(tokens):
         if not token or token.casefold() in PROSE:
@@ -190,13 +186,16 @@ def step_command(step: str) -> list[Step]:
         lead = i > 0 and tokens[i - 1].casefold() in LEAD_WORDS
         if not (lead or SCRIPT_RE.match(token) or cmdseq.INTERPRETER_RE.match(token)):
             continue
-        rest = tokens[i:]
-        if len(rest) > 1 and rest[1].casefold() in PROSE:
-            rest = rest[:1]
+        prose = (n for n, t in enumerate(tokens[i:]) if n and t.casefold() in PROSE)
+        rest = ["<>" if t == PLACEHOLDER else t for t in tokens[i : i + next(prose, len(tokens))]]
         found = cmdseq.part_shape(rest)
         if found:
-            return [located(rest, found)]
+            return [(rest, found)]
     return []
+
+
+def step_command(step: str) -> list[Step]:
+    return [located(tokens, shape) for tokens, shape in step_tokens(step)]
 
 
 def skeleton(steps: Iterable[str]) -> list[Step]:

@@ -3,13 +3,16 @@ edit that leaves the commands alone keep it, one changed step makes it provision
 
 import json
 import os
+import time
 import unittest
+from unittest import mock
 
 from juno import config
 from juno.adapters import ledgerio, procrunio, skillsync, topicsio
 from juno.adapters.vaultview import DiskVault
 from juno.core import procearn, procfmt, procrun, skillfmt, topics
 from tests.support.hooks import HookCase
+from tests.support.procflows import track
 from tests.test_writegate_cli import Base
 
 STEPS = ["Run `make lint`", "Run `make deploy-staging`", "Run `./scripts/smoke.sh` on staging"]
@@ -43,6 +46,43 @@ class Compare(unittest.TestCase):
 
     def test_one_command_changed_is_one_step(self) -> None:
         self.assertEqual(self.change(STEPS, swapped(2, "Run `make deploy-canary`")), (1, 2))
+
+    def test_a_command_is_told_by_every_plain_word_of_it(self) -> None:
+        """The shape of a command names one word after the program; `npm run` says nothing."""
+        for old, new in (
+            ("npm run build", "npm run clean"),
+            ("docker compose up", "docker compose down"),
+            ("aws s3 cp a.txt s3://bucket", "aws s3 rm s3://bucket --recursive"),
+            ("kubectl --context x.yml apply -f a.yml", "kubectl --context x.yml delete -f a.yml"),
+            ("git push origin staging", "git push origin main"),
+            ("make e2e", "make deploy-k8s"),
+            ("npm run build.prod", "npm run clean.prod"),
+            ("uv run scripts/build.py", "uv run scripts/wipe.py"),
+        ):
+            before, after = swapped(2, f"Run `{old}`"), swapped(2, f"Run `{new}`")
+            self.assertEqual(self.change(before, after), (1, 2), new)
+            self.assertEqual(self.change(before, before), (0, 0))
+        same = ("npm run build -- --out dist/<my name>", "npm run build -- --out other/<x> A=1 7")
+        self.assertEqual(self.change([f"Run `{same[0]}`"], [f"Then `{same[1]}`"]), (0, 0))
+
+    def test_prose_after_a_command_is_no_part_of_it(self) -> None:
+        old = ["Run make lint until it is clean", "Run npm run build with care"]
+        new = ["Run make lint, fix what it finds", "Run npm run build again"]
+        self.assertEqual(self.change(old, new), (0, 0))
+        self.assertEqual(self.change(old, [old[0], "Run npm run clean with care"]), (1, 2))
+
+    def test_the_hash_does_not_depend_on_how_much_a_shape_names(self) -> None:
+        tokens = ["npm", "run", "build", "--out", "dist/x"]
+        for shape in ("npm run", "npm run build", "npm"):
+            self.assertEqual(procearn.words_of(tokens, shape), "npm run build")
+
+    def test_a_skeleton_hashed_another_way_compares_to_nothing(self) -> None:
+        last = procearn.entry({"t": 1.0, "sha": "a"}, STEPS)
+        new = ["Lint first: `make lint`", *STEPS[1:]]
+        self.assertEqual(procearn.compare(last, new), (0, 0))
+        del last["v"]
+        self.assertIsNone(procearn.compare(last, new))
+        self.assertEqual(procearn.compare(last, STEPS), (0, 0))  # the very same steps
 
     def test_one_step_added_or_removed_is_one_step(self) -> None:
         self.assertEqual(self.change(STEPS, ["Run `make build`", *STEPS]), (1, 1))
@@ -110,7 +150,7 @@ class Window(unittest.TestCase):
 class Case(Base):
     def segment(self, sid: str, *commands: str, failed: bool = False) -> None:
         ledgerio.append(self.cfg, sid, {"ev": "proc_fired", "slug": "deploy"})
-        procrunio.track(self.cfg, ledgerio.fold(self.cfg, sid), ran(*commands, failed=failed))
+        track(self.cfg, ledgerio.fold(self.cfg, sid), ran(*commands, failed=failed))
 
     def skill(self, slug: str = "deploy") -> str:
         try:
@@ -229,7 +269,7 @@ class Edits(Case):
         for n in range(12):
             sid = f"seg-fix-{n:02d}"
             ledgerio.append(self.cfg, sid, {"ev": "proc_fired", "slug": "deploy"})
-            procrunio.track(self.cfg, ledgerio.fold(self.cfg, sid), fixed)
+            track(self.cfg, ledgerio.fold(self.cfg, sid), fixed)
         rows = procrunio.load(self.cfg)["deploy"]
         self.assertEqual({r["outcome"] for r in rows}, {"repaired"})
         self.assertTrue(procrunio.earned(self.cfg, "deploy", proc()))
@@ -271,6 +311,58 @@ class Moves(Case):
         self.assertEqual(self.skill("ship"), "")  # a copy next to the live one earns by itself
         self.ok("procedures", "archive", "deploy", "--evidence", self.WORDS)
         self.assertIn(MAY, self.skill("ship"))
+        self.assertIn("deploy", procrunio.last_ok(self.cfg))
+
+    def test_a_trigger_nobody_followed_does_not_stop_the_hand_over(self) -> None:
+        self.earn()
+        os.rename(self.vp("procedures/deploy.md"), self.vp("procedures/ship.md"))
+        ledgerio.append(self.cfg, "idle", {"ev": "proc_fired", "slug": "ship"})
+        track(self.cfg, ledgerio.fold(self.cfg, "idle"), [])
+        skillsync.reconcile(self.cfg)
+        self.assertIn(MAY, self.skill("ship"))
+        self.assertEqual(len(procrunio.load(self.cfg)["ship"]), 2)
+
+    def test_a_copy_with_runs_of_its_own_takes_no_clean_run_back(self) -> None:
+        """Each led run ends the credit of unknown source; the archived original still has it."""
+        self.earn()
+        last = procrunio.last_ok(self.cfg)["deploy"]
+        old = {k: v for k, v in last.items() if k != "src"}
+        self.put("procedures/deploy.md", proc().replace("---\n\n", "status: archived\n---\n\n", 1))
+        self.put("procedures/ship.md", proc().replace("Deploy staging", "Ship staging"))
+        procrunio.save(self.cfg, runs={}, last={"deploy": old})
+        skillsync.reconcile(self.cfg)
+        self.assertIn(MAY, self.skill("ship"))
+        ledgerio.append(self.cfg, "led", {"ev": "skill", "name": "other:ship", "t": 1.0})
+        ledgerio.append(self.cfg, "led", {"ev": "proc_fired", "slug": "ship", "t": 2.0})
+        track(self.cfg, ledgerio.fold(self.cfg, "led"), ran(*CLEAN))
+        for _ in range(2):
+            skillsync.reconcile(self.cfg)
+            self.assertEqual(self.skill("ship"), "")
+
+    def test_what_is_kept_of_a_deleted_file_goes_after_a_month(self) -> None:
+        self.earn()
+        text = self.get("procedures/deploy.md")
+        os.remove(self.vp("procedures/deploy.md"))
+        skillsync.reconcile(self.cfg)
+        now = time.time()
+        with mock.patch("time.time", return_value=now + 29 * procrunio.DAY):
+            procrunio.keep_last_ok(self.cfg)
+            self.put("procedures/deploy.md", text)
+            procrunio.keep_last_ok(self.cfg)
+        self.assertNotIn("gone", procrunio.read(self.cfg))  # an undo finds everything
+        self.assertIn("deploy", procrunio.last_ok(self.cfg))
+        os.remove(self.vp("procedures/deploy.md"))
+        procrunio.keep_last_ok(self.cfg)
+        with mock.patch("time.time", return_value=now + 31 * procrunio.DAY):
+            procrunio.keep_last_ok(self.cfg)
+        self.assertEqual((procrunio.last_ok(self.cfg), procrunio.load(self.cfg)), ({}, {}))
+
+    def test_a_vault_that_is_not_there_forgets_nothing(self) -> None:
+        self.earn()
+        os.rename(self.vp("procedures"), self.vp("away"))
+        with mock.patch("time.time", return_value=time.time() + 90 * procrunio.DAY):
+            procrunio.keep_last_ok(self.cfg)
+            procrunio.keep_last_ok(self.cfg)
         self.assertIn("deploy", procrunio.last_ok(self.cfg))
 
     def test_another_procedure_takes_nothing_from_a_deleted_one(self) -> None:
@@ -334,6 +426,20 @@ class OldFile(Case):
         skillsync.reconcile(self.cfg)
         self.assertEqual(self.skill(), "")
 
+    def test_a_failed_provisional_run_breaks_a_tested_one_too(self) -> None:
+        """`verified: test` is offered without a clean run, but not after its text failed."""
+        for level in ("test", "user", "none"):
+            self.put("procedures/deploy.md", proc(verified=level))
+            self.old(self.row("a", "ok", proc(verified=level)))
+            skillsync.reconcile(self.cfg)
+            canary = proc(swapped(2, "Run `make deploy-canary`"), level)
+            self.assertIn("Provisional", self.edited(canary), level)
+            self.segment("bad", "make deploy-canary", failed=True)
+            skillsync.reconcile(self.cfg)
+            self.assertNotIn(MAY, self.skill(), level)
+            reworded = canary.replace("Run `make lint`", "Lint: `make lint`")
+            self.assertNotIn(MAY, self.edited(reworded), level)
+
     def test_a_broken_file_is_read_as_empty(self) -> None:
         self.put("procedures/deploy.md", proc())
         self.old()
@@ -342,6 +448,19 @@ class OldFile(Case):
                 handle.write(raw)
             self.assertEqual(procrunio.last_ok(self.cfg), {})
             skillsync.reconcile(self.cfg)
+
+    def test_a_broken_part_is_left_out(self) -> None:
+        self.put("procedures/deploy.md", proc())
+        good = procearn.entry({"t": 1.0, "sid": "a", "sha": "old", "src": "steps"}, STEPS[:2])
+        for part in ({"bad": 3}, {"was": 3}, {"t": "x"}, {"sha": None}, {"skeleton": 4}):
+            for sid in ("a", "b"):
+                data = {"runs": {"deploy": [3]}, "last_ok": {"deploy": good | part},
+                        "led": {"deploy": [3, {"t": "x"}], "x": 1}, "asks": 3, "gone": [1]}  # fmt: skip
+                with open(procrunio.path(self.cfg), "w", encoding="utf-8") as handle:
+                    json.dump(data, handle)
+                skillsync.reconcile(self.cfg)
+                self.segment(sid, *CLEAN)
+                self.assertTrue(procrunio.earned(self.cfg, "deploy", proc()), part)
 
 
 class Hook(HookCase):

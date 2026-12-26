@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from juno import config
 from juno.adapters import forgotten, store
+from juno.adapters.vaultview import DiskVault
 from juno.core import emptyfile, migrate, rulehistory, topics
 
 FOLDERS = ("knowledge", "rules/topics", "rules/repos")
@@ -19,7 +20,9 @@ def path_of(cfg: config.Config, rel: str) -> str:
 
 
 def find(cfg: config.Config) -> dict[str, str]:
-    """rel -> text of every empty file, archived and private ones too (symlinks are left out)."""
+    """rel -> text of every empty file, archived and private ones too. A symlink is left out, and
+    so is a file that cannot be read: nobody knows that it is empty."""
+    view = DiskVault(cfg)
     found: dict[str, str] = {}
     for folder in FOLDERS:
         directory = path_of(cfg, folder)
@@ -27,8 +30,8 @@ def find(cfg: config.Config) -> dict[str, str]:
             path = os.path.join(directory, name)
             if not name.endswith(".md") or os.path.islink(path) or not os.path.isfile(path):
                 continue
-            text = store.read_text(path)
-            if emptyfile.empty(f"{folder}/{name}", text):
+            text = view.readable(f"{folder}/{name}")
+            if text is not None and emptyfile.empty(f"{folder}/{name}", text):
                 found[f"{folder}/{name}"] = text
     return found
 
@@ -37,8 +40,10 @@ def left(cfg: config.Config) -> set[str]:
     """The files the archive says left the vault with their last line."""
     directory = path_of(cfg, os.path.dirname(forgotten.ARCHIVE))
     names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
-    paths = [os.path.join(directory, n) for n in names if n.endswith(".md")]
-    return emptyfile.left(store.read_text(p) for p in (*paths, path_of(cfg, rulehistory.HISTORY)))
+    folder = os.path.dirname(forgotten.ARCHIVE)
+    rels = [f"{folder}/{n}" for n in names if n.endswith(".md")]
+    view = DiskVault(cfg)
+    return emptyfile.left(view.readable(rel) or "" for rel in (*rels, rulehistory.HISTORY))
 
 
 def archive(cfg: config.Config, say: Callable[[str], None], dry_run: bool = False) -> int:
@@ -53,7 +58,10 @@ def archive(cfg: config.Config, say: Callable[[str], None], dry_run: bool = Fals
         if dry_run:
             say(f"empty: would archive {rel}")
             continue
-        old = store.read_text(path_of(cfg, target))
+        old = DiskVault(cfg).readable(target)
+        if old is None:
+            say(f"empty: kept {rel}: {target} cannot be read")
+            continue
         if rules:
             line = rulehistory.file_line(day, rel, "", topics.file_triggers(text, preset))
             new = rulehistory.appended(old, line)

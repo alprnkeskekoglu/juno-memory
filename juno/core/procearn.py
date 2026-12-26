@@ -1,12 +1,12 @@
 """What a procedure's last clean run is still worth after its text was edited (#72).
 
 `last_ok` lives outside the window of ten runs, so noise never pushes it out. It keeps the text's
-sha, a hash of its steps and its command skeleton: per step the commands as `procmatch.skeleton`
-names them (script folder and shape, never an argument), each hashed, since the state file holds
-no command text. One hash per command, not one of the whole, tells one changed step from two.
-The current text is compared with it:
-- the same steps, or the same commands in order (wording, arguments, a pitfall, `when`, triggers,
-  `asks`): still earned;
+sha, a hash of its steps and its command skeleton: per step each command as its script folder and
+its words (`words_of`: the program and every plain word after it, so `npm run build` is not
+`npm run clean`), both hashed, since the state file holds no command text. One hash per command,
+not one of the whole, tells one changed step from two. The current text is compared with it:
+- the same steps, or the same commands in order (wording, flags, paths, numbers, `X=1`,
+  placeholders, a pitfall, `when`, triggers, `asks` may differ): still earned;
 - one step changed, added or removed: `provisional`, until a clean run earns it or a failed one
   breaks it;
 - more than one, or nothing to compare: it must be earned again.
@@ -19,15 +19,19 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from juno.core import procmatch, procrun, skillfmt
+from juno.core import cmdseq, procmatch, procrun, skillfmt
 
-Entry = dict[str, Any]  # t, sid, sha, src, steps, skeleton, bad, was
+Entry = dict[str, Any]  # t, sid, sha, src, steps, v, skeleton, bad, lapsed, was
 Unit = list[procmatch.Step]
+VERSION = 2  # of the skeleton; one hashed another way compares to nothing
 
 EARNED = "earned"
 PROVISIONAL = "provisional"
 BROKEN = "broken"  # the provisional text failed
 
+PLAIN_RE = re.compile(r"[A-Za-z][\w:-]*")
+MASKED = frozenset({"Q", "HEREDOC", procmatch.PLACEHOLDER})  # stand for text, are no words
+NEST = frozenset({"run", "exec", "compose"})  # the word that says what runs comes after these
 FILE_RE = re.compile(r"[\w.~<>-]*/[\w./<>-]*\w|\b[\w-]{2,}\.[A-Za-z]\w{0,5}\b")
 NOT_PATHS = frozenset({"and/or", "either/or", "yes/no", "on/off", "his/her"})
 BAD_KEEP = 10
@@ -47,15 +51,43 @@ def steps_sha(steps: Sequence[str]) -> str:
     return skillfmt.sha("\n".join(" ".join(s.split()) for s in steps))[:16]
 
 
+def commands_sha(steps: Sequence[str]) -> str:
+    """What failed, however the prose around its commands is put later."""
+    said = [" ; ".join(procmatch.CODE_RE.findall(s)) or s for s in steps]
+    return steps_sha(said)
+
+
 def mark(text: str) -> str:
     return skillfmt.sha(text)[:12] if text else ""
 
 
+def words_of(tokens: Sequence[str], shape: str, prose: bool = False) -> str:
+    """The program and the plain words after it (`e2e` is one, `7` and `a.yml` are not), and
+    whatever comes right after a `run`, a script's path too. Not the shape itself, which may name
+    fewer of them. In prose, which goes on after the command, only up to the word that says what
+    runs."""
+    name = shape.split()[0]
+    at = next((i for i, t in enumerate(tokens) if cmdseq.name_of(t) == name), 0)
+    found = [name]
+    for before, token in zip(tokens[at:], tokens[at + 1 :], strict=False):
+        named = before in NEST and token[0] not in "-<" and "=" not in token
+        if (named or PLAIN_RE.fullmatch(token)) and token not in MASKED:
+            found.append(token.casefold())
+            if prose and found[-1] not in NEST:
+                break
+    return " ".join(found)
+
+
+def command_unit(tokens: list[str], shape: str, prose: bool = False) -> procmatch.Step:
+    return mark(procmatch.located(tokens, shape)[0]), mark(words_of(tokens, shape, prose))
+
+
 def unit(step: str) -> Unit:
     """What one step runs, or the files a step without a command names."""
-    found = procmatch.step_command(step)
+    prose = not procmatch.CODE_RE.search(step)
+    found = procmatch.step_tokens(procmatch.PLACEHOLDER_RE.sub("<p>", step))
     if found:
-        return [(mark(folder), mark(shape)) for folder, shape in found]
+        return [command_unit(tokens, shape, prose) for tokens, shape in found]
     files = {f.casefold() for f in FILE_RE.findall(step)} - NOT_PATHS
     return [("", mark("files " + " ".join(sorted(files))))] if files else []
 
@@ -68,19 +100,26 @@ def entry(row: Mapping[str, Any], steps: Sequence[str] | None = None) -> Entry:
     """`last_ok` of a clean run; without `steps` (the old text is gone) nothing compares to it."""
     out: Entry = {k: row[k] for k in ("t", "sid", "sha", "src") if k in row}
     if steps is not None:
-        out["steps"] = steps_sha(steps)
+        out |= {"steps": steps_sha(steps), "v": VERSION}
         out["skeleton"] = [[list(s) for s in u] for u in skeleton(steps)]
     return out
 
 
 def newest_ok(runs: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    return next((r for r in reversed(runs) if r.get("outcome") == "ok" and r.get("sha")), None)
+    clean = (r for r in reversed(runs) if r.get("outcome") == "ok" and not r.get("lapsed"))
+    return next((r for r in clean if r.get("sha")), None)
+
+
+def sound(raw: Mapping[str, Any]) -> Entry:
+    """An entry as read from JSON, without the parts of it that are broken."""
+    types = {"bad": list, "was": dict}
+    return {k: v for k, v in raw.items() if k not in types or isinstance(v, types[k])}
 
 
 def stored(last: Mapping[str, Any]) -> list[Unit]:
-    """The skeleton as read from JSON; [] when it is missing or broken."""
+    """The skeleton as read from JSON; [] when it is missing, broken or of another version."""
     raw = last.get("skeleton")
-    if not isinstance(raw, list):
+    if not isinstance(raw, list) or last.get("v") != VERSION:
         return []
     try:
         return [[(str(folder), str(shape)) for folder, shape in u] for u in raw]
@@ -149,16 +188,19 @@ def standing(
         return Standing(EARNED)
     if not last:
         return Standing()
-    if last.get("sha") == sha:
+    lapsed = last.get("lapsed") is True  # only what failed since is still known
+    if last.get("sha") == sha and not lapsed:
         return Standing(EARNED)
     change = compare(last, steps)
     if change is None or change.size > 1:
         return Standing()
     if change.size == 0:
-        return Standing(EARNED)
+        return Standing() if lapsed else Standing(EARNED)
     failed = any(r.get("outcome") == "failed" and r.get("sha") == sha for r in runs)
-    if failed or steps_sha(steps) in (last.get("bad") or ()):
+    if failed or commands_sha(steps) in (last.get("bad") or ()):
         return Standing(BROKEN, change.step)
+    if lapsed:
+        return Standing()
     return Standing(PROVISIONAL, change.step)
 
 
@@ -167,7 +209,7 @@ def settle(
 ) -> Entry | None:
     """`last_ok` after one judged run of the current text. A clean run replaces it. When a later
     card of the same segment takes that clean run back, the one before it counts again. A failed
-    run of a provisional text is remembered with its steps, so an edit of the prose around them
+    run of a provisional text is remembered by its commands, so an edit of the prose around them
     does not bring the skill back."""
     if row.get("sha") != sha:
         return last  # an older text's verdict was kept: nothing new about this one
@@ -177,14 +219,17 @@ def settle(
         return entry(row, steps) | ({"was": was} if was else {})
     if last and last.get("sid") == row.get("sid") and row.get("outcome") != "unused":
         last = last.get("was")
-    if last and row.get("outcome") != "unused" and procrun.lapsed(last, [row]):
-        return None  # nobody knows who led that old run, and this one says something else
-    if last and row.get("outcome") == "failed":
+    if not last:
+        return last
+    if not last.get("lapsed") and procrun.lapsed(last, [row]):
+        last = {**last, "lapsed": True}  # nobody knows who led that run; this one says otherwise
+    if row.get("outcome") == "failed":
         change = compare(last, steps)
         if change is not None and change.size == 1:
-            bad = [b for b in last.get("bad") or () if b != steps_sha(steps)]
-            return {**last, "bad": [*bad, steps_sha(steps)][-BAD_KEEP:]}
-    return last
+            mine = commands_sha(steps)
+            bad = [b for b in last.get("bad") or () if b != mine]
+            return {**last, "bad": [*bad, mine][-BAD_KEEP:]}
+    return last if last.get("bad") or not last.get("lapsed") else None
 
 
 def renamed(sha: str, steps: Sequence[str], gone: Mapping[str, Mapping[str, Any]]) -> str | None:

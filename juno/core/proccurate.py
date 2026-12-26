@@ -18,7 +18,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from juno.core import cmdseq, procrun
 
@@ -53,13 +53,24 @@ class Limits:
     led_runs: int = 0  # 0: no archive proposals for procedures that repeat another skill
 
 
+class Repeats(NamedTuple):
+    """A procedure that only repeats another skill (#130)."""
+
+    skill: str
+    runs: int
+
+    @property
+    def why(self) -> str:
+        return f"{self.runs} runs led by the skill {self.skill}, none by its own"
+
+
 @dataclass
 class Plan:
     stale: set[str] = field(default_factory=set)
     review: set[str] = field(default_factory=set)
     archive: dict[str, str] = field(default_factory=dict)  # slug -> reason
     review_since: dict[str, float] = field(default_factory=dict)
-    propose: dict[str, str] = field(default_factory=dict)  # slug -> why; the user archives it
+    propose: dict[str, Repeats] = field(default_factory=dict)  # the user archives these
 
 
 def day_time(value: object) -> float:
@@ -87,20 +98,30 @@ def retiring(runs: Sequence[Mapping[str, Any]], min_runs: int, sha: str | None =
 
 
 def led_by(runs: Sequence[Mapping[str, Any]]) -> Counter[str]:
-    """Other skill -> how many of the runs it led (#130)."""
-    return Counter(str(r.get("led")) for r in runs if r.get("outcome") == procrun.LED)
+    """Other skill -> how many of the runs it led (#130). A plugin's skill is `<plugin>:<skill>`,
+    as in the skill catalog (#131); one the user typed by its short name counts with it."""
+    names = [str(r.get("led")) for r in runs if r.get("outcome") == procrun.LED]
+    full: dict[str, set[str]] = {}
+    for name in names:
+        full.setdefault(name.rsplit(":", 1)[-1], set()).add(name)
+    longer = {short: found - {short} for short, found in full.items()}
+    return Counter(next(iter(longer[n])) if len(longer.get(n, ())) == 1 else n for n in names)
 
 
 def repeats_skill(
-    runs: Sequence[Mapping[str, Any]], last: Mapping[str, Any] | None, least: int
-) -> str:
-    """Why a procedure only repeats another skill: `least` runs led by it and none that the
-    procedure's own skill led clean. `""` when it does not, or when `least` is 0 (off)."""
-    name, count = next(iter(led_by(runs).most_common(1)), ("", 0))
+    runs: Sequence[Mapping[str, Any]],
+    led: Sequence[Mapping[str, Any]],
+    last: Mapping[str, Any] | None,
+    least: int,
+) -> Repeats | None:
+    """The other skill a procedure only repeats: `least` of the `led` runs are its and none of
+    the `runs` was led clean by the procedure's own skill. None when it does not, or when `least`
+    is 0 (off)."""
+    name, count = next(iter(led_by(led).most_common(1)), ("", 0))
     own = [r for r in runs if r.get("outcome") == "ok" and r.get("how") == "skill"]
     if least <= 0 or count < least or own or (last or {}).get("src") == "skill":
-        return ""
-    return f"{count} runs led by the skill {name}, none by its own"
+        return None
+    return Repeats(name, count)
 
 
 def plan(
@@ -111,8 +132,10 @@ def plan(
     limits: Limits,
     floors: Mapping[str, float] | None = None,
     clean: Mapping[str, Mapping[str, Any]] | None = None,
+    led: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> Plan:
-    """`clean`: the last clean run per slug, which the run window may no longer hold."""
+    """`clean` and `led`: the last clean run and the runs other skills led per slug, which the
+    run window may no longer hold."""
     out = Plan()
     idle: list[tuple[float, str]] = []
     for proc in procs:
@@ -140,9 +163,10 @@ def plan(
     for _, slug in sorted(idle, reverse=True)[: max(over, 0)]:
         out.archive[slug] = f"over {limits.max_active} active procedures"
     for proc in procs:
-        why = repeats_skill(runs.get(proc.slug, []), (clean or {}).get(proc.slug), limits.led_runs)
-        if why and not proc.pinned and proc.slug not in out.archive:
-            out.propose[proc.slug] = why
+        mine, others = runs.get(proc.slug, []), (led or {}).get(proc.slug, [])
+        same = repeats_skill(mine, others, (clean or {}).get(proc.slug), limits.led_runs)
+        if same and not proc.pinned and proc.slug not in out.archive:
+            out.propose[proc.slug] = same
     return out
 
 
