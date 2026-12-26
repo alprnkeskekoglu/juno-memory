@@ -1,6 +1,7 @@
 """The skills that are available in the repos of a segment, for the coverage check (#131).
 
-Three places: `<claude_dir>/skills` (without the ones Juno exported, by its manifest), the skills
+Three places: `<claude_dir>/skills` (without the ones Juno exported, known by its manifest or by
+the mark in the file, since the manifest can be lost), the skills
 of enabled plugins, and `.claude/skills` of the repos. A plugin is enabled when `enabledPlugins`
 says `true`: the user's settings, overruled by the repo's `.claude/settings.json` and then
 `settings.local.json`. One with no entry does not count: a skill wrongly taken as available would
@@ -13,7 +14,7 @@ and the check for a pitfall's words leave this module.
 import os
 import re
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from juno import config
 from juno.adapters import repos, skillsync, store
@@ -22,6 +23,7 @@ from juno.core import skillcover, skillfmt
 MAX_BYTES = 64 * 1024
 MAX_SKILLS = 500
 FILE = "SKILL.md"
+EXPORT_RE = re.compile("^" + re.escape(skillfmt.MARK.split("{")[0]), re.M)
 NAME_RE = re.compile(r"[^\w.-]+")
 
 
@@ -51,16 +53,20 @@ def under(
         names = sorted(set(os.listdir(folder)) - set(skip))
     except OSError, ValueError:
         return []
-    out: list[skillcover.Skill] = []
-    for name in names[:MAX_SKILLS]:
-        text = head(os.path.join(folder, name, FILE))
-        if not text:
-            continue
-        try:
-            out.append(skillcover.read(prefix + NAME_RE.sub("-", name)[:80], text))
-        except Exception as exc:
-            store.log_error(cfg, "skill-catalog", exc)
-    return out
+    return [s for n in names[:MAX_SKILLS] for s in one(cfg, os.path.join(folder, n), prefix)]
+
+
+def one(cfg: config.Config, folder: str, prefix: str = "") -> list[skillcover.Skill]:
+    """The skill in this folder, if there is one and it is not a procedure Juno exported."""
+    text = head(os.path.join(folder, FILE))
+    if not text or EXPORT_RE.search(text):
+        return []
+    try:
+        name = NAME_RE.sub("-", os.path.basename(folder))[:80]
+        return [skillcover.read(prefix + name, text)]
+    except Exception as exc:
+        store.log_error(cfg, "skill-catalog", exc)
+        return []
 
 
 def exported(cfg: config.Config) -> set[str]:
@@ -89,7 +95,8 @@ def enabled(cfg: config.Config, folders: list[str]) -> set[str]:
 
 
 def skill_folders(root: str) -> list[str]:
-    """`skills/` of a plugin and the folders its manifest adds, never outside the plugin."""
+    """`skills/` of a plugin and what its manifest adds, a folder of skills or one skill's own
+    folder; never outside the plugin."""
     more = store.read_json_dict(os.path.join(root, ".claude-plugin", "plugin.json")).get("skills")
     given = [more] if isinstance(more, str) else more if isinstance(more, list) else []
     folders = [os.path.join(root, "skills")]
@@ -122,19 +129,29 @@ def available(cfg: config.Config, names: Iterable[str]) -> list[skillcover.Skill
     out = under(cfg, skillsync.root(cfg), skip=exported(cfg))
     for plugin, root in sorted(plugin_roots(cfg, folders).items()):
         for folder in skill_folders(root):
-            out += under(cfg, folder, f"{NAME_RE.sub('-', plugin)[:60]}:")
+            prefix = f"{NAME_RE.sub('-', plugin)[:60]}:"
+            out += one(cfg, folder, prefix) or under(cfg, folder, prefix)
     for folder in folders:
         out += under(cfg, os.path.join(folder, ".claude", "skills"))
     return out[:MAX_SKILLS]
 
 
-def covering(
-    cfg: config.Config, names: Iterable[str], steps: Iterable[str]
-) -> tuple[skillcover.Cover, str] | None:
-    """The installed skill that covers the steps, with its text. A check that fails covers
-    nothing: a copy can be archived, a flow lost without a word cannot be brought back."""
+def loaded(cfg: config.Config, names: Iterable[str]) -> list[skillcover.Skill]:
+    """`available`, or none when that fails: a copy can be archived, a flow lost without a word
+    cannot be brought back. Reads and parses every skill (about 10 ms for a long one), so never
+    under the vault lock."""
     try:
-        skills = available(cfg, names)
+        return available(cfg, names)
+    except Exception as exc:
+        store.log_error(cfg, "skill-catalog", exc)
+        return []
+
+
+def covering(
+    cfg: config.Config, skills: Sequence[skillcover.Skill], steps: Iterable[str]
+) -> tuple[skillcover.Cover, str] | None:
+    """The skill that covers the steps, with its text; none when the check fails."""
+    try:
         found = skillcover.best(steps, skills)
     except Exception as exc:
         store.log_error(cfg, "skill-cover", exc)

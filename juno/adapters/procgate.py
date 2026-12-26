@@ -24,6 +24,7 @@ from juno.core import (
     vaultfmt,
 )
 from juno.core.errors import Refused
+from juno.core.textchecks import as_list
 
 COVERED = "covered_by"
 EVIDENCE_CHARS = 200
@@ -39,6 +40,13 @@ class Flow:
     evidence: str = ""  # the step this segment ran that anchors it
 
 
+def prepare(ctx: Ctx, data: dict[str, Any]) -> None:
+    """Read the installed skills before the run takes the vault lock: hundreds of them take
+    seconds, and hooks and other sessions wait for that lock."""
+    if as_list(data.get("procedures")) and not (ctx.seg.private or ctx.seg.nosave):
+        ctx.skills = skillcatalog.loaded(ctx.cfg, ctx.seg.repos)
+
+
 def judge(ctx: Ctx, found: dict[str, Any], text: str, repeat: bool = True) -> str | None:
     """None when the file may be written, else `candidate`, `covered_by`, or why the segment
     stores nothing. `text` is the rendered file: what a candidate keeps has passed
@@ -52,7 +60,7 @@ def judge(ctx: Ctx, found: dict[str, Any], text: str, repeat: bool = True) -> st
     mine = procmatch.Proc([title, *steps], found["repos"], found["triggers"])
     if any(privacy.scan(t, gate.prefixes(ctx.cfg)) for t in found["triggers"]):
         return "private"  # the state file has no write gate of its own
-    covering = skillcatalog.covering(ctx.cfg, ctx.seg.repos, steps)
+    covering = skillcatalog.covering(ctx.cfg, ctx.skills, steps)
     if covering:
         cover, said = covering
         lessons = [p for p in procfmt.section(body, "Pitfalls") if not skillcover.says(said, p)]

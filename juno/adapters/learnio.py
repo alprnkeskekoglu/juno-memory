@@ -5,7 +5,15 @@ from collections.abc import Sequence
 from typing import Any
 
 from juno import config
-from juno.adapters import cardwrite, knowledgetriggers, learnkinds, overflowio, store, usageio
+from juno.adapters import (
+    cardwrite,
+    knowledgetriggers,
+    learnkinds,
+    overflowio,
+    procgate,
+    store,
+    usageio,
+)
 from juno.adapters.learnkinds.base import STATE_TAIL, Ctx
 from juno.core import extract, extract_prompt
 from juno.core.glossarylearn import Search
@@ -129,6 +137,7 @@ def apply(
         ctx.result["trigger_candidates"] = knowledgetriggers.propose(ctx)
     except Exception as exc:
         store.log_error(cfg, "card-learn.knowledge-triggers", exc)
+    procgate.prepare(ctx, data)
     with contextlib.ExitStack() as stack:
         locked = [kind for kind in learnkinds.KINDS if kind.LOCKED]
         try:

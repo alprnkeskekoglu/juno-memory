@@ -8,7 +8,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from juno.adapters import learnio, ledgerio, proccandio, skillcatalog, skillsync, writelog
+from juno.adapters import fs, learnio, ledgerio, proccandio, skillcatalog, skillsync, writelog
 from juno.core import doctor_learning, procmatch, skillcover
 from juno.core.errors import Refused
 from tests.support import procflows
@@ -111,12 +111,19 @@ class Reading(unittest.TestCase):
 
     def test_a_hostile_file_is_read_in_bounded_time(self) -> None:
         size = skillcatalog.MAX_BYTES
-        for unit in ("<<A\n", "\n", "`", "~~~\n", "'\"", "```\n<<A\n"):
-            with self.subTest(unit=unit):
-                text = ("```\n<<A x\n" + unit * size)[:size]
-                start = time.monotonic()
-                skillcover.read("s", text)
-                self.assertLess(time.monotonic() - start, 5.0)
+        for unit in ("```", "`", "`` ", "<<A\n", "\n", "~~~\n", "'\"", "```\n<<A\n"):
+            for start in ("", "```\n<<A x\n"):
+                with self.subTest(unit=unit, start=start):
+                    text = (start + unit * size)[:size]
+                    begun = time.monotonic()
+                    skillcover.read("s", text)
+                    self.assertLess(time.monotonic() - begun, 3.0)
+
+    def test_a_fence_closes_with_its_own_kind_and_length(self) -> None:
+        text = (
+            "````sh\nmake a\n```\nmake b\n````\nmake c\n~~~\nmake d\n```\n~~~\n```x```\n`make e`\n"
+        )
+        self.assertEqual(self.shapes(text), {"x", *(f"make {x}" for x in "abde")})
 
     def test_the_only_script_is_found_next_to_plain_inline_words(self) -> None:
         found = skillcover.read("r", SCRIPT_ONLY + "See `README.md` and `main`.\n")
@@ -146,12 +153,34 @@ class Covering(unittest.TestCase):
             found = self.best(ten, text)
             self.assertEqual(found and found.covers, want)
 
-    def test_a_script_skill_covers_a_flow_that_calls_the_script(self) -> None:
+    def test_a_script_skill_covers_a_flow_that_is_the_script_call(self) -> None:
+        """The issue: "a skill whose steps are inside a script names one command only [...] a
+        procedure that calls the same script is covered"."""
         for step in ("Run `scripts/release.sh minor`", "Run bash scripts/release.sh <version>"):
-            found = self.best(["Run `make test`", step], SCRIPT_ONLY)
+            flow = ["Pull main and read the log", step, "Look at `git status`", "Tell the channel"]
+            found = self.best(flow, SCRIPT_ONLY)
             assert found is not None
             self.assertEqual((found.covers, found.script), (True, "release.sh"))
         self.assertIsNone(self.best(["Run `scripts/deploy.sh now`"], SCRIPT_ONLY))
+
+    def test_a_flow_that_calls_the_script_on_its_way_is_its_own(self) -> None:
+        text = "# Build\nRun:\n```sh\n./build.sh\n```\n"
+        steps = ["./build.sh release", "docker build -t x .", "docker push x",
+                 "kubectl apply -f k.yml", "gh release create v1"]  # fmt: skip
+        self.assertEqual(skillcover.read("b", text).script, "build.sh")
+        self.assertIsNone(self.best([f"Run `{s}`" for s in steps], text))
+        self.assertIsNone(self.best(["Run `./build.sh`", "Run `docker push x`"], text))
+        found = self.best(["Run `./build.sh all`", "Run `build.sh`", "Run `docker push x`"], text)
+        self.assertTrue(found and found.covers)
+
+    def test_a_bare_script_name_needs_the_same_folder(self) -> None:
+        text = '# Pdf\n```sh\npython3 "${CLAUDE_PLUGIN_ROOT}/main.py"\n```\n'
+        self.assertEqual(skillcover.read("p", text).script, "main.py")
+        for step in ("python3 services/etl/main.py load", "python3 main.py", "./main.py"):
+            self.assertIsNone(self.best([f"Run `{step}`"], text), step)
+        found = self.best(["Run `python3 ${CLAUDE_PLUGIN_ROOT}/main.py in.pdf`"], text)
+        self.assertTrue(found and found.covers)
+        self.assertIsNone(self.best(["Run `release.sh minor`"], SCRIPT_ONLY))
 
     def test_one_named_subcommand_is_not_the_whole_script(self) -> None:
         found = self.best(STEPS, "Look at the board with `board.py claim`.\n")
@@ -243,6 +272,17 @@ class Catalog(CardCase):
         self.assertIn("board", skillsync.load(self.cfg())["skills"])
         self.there.user("juno-by-hand", FIVE_OF_SIX)
         self.assertEqual(self.names(), ["juno-by-hand"])
+        os.unlink(skillsync.manifest_path(self.cfg()))
+        self.assertEqual(self.names(), ["juno-by-hand"])
+
+    def test_a_manifest_may_name_one_skills_own_folder(self) -> None:
+        self.there.plugin("acme", {})
+        root = os.path.join(self.sb.root, "cache", "acme")
+        put(os.path.join(root, "tools", "board", "SKILL.md"), FIVE_OF_SIX)
+        put(os.path.join(root, "tools", "other", "SKILL.md"), FIVE_OF_SIX)
+        manifest = os.path.join(root, ".claude-plugin", "plugin.json")
+        put(manifest, json.dumps({"skills": ["./tools/board"]}))
+        self.assertEqual(self.names(), ["acme:board"])
 
     def test_a_file_is_capped_and_only_regular_files_are_opened(self) -> None:
         filler = "x" * skillcatalog.MAX_BYTES
@@ -339,6 +379,28 @@ class CardRun(CardCase):
             result, sections = self.propose(pitfalls=[self.LESSON])
         self.assertEqual(sections["procedures"], "dropped:covered_by")
         self.assertEqual(result["covered_by"]["pitfall"], "dropped:error:Refused")
+
+    def test_the_skills_are_read_outside_the_vault_lock(self) -> None:
+        self.there.plugin("acme", {"board": FIVE_OF_SIX})
+        real = skillcatalog.available
+        free: list[bool] = []
+
+        def available(cfg: Any, names: Any) -> list[skillcover.Skill]:
+            with fs.locked(os.path.join(cfg.state, "vault.lock"), 0.05):
+                free.append(True)
+            return real(cfg, names)
+
+        with mock.patch.object(skillcatalog, "available", available):
+            self.assertEqual(self.propose()[1]["procedures"], "dropped:covered_by")
+        self.assertEqual(free, [True])
+
+    def test_an_export_without_its_manifest_does_not_hold_back_an_idle_file(self) -> None:
+        self.write("procedures/board.md", procflows.text(procflows.NEW_TWO))
+        skillsync.reconcile(self.cfg())
+        os.unlink(skillsync.manifest_path(self.cfg()))
+        old = procflows.text(procflows.NEW_TWO, status="archived", archived_reason="idle")
+        self.write("procedures/board.md", old)
+        self.assertEqual(self.propose(repeated=False)[1]["procedures"], "ok")
 
     def test_a_catalog_that_fails_covers_nothing(self) -> None:
         with mock.patch.object(skillcatalog, "available", side_effect=RuntimeError("x")):
