@@ -3,24 +3,27 @@
 Lifecycle state stays out of the vault. Per slug, the last 10 runs: segment, time, outcome, how
 it reached the session (`fired` by its triggers, `skill` by `/juno-<slug>` or the Skill tool)
 and the sha of the procedure text it ran. Two failed runs of the same text => `review`: the
-injected block and the skill say so, and the skill is not model-invocable. A clean run of the
-current text earns model invocation for a `verified: user|none` procedure.
+injected block and the skill say so, and the skill is not model-invocable. A clean run earns
+model invocation for a `verified: user|none` procedure. `last_ok` keeps the last clean run per
+slug outside those 10 rows, with the command skeleton of the text it ran, so an edit that leaves
+the commands alone keeps the skill (`core/procearn.py`, #72).
 """
 
 import json
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from juno import config
 from juno.adapters import fs, store, vaultview
-from juno.core import proccurate, procrun, skillfmt, vaultfmt
+from juno.core import proccurate, procearn, procrun, skillfmt, vaultfmt
 from juno.core.ledger import Segment
 from juno.core.redact import redact
 
 FILE = "procedures.json"
 CHARS = 160
+Runs = dict[str, list[dict[str, Any]]]
 
 
 def path(cfg: config.Config) -> str:
@@ -35,7 +38,7 @@ def read(cfg: config.Config) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def load(cfg: config.Config) -> dict[str, list[dict[str, Any]]]:
+def load(cfg: config.Config) -> Runs:
     runs = read(cfg).get("runs")
     if not isinstance(runs, dict):
         return {}
@@ -48,14 +51,90 @@ def meta(cfg: config.Config) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
+def procedure(cfg: config.Config, slug: str) -> str:
+    return store.read_text(os.path.join(cfg.vault, "procedures", f"{slug}.md"))
+
+
+def steps_in(text: str) -> list[str]:
+    return procrun.steps_of(vaultfmt.parse_frontmatter(text)[1])
+
+
+def text_of_sha(cfg: config.Config, slug: str, sha: str) -> str:
+    """The procedure text with this sha: the file as it is, else a backup of an earlier version."""
+    text = procedure(cfg, slug)
+    if skillfmt.sha(text) == sha:
+        return text
+    root = os.path.join(cfg.state, "backups")
+    suffix = f"-procedures%{slug}.md"
+    try:
+        days = [d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d))]
+        found = [os.path.join(root, d, n) for d in days for n in os.listdir(os.path.join(root, d))]
+    except OSError:
+        return ""
+    for path_ in sorted((p for p in found if p.endswith(suffix)), reverse=True):
+        old = store.read_text(path_)
+        if skillfmt.sha(old) == sha:
+            return old
+    return ""
+
+
+def last_ok(cfg: config.Config) -> dict[str, procearn.Entry]:
+    """Per slug the last clean run (`procearn`). A file from before it was kept has none: it is
+    filled from the newest clean row, compared later by the text that run used when the file or
+    a backup still has it. `keep_last_ok` writes that down once."""
+    found = read(cfg).get("last_ok")
+    if isinstance(found, dict):
+        return {str(k): v for k, v in found.items() if isinstance(v, dict)}
+    out: dict[str, procearn.Entry] = {}
+    for slug, runs in load(cfg).items():
+        row = procearn.newest_ok([r for r in runs if isinstance(r, dict)])
+        if row:
+            text = text_of_sha(cfg, slug, str(row["sha"]))
+            out[slug] = procearn.entry(row, steps_in(text) if text else None)
+    return out
+
+
+def keep_last_ok(cfg: config.Config) -> None:
+    """Fill `last_ok` in an older file, and hand it on when a procedure was renamed: a slug
+    without one takes that of the slug whose file is gone (or archived: a rename through the
+    verbs leaves the old file) and had the same text or the same steps. The runs move along
+    only from a file that is gone, since an archived one may be restored."""
+    data = read(cfg)
+    if not data.get("runs") and not data.get("last_ok"):
+        return
+    last, runs = last_ok(cfg), load(cfg)
+    before = json.dumps([last, runs], sort_keys=True)
+    try:
+        names = os.listdir(os.path.join(cfg.vault, "procedures"))
+    except OSError:
+        names = []
+    texts = {n[:-3]: procedure(cfg, n[:-3]) for n in sorted(names) if n.endswith(".md")}
+    live = {
+        s for s, t in texts.items() if not vaultfmt.is_archived(vaultfmt.parse_frontmatter(t)[0])
+    }
+    for slug in sorted(live - set(last)):
+        gone = {s: e for s, e in last.items() if s not in live}
+        old = procearn.renamed(skillfmt.sha(texts[slug]), steps_in(texts[slug]), gone)
+        if old is None:
+            continue
+        last[slug] = last[old] if old in texts else last.pop(old)
+        if old not in texts and not runs.get(slug):
+            runs[slug] = runs.pop(old, [])
+    if "last_ok" not in data or json.dumps([last, runs], sort_keys=True) != before:
+        save(cfg, runs=runs, last=last)
+
+
 def save(
     cfg: config.Config,
-    runs: dict[str, list[dict[str, Any]]] | None = None,
+    runs: Runs | None = None,
     extra: dict[str, Any] | None = None,
+    last: dict[str, procearn.Entry] | None = None,
 ) -> None:
     data = read(cfg)
     if runs is not None:
         data["runs"] = runs
+    if last is not None:
+        data["last_ok"] = last
     if extra is not None:
         data["meta"] = extra
     fs.ensure_private_dir(cfg.state)
@@ -75,8 +154,19 @@ def reviewing(cfg: config.Config) -> frozenset[str]:
     return frozenset(out)
 
 
+def standings(cfg: config.Config, texts: Mapping[str, str]) -> dict[str, procearn.Standing]:
+    """What each procedure's clean runs are worth for its current text."""
+    runs, last = load(cfg), last_ok(cfg)
+    return {
+        slug: procearn.standing(
+            runs.get(slug, []), last.get(slug), skillfmt.sha(text), steps_in(text)
+        )
+        for slug, text in texts.items()
+    }
+
+
 def earned(cfg: config.Config, slug: str, text: str) -> bool:
-    return procrun.earned(load(cfg).get(slug, []), skillfmt.sha(text))
+    return standings(cfg, {slug: text})[slug].level == procearn.EARNED
 
 
 def short(command: str) -> str:
@@ -95,7 +185,7 @@ def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> 
         every = set()
     used = {skillfmt.slug_of(s, every) for s in seg.procs_used}
     how = dict.fromkeys(seg.procs_fired, "fired") | dict.fromkeys(used, "skill")
-    runs = load(cfg)
+    runs, last = load(cfg), last_ok(cfg)
     retired = vaultview.read_retired(cfg.state)
     lines: list[str] = []
     for slug, way in sorted(how.items()):
@@ -121,13 +211,18 @@ def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> 
             and not procrun.touched(steps, procrun.checks_of(body), commands)
         ):
             result = procrun.IRRELEVANT
+        sha = skillfmt.sha(text)
         row = {"sid": seg.sid, "t": round(time.time(), 3), "outcome": result, "how": way}
-        runs[slug] = procrun.merge(runs.get(slug, []), {**row, "sha": skillfmt.sha(text)})
+        runs[slug] = procrun.merge(runs.get(slug, []), {**row, "sha": sha})
+        for kept in (r for r in runs[slug] if r.get("sid") == seg.sid):
+            clean = procearn.settle(last.pop(slug, None), kept, sha, steps)
+            if clean:
+                last[slug] = clean
         for number, broke, fixed in fixes[:2]:
             lines.append(
                 f"- {rel} step {number} failed: $ {short(broke)} ; fixed by: $ {short(fixed)}"
             )
-    save(cfg, runs=runs)
+    save(cfg, runs=runs, last=last)
     if not lines:
         return ""
     return redact(

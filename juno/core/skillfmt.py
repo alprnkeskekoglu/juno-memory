@@ -89,6 +89,12 @@ def listing_chars(text: str) -> int:
 REVIEW = "Needs review: its last runs failed. Check each step before running it."
 
 
+def provisional(step: int) -> str:
+    """The line of a skill whose procedure changed in one step since its last clean run."""
+    what = f"step {step} is new or changed" if step else "a step was removed"
+    return f"Provisional: {what} since the last clean run. Check its result before going on."
+
+
 def render(
     slug: str,
     rel: str,
@@ -97,6 +103,7 @@ def render(
     desc_chars: int = 200,
     review: bool = False,
     name: str = "",
+    note: str = "",
 ) -> str:
     fields, body = vaultfmt.parse_frontmatter(text)
     head = [
@@ -119,6 +126,8 @@ def render(
         head += [f"When: {when}", ""]
     if review:
         head += [REVIEW, ""]
+    if note:
+        head += [note, ""]
     content = body.strip()
     if not procfmt.HEADING_RE.search(content):
         content = "## Steps\n\n" + content

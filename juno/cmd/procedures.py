@@ -14,7 +14,7 @@ from typing import Any
 from juno import config
 from juno.adapters import gate, proccurator, procpool, procrunio, skillsync, store
 from juno.cmd import gateio, write
-from juno.core import procmatch, procrun, skillfmt, vaultfmt, writegate
+from juno.core import procearn, procmatch, procrun, vaultfmt, writegate
 from juno.core.errors import FORMAT, MISSING, Refused
 
 FIELDS = {"pin": ("pinned", "true"), "unpin": ("pinned", "false")}
@@ -56,7 +56,9 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
     exported = skillsync.load(cfg)["skills"]
     missing = procrunio.meta(cfg).get("missing") or {}
     out = []
-    for slug, fields, _, text in everything(cfg):
+    found = everything(cfg)
+    worth = procrunio.standings(cfg, {slug: text for slug, _, _, text in found})
+    for slug, fields, _, _ in found:
         mine = runs.get(slug, [])
         count = Counter(str(r.get("outcome")) for r in mine)
         if vaultfmt.is_archived(fields):
@@ -75,7 +77,8 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
                 "pinned": str(fields.get("pinned") or "").casefold() == "true",
                 "skill": slug in exported,
                 **{outcome: count[outcome] for outcome in (*OUTCOMES, procrun.IRRELEVANT)},
-                "earned": procrun.earned(mine, skillfmt.sha(text)),
+                "earned": worth[slug].level == procearn.EARNED,
+                "provisional": worth[slug].level == procearn.PROVISIONAL,
                 "missing": list(missing.get(slug) or []),
             }
         )
@@ -94,7 +97,8 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
         marks = [r["state"], f"verified {r['verified']}"]
         marks += [f"{r[outcome]} {outcome}" for outcome in OUTCOMES]
         marks += [f"{r[procrun.IRRELEVANT]} {procrun.IRRELEVANT}"] * bool(r[procrun.IRRELEVANT])
-        marks += ["earned"] * r["earned"] + ["pinned"] * r["pinned"] + ["skill"] * r["skill"]
+        marks += ["earned"] * r["earned"] + ["provisional"] * r["provisional"]
+        marks += ["pinned"] * r["pinned"] + ["skill"] * r["skill"]
         if r["missing"]:
             marks.append("missing here: " + ", ".join(r["missing"]))
         print(f"procedures/{r['slug']}.md · " + " · ".join(marks))

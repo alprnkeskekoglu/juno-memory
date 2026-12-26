@@ -25,6 +25,7 @@ STEP_RE = re.compile(r"^\d+\.\s+(.+)$", re.M)
 STEPS_RE = re.compile(r"^##\s+Steps\s*$(.*?)(?=^##\s|\Z)", re.M | re.S | re.I)
 JUDGED = ("ok", "failed")
 IRRELEVANT = "irrelevant"
+NOISE = (IRRELEVANT, "unused")  # what a full window drops first, in this order
 KEEP = 10
 
 
@@ -119,8 +120,9 @@ def repairs(steps: Sequence[str], commands: Sequence[Run]) -> list[tuple[int, st
 
 
 def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
-    """Add or replace this segment's run, newest last, at most KEEP; past KEEP the oldest
-    `irrelevant` rows go first, so noise never pushes out a judged run (and the earned state)."""
+    """Add or replace this segment's run, newest last, at most KEEP. Past KEEP the oldest
+    `irrelevant` row goes first, then the oldest `unused` one (even the new one), then the oldest
+    of the rest: a trigger nobody followed never pushes out a run that says something (#72)."""
     old = next((r for r in runs if r.get("sid") == row["sid"]), None)
     if old and (
         (old.get("outcome") in JUDGED and row["outcome"] == "unused")
@@ -129,8 +131,8 @@ def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any
         row = {**row, "outcome": old["outcome"], "sha": old.get("sha")}
     out = [*(r for r in runs if r.get("sid") != row["sid"]), row]
     while len(out) > KEEP:
-        noise = next((i for i, r in enumerate(out) if r.get("outcome") == IRRELEVANT), 0)
-        del out[noise]
+        spots = [i for kind in NOISE for i, r in enumerate(out) if r.get("outcome") == kind]
+        del out[spots[0] if spots else 0]
     return out
 
 
@@ -145,7 +147,8 @@ def review(runs: Sequence[Mapping[str, Any]], fails: int = 2, sha: str | None = 
 
 
 def earned(runs: Sequence[Mapping[str, Any]], sha: str) -> bool:
-    """A clean run of the current text: what lets an unverified procedure be model-invoked."""
+    """A clean run of the current text in the window. `procearn.standing` has the whole answer:
+    what the last clean run is worth after an edit, or once the window has dropped it."""
     return any(r.get("outcome") == "ok" and r.get("sha") == sha for r in runs)
 
 
