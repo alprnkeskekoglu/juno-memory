@@ -147,7 +147,10 @@ def plan(rows: Sequence[Row], at: int, raw: str) -> str:
     first = first_row(rows, at)
     rows, at = rows[first:], at - first
     end = writegate.open_end(current)
-    lines = writegate.split(current + end, any(old_way(r, current) for r in rows))
+    # A row on a file without such characters has no `cut` either: one that has it tells.
+    old = all(old_way(r, current) for r in rows)
+    lines = writegate.split(current + end, old)
+    ends = writegate.line_ends(current + end, lines)
     weaves = [undotrace.Weave(rows, lines, early) for early in (False, True)]
     if at in weaves[0].lost:
         mine, later = undotrace.effects(rows)[at], [rows[i] for i in later_ones(rows, at)]
@@ -155,12 +158,13 @@ def plan(rows: Sequence[Row], at: int, raw: str) -> str:
         raise Conflict("no longer holds the written lines", first_id(shared) if shared else "")
     why = None
     for weave in weaves:
+        own = dict(zip(weave.view(), ends, strict=True))
         try:
             ids = weave.without({at})
         except Conflict as error:
             why = why or error
         else:
-            text = "".join(weave.text[i] + "\n" for i in ids)
+            text = "".join(weave.text[i] + own.get(i, "\n") for i in ids)
             return text.removesuffix(end)
     assert why is not None
     raise Conflict(why.why, why.first or helps(rows, at, weaves, why.by))

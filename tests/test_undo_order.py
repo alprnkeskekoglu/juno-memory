@@ -230,6 +230,29 @@ class Order(Base):
             self.ok("undo", wid)
         self.assertEqual(self.get(KNOW).split("\n"), rows)
 
+    def test_other_line_ends_of_other_lines_survive_every_undo(self) -> None:
+        odd = "- the export\u2028needs\x85a header"
+        self.put(KNOW, f"{HEAD}{odd}\n- drop the tables\n")
+        first = self.raw(KNOW)
+        ids = self.add("fact", "One runs at night")
+        at = self.get(KNOW).split("\n").index(odd) + 1
+        ids.append(
+            self.wid(self.ok("forget", f"{KNOW}:{at}", "--was", "the export", "--evidence", QUOTE))
+        )
+        ids += self.add("fact", "Two runs at noon")  # no such character in the file by now
+        for n in (1, 0, 2):
+            self.ok("undo", ids[n])
+            self.assertIn(odd.encode(), self.raw(KNOW))
+        self.assertEqual(self.raw(KNOW), first)
+
+    def test_a_row_of_an_older_log_changes_no_other_line_end(self) -> None:
+        text = "- a\u2028b\n- one\n- two\n"
+        rows = [
+            {"id": f"w-{n}", "verb": "x", "hunks": [[at, [], [new]]], "after": ""}
+            for n, (at, new) in enumerate(((2, "- one"), (3, "- two")))
+        ]
+        self.assertEqual(undoplan.plan(rows, 0, text), "- a\u2028b\n- two\n")
+
     def test_a_file_made_anew_names_the_write_that_made_it(self) -> None:
         self.put(KNOW, f"{HEAD}{FACTS[0]}\n")
         gone = self.wid(self.forget())
