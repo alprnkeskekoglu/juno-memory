@@ -10,7 +10,6 @@ from juno.adapters import (
     armsio,
     cardjob,
     decisionmoveio,
-    firesio,
     glossaryio,
     hubsio,
     learned,
@@ -26,7 +25,7 @@ from juno.adapters import (
 from juno.adapters import status as status_io
 from juno.adapters.vaultview import DiskVault, scan_metas
 from juno.cmd import backlog as backlog_cmd
-from juno.cmd import doctor_health, doctor_skills, snapshot
+from juno.cmd import doctor_fires, doctor_health, doctor_skills, snapshot
 from juno.core import backlog as bl
 from juno.core import (
     candidates,
@@ -359,15 +358,7 @@ def content_checks(
     out += doctor_topics.untriggered(
         {name: text for name, (text, _) in knowledge.items()}, cfg.get_str("language", "preset")
     )
-    out += doctor_topics.most_fired(firesio.top(cfg))
-    limit = cfg.get_int("thresholds", "fire_warn_7d")
-    preset = cfg.get_str("language", "preset")
-    loud = doctor_topics.still_noisy(firesio.noisy(cfg, limit), view.read, preset)
-    commands = {
-        n: doctor_topics.narrow_command(n, t, view.read, preset, firesio.weak_triggers(cfg, n))
-        for n, _, t in loud
-    }
-    out += doctor_topics.noisy(loud, limit, commands)
+    out += doctor_fires.fire_checks(cfg, view)
     out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
     out += doctor_glossary.checks(glossaryio.load(cfg))
     pending_threads = len(queues.pending(cfg, queues.THREADS))

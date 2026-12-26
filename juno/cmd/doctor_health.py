@@ -5,12 +5,24 @@ import time
 from collections import Counter
 
 from juno import config
-from juno.adapters import healthcache, healthio, knownrepos, ledgerio, prefsio, prefsstate, writelog
-from juno.core import health, migrate, prefs
+from juno.adapters import (
+    healthcache,
+    healthio,
+    knownrepos,
+    ledgerio,
+    prefsio,
+    prefsstate,
+    queues,
+    store,
+    writelog,
+)
+from juno.core import doctor_threads, health, migrate, prefs, staged, threadscan
 from juno.core.doctor_vault import Check
+from juno.core.extract import THREAD_LINES
 from juno.core.ledger import SIGNALS
 
 WEEK = 7
+THREADS = "threads.md"
 
 
 def repo_root_checks(cfg: config.Config) -> list[Check]:
@@ -110,14 +122,9 @@ def refusal_checks(cfg: config.Config, now: float | None = None) -> list[Check]:
         if r.get("verb") == "thread add" and r.get("code") == "cap" and r.get("kind") == "file"
     )
     if full:
-        out.append(
-            (
-                "WARN",
-                "threads",
-                f"threads.md is full; {full} threads were refused in the last {WEEK} days and "
-                "are held until a slot frees (close or settle open threads)",
-            )
-        )
+        opened = len(threadscan.thread_lines(store.read_text(os.path.join(cfg.vault, THREADS))))
+        waiting = len(staged.held(queues.read(cfg, queues.RULES)))
+        out.append(doctor_threads.refused(full, opened, THREAD_LINES, waiting, WEEK))
     return out
 
 

@@ -446,6 +446,7 @@ Work as usual; Juno runs in the background. When you want something from it:
 | see where you left off | `juno recap`, `juno tasks`, `juno ideas`, `juno backlog` |
 | teach a durable preference | `juno rule add --quote "<your words>" ...` (a rule that restates one in the same file is refused with its number; one that says the opposite is refused as reversing it) |
 | reword a rule | `juno rule change --scope S --quote "<your words>" N "<new text>"` (prints a write id for `juno undo`; the old line stays in `archive/rules/history.md`, never injected) |
+| set the triggers of a rule topic | `juno rule triggers --scope topic:X --set "a, b" --quote "<your words>"` (prints a write id; the old list stays in `archive/rules/history.md`) |
 | see what was written, and undo it | `juno writes`, then `juno undo <id>` |
 | keep a session out of memory | put `[nosave]` as the first or last word of a message |
 | manage your work list | `/backlog` |

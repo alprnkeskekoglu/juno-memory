@@ -120,12 +120,20 @@ class Doctor(Base):
     def doctor(self) -> str:
         return self.sb.cli("doctor", *self.sb.install_args())[1]
 
+    def item(self, name: str, triggers: str) -> None:
+        """The fired item is in the vault: a gone one is not warned about (#123)."""
+        head = f"---\ntitle: {name}\nsources: [x]\ntriggers: [{triggers}]\n---\n"
+        self.write(f"knowledge/{name}.md", head + "- One fact · 2026-01-01\n")
+
     def test_criterion_7_warns_over_the_threshold_with_the_top_trigger(self) -> None:
+        self.item("aaaa1111", "foo-bar, baz")
+        self.item("bbbb2222", "x.db")
+        self.item("cccc3333", "old")
         now = time.time()
         rows = [
             {
                 "t": now,
-                "name": "pitfall-aaaa1111",
+                "name": "knowledge-aaaa1111",
                 "trigger": "foo-bar",
                 "agent": "main",
                 "sid": "s",
@@ -134,30 +142,32 @@ class Doctor(Base):
         rows += [
             {
                 "t": now,
-                "name": "pitfall-aaaa1111",
+                "name": "knowledge-aaaa1111",
                 "trigger": "baz, foo-bar",
                 "agent": "subagent",
                 "sid": "s",
             }
         ] * 101
-        rows += [{"t": now, "name": "pitfall-bbbb2222", "trigger": "x.db"}] * THRESHOLD
-        rows += [{"t": now - 9 * 86400, "name": "pitfall-cccc3333", "trigger": "old"}] * 400
+        rows += [{"t": now, "name": "knowledge-bbbb2222", "trigger": "x.db"}] * THRESHOLD
+        rows += [{"t": now - 9 * 86400, "name": "knowledge-cccc3333", "trigger": "old"}] * 400
         self.log(rows)
         out = self.doctor()
-        line = next(x for x in out.splitlines() if "pitfall-aaaa1111 was injected" in x)
+        line = next(x for x in out.splitlines() if "knowledge-aaaa1111 was injected" in x)
         self.assertIn("WARN", line)
         self.assertIn("301 times", line)
         self.assertIn("most frequent trigger: foo-bar", line)
-        self.assertNotIn("pitfall-bbbb2222 was injected", out)
-        self.assertNotIn("pitfall-cccc3333 was injected", out)
+        self.assertNotIn("knowledge-bbbb2222 was injected", out)
+        self.assertNotIn("knowledge-cccc3333 was injected", out)
 
     def test_old_rows_without_a_trigger_still_warn(self) -> None:
+        self.item("old", "x.db")
         self.log([{"t": time.time(), "name": "knowledge-old"}] * (THRESHOLD + 1))
         line = next(x for x in self.doctor().splitlines() if "knowledge-old was injected" in x)
         self.assertNotIn("most frequent trigger", line)
 
     def test_threshold_is_configurable(self) -> None:
         self.set_config("[thresholds]\nfire_warn_7d = 2\n")
+        self.item("few", "x.db")
         self.log([{"t": time.time(), "name": "knowledge-few"}] * 3)
         self.assertIn("knowledge-few was injected 3 times", self.doctor())
 
