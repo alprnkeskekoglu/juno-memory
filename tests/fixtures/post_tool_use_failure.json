@@ -1,0 +1,15 @@
+{
+  "session_id": "57fb7685-9be8-4bc7-a435-47aa50ccd35f",
+  "transcript_path": "/tmp/example/transcript.jsonl",
+  "cwd": "/tmp/example",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "grep -r x --include=*.py .",
+    "description": "Search the Python files"
+  },
+  "tool_use_id": "toolu_01ExampleExampleExample01",
+  "error": "Exit code 1\n(eval):1: no matches found: --include=*.py",
+  "is_interrupt": false
+}

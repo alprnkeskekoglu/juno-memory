@@ -40,6 +40,7 @@ from juno.core import (
     doctor_learning,
     doctor_links,
     doctor_pinned,
+    doctor_pitfalls,
     doctor_profiles,
     doctor_ruledup,
     doctor_runs,
@@ -368,7 +369,7 @@ def content_checks(
         for n, _, t in loud
     }
     out += doctor_topics.noisy(loud, limit, commands)
-    out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
+    out += doctor_pitfalls.checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
     out += doctor_glossary.checks(glossaryio.load(cfg))
     pending_threads = len(queues.pending(cfg, queues.THREADS))
     out += dv.thread_checks(

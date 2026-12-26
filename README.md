@@ -18,7 +18,7 @@ Juno remembers what you decided, learned and left unfinished, and brings it back
 </p>
 
 - **It remembers across sessions.** Start a session inside a repo and Claude already knows its gotchas, the last cards and the open threads. Mention a ticket and its file comes with it.
-- **It speaks at the right moment.** A pitfall about `git push --force` appears when that command runs, not before. A topic rule appears when its trigger word comes up.
+- **It speaks at the right moment.** A pitfall about `git push --force` appears when that command runs, or, with an `error` pattern, when a call fails with the error it is about. A topic rule appears when its trigger word comes up.
 - **It never makes things up.** Every write needs evidence: your own words, or a repo or ticket the session really touched. Every write prints an id, and `juno undo <id>` takes it back.
 - **Your rules stay yours.** Rules change only with your own quoted words, never from Jira, Slack, web pages or tool output.
 - **It learns your workflows.** A flow that worked becomes a procedure, then a `/juno-<slug>` skill. Juno tracks whether each run worked, rewrites a step that broke, and archives what you stopped using.
@@ -105,7 +105,7 @@ The vault is a folder of Markdown files (default `~/juno-vault`) with its own gi
 | `self/` | how you work, from your own words, and `voice.md`, your measured writing voice (see [You](#you-the-self-model-and-your-writing-voice)) |
 | `notes/` | dated situational notes |
 | `ideas/`, `backlog/` | saved ideas, and your personal work list |
-| `pitfalls.md` | recurring mistakes, each with trigger words |
+| `pitfalls.md` | recurring mistakes, each with trigger words and, if you like, a pattern of the error it explains |
 | `threads.md` | open loops, one tagged line each, at most 30; near the cap a session start says so, a thread refused for a full file waits for a free slot, and the oldest ones are proposed for closing |
 | `inbox.md` | loose items captured with `juno capture` |
 | `archive/` | old cards, superseded decisions and forgotten lines; nothing is deleted |

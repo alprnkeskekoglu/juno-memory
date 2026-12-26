@@ -6,6 +6,7 @@ from typing import Any
 from juno.core import (
     autolinks,
     fold,
+    patterns,
     pitfalldup,
     pitfallfmt,
     privacy,
@@ -238,7 +239,12 @@ def apply_facts(
 
 
 def apply_pitfalls(
-    text: str, items: list[object], digest: str, sid8: str, today: str
+    text: str,
+    items: list[object],
+    digest: str,
+    sid8: str,
+    today: str,
+    search: patterns.Search = patterns.search,
 ) -> tuple[str | None, list[dict[str, Any]], dict[str, int]]:
     written: list[dict[str, Any]] = []
     dropped: Counter[str] = Counter()
@@ -247,7 +253,7 @@ def apply_pitfalls(
     lines = text.splitlines()
     known = {fold.fold(f["text"].rstrip(".")) for f in topics.pitfall_lines(text)}
     for item in items[:PITFALLS_CONSIDERED]:
-        problem, value = pitfall_item(item, digest)
+        problem, value = pitfall_item(item, digest, search)
         key = fold.fold(value["text"].rstrip(".")) if value else ""
         if problem is None and key in known:
             problem = "duplicate"
@@ -259,19 +265,29 @@ def apply_pitfalls(
         near = pitfalldup.find(lines, value["text"], value["evidence"])
         if near is not None:
             lines[near] = pitfalldup.merge(
-                lines[near], value["text"], value["triggers"], value["evidence"], sid8, today
+                lines[near],
+                value["text"],
+                value["triggers"],
+                value["evidence"],
+                sid8,
+                today,
+                error=value["error"],
             )
             known.add(key)
             written.append({"text": value["text"][:160], "triggers": value["triggers"]})
             continue
         trig = ", ".join(value["triggers"]) or "-"
-        lines.append(
-            pitfallfmt.render(
-                pitfallfmt.Fields(
-                    value["text"], trig, f"{value['evidence']}; segment {sid8}", today
-                )
-            )
+        fields = pitfallfmt.Fields(
+            value["text"],
+            trig,
+            f"{value['evidence']}; segment {sid8}",
+            today,
+            error=value["error"],
         )
+        line = pitfallfmt.render(fields)
+        if len(line) > topics.PITFALL_LINE_CHARS:  # the lesson matters more than its patterns
+            line = pitfallfmt.render(fields._replace(guard="", error=""))
+        lines.append(line)
         known.add(key)
         written.append({"text": value["text"][:160], "triggers": value["triggers"]})
     if not written:

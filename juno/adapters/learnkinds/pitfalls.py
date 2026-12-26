@@ -1,6 +1,6 @@
 from typing import Any
 
-from juno.adapters import cardwrite, store
+from juno.adapters import cardwrite, patternrun, store
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today, vault_text
 from juno.adapters.topicsio import preset_of
 from juno.core import extract_place, pitfalldup
@@ -15,13 +15,16 @@ STATE_CHARS = 1500
 
 def instructions(ctx: Ctx) -> list[str]:
     return [
-        '- "pitfalls": at most 2 {"text", "evidence", "triggers"}: Claude\'s own mistakes '
+        '- "pitfalls": at most 2 {"text", "evidence", "triggers", "error"}: Claude\'s own mistakes '
         "visible in the digest (mostly Learning moments) with the verified correct behaviour, "
         'such as a wrong profile, branch or directory and the right one. "text": one neutral '
         "sentence, 20-300 chars, no `·`, no second person; name the check to reuse. "
         '"evidence": the command, result or file:line copied from the digest, 4-200 chars. '
         '"triggers": 0-5 whole words, commands or path terms that mark when the lesson applies; '
-        "use [] only for a lesson that applies to every session. Not repo facts (those are "
+        'use [] only for a lesson that applies to every session. "error": when the mistake made a '
+        "tool call fail, a short regular expression for the lasting part of that error text "
+        "(3-200 chars, no file name, number or path of this case, no `·`), so the lesson comes "
+        'with the next such failure; else "". Not repo facts (those are '
         'gotchas in "knowledge"), not user preferences (rules), not duplicates of the existing '
         "pitfall lines in the vault state."
     ]
@@ -41,7 +44,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
     if path is None:
         return [], {"path": len(items)}
     text, written, dropped = extract_place.apply_pitfalls(
-        store.read_text(path), items, ctx.digest or "", ctx.seg.seg8, today()
+        store.read_text(path), items, ctx.digest or "", ctx.seg.seg8, today(), patternrun.quietly
     )
     if text is None:
         return [], dropped
