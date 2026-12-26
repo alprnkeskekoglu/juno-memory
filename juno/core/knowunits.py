@@ -22,6 +22,7 @@ CODE = " " * 4
 class Unit:
     kind: str  # "head", "bullet" or "text"
     lines: list[str]  # as shown; code lines are indented, fence marks are gone
+    rows: list[int]  # where each of them stands in the body
     parent: int = -1
     indent: int = 0
     depth: int = 0
@@ -61,11 +62,12 @@ class Reader:
         self.heads: list[tuple[int, int]] = []  # (level, unit)
         self.bullets: list[int] = []  # the open bullets, outermost first
         self.intro = -1  # the paragraph right above the open list
+        self.row = 0
         self.blank = True
         self.titled = False
 
     def add(self, kind: str, line: str, parent: int, indent: int = 0) -> None:
-        unit = Unit(kind, [line], parent, indent)
+        unit = Unit(kind, [line], [self.row], parent, indent)
         at = len(self.units)
         if parent >= 0:
             above = self.units[parent]
@@ -75,6 +77,10 @@ class Reader:
             if kind == "text" and above.kind == "bullet":
                 unit.depth = above.depth + 1
         self.units.append(unit)
+
+    def more(self, unit: Unit, line: str) -> None:
+        unit.lines.append(line)
+        unit.rows.append(self.row)
 
     def last(self) -> Unit | None:
         return self.units[-1] if self.units else None
@@ -105,7 +111,7 @@ class Reader:
     def text(self, line: str, indent: int) -> None:
         last = self.last()
         if last and last.kind != "head" and not self.blank:
-            last.lines.append(line)
+            self.more(last, line)
             return
         while self.bullets and self.units[self.bullets[-1]].indent >= indent:
             self.bullets.pop()
@@ -122,13 +128,14 @@ class Reader:
         if last is None or last.kind == "head":
             self.add("text", CODE + line, self.head())
         else:
-            last.lines.append(CODE + line)
+            self.more(last, CODE + line)
 
 
 def read(body: list[str]) -> list[Unit]:
     lines = without_comments(body)
     mask, reader, shift = fences(lines), Reader(), 0
     for i, raw in enumerate(lines):
+        reader.row = i
         line, indent = raw.strip(), len(raw.expandtabs(4)) - len(raw.expandtabs(4).lstrip())
         if mask[i]:
             if vaultfmt.FENCE_RE.match(line):

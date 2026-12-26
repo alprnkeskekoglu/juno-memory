@@ -121,6 +121,15 @@ class Picks(HookCase):
         self.assertRegex(text, linekey.SHOWN_RE)
         self.assertLessEqual(len(text), 400)
 
+    def test_the_block_names_the_vault_lines_it_shows(self) -> None:
+        body = FILLER + "- Never run the\n  deploy.sh tool\n\n```\ndeploy.sh --now\n```\n"
+        self.block(body)
+        view = DiskVault(config.load(dict(self.env)))
+        want = ["- Never run the", "deploy.sh tool", "deploy.sh --now"]
+        self.assertEqual(
+            knowblock.block(view, REL, ["deploy.sh"]).lines, [linekey.key(x) for x in want]
+        )
+
     def test_every_shown_line_stands_under_what_it_hangs_on(self) -> None:
         rnd, checked = random.Random(117), 0
         name = re.compile(r"n\d{3}")
@@ -138,7 +147,7 @@ class Picks(HookCase):
                 else:
                     body.append("")
             budget = rnd.choice([240, 500, 2400])
-            shown = "\n".join(knowblock.picked(body, ["deploy.sh"], REL, budget, None))
+            shown = "\n".join(knowblock.picked(body, ["deploy.sh"], REL, budget, None)[0])
             self.assertLessEqual(len(shown), budget, body)
             seen, units = name.findall(shown), knowunits.read(body)
             self.assertEqual(seen, sorted(seen))
