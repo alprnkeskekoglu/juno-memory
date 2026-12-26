@@ -42,14 +42,16 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             if n - 1 != first:
                 del lines[n - 1]
         # A merged line that says nothing (`Links: ...`) empties the file, as a forget would.
-        empty = emptyfile.empty(rel, "\n".join(lines))
-        new = writegate.join(lines)
+        left = "\n".join(lines) + "\n"
+        empty = emptyfile.empty(rel, left)
+        new = left if empty else writegate.join(lines)
         res = gate.commit(cfg, seg, "merge", rel, new, evidence, delete=empty)
         day = write.today()
         kept = [f"{old} · forgotten {day} · from {rel} · {res.id}" for old in gone]
         if empty:
-            kept[-1] = emptyfile.archive_line(gone[-1], "forgotten", day, rel, res.id, original)
-        forgotten.keep(cfg, seg, "merge-archive", kept, evidence, res.id)
+            kept[-1] = emptyfile.archive_line(gone[-1], "forgotten", day, rel, res.id, left)
+        hidden = forgotten.private(original)
+        forgotten.keep(cfg, seg, "merge-archive", kept, evidence, res.id, hidden=hidden)
         note = forget.left_note(cfg, rel)
     code = gateio.report(res, f"{len(numbers)} lines merged into one in")
     if note:

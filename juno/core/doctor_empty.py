@@ -28,8 +28,7 @@ def checks(found: Mapping[str, str]) -> list[Check]:
             (
                 "WARN",
                 "empty files",
-                f"{len(hidden)} private knowledge files have no content line; "
-                f"`{MIGRATE_HINT}` archives them",
+                f"{len(hidden)} private files have no content line; `{MIGRATE_HINT}` archives them",
             )
         )
     return out

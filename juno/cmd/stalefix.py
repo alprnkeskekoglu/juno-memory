@@ -227,8 +227,6 @@ def commit_changes(
                 row["fixed" if v.verdict == "WRONG" else "archived"] += 1
         if plan.verify and clean and accepted:
             text = gate.read(cfg, scan.rel)
-            if not text:  # its last fact was archived and the file went with it (#124)
-                return
             new = writegate.set_field(text, "verified", day)
             proof = gate.scan_evidence(
                 cfg,

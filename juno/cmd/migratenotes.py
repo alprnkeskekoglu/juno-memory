@@ -20,19 +20,21 @@ def archive_bodyless(cfg: config.Config, dry_run: bool) -> int:
         say("notes: no body-less notes")
         return 0
     day = write.today()
-    archive = forgotten.path_now()
-    path = os.path.join(cfg.vault, *archive.split("/"))
     for rel, text in found.items():
+        hidden = forgotten.private(text)
+        archive = forgotten.path_now(hidden)
+        path = os.path.join(cfg.vault, *archive.split("/"))
+        name = "a private note" if hidden else rel
         if dry_run:
-            say(f"notes: would archive {rel}")
+            say(f"notes: would archive {name}")
             continue
         note = os.path.join(cfg.vault, *rel.split("/"))
         line = notebody.archive_line("(no body line)", "archived", day, rel, None, text)
         store.backup(cfg, path)
-        store.write_text(path, forgotten.appended(store.read_text(path), [line]))
+        store.write_text(path, forgotten.appended(store.read_text(path), [line], archive))
         store.backup(cfg, note)
         os.unlink(note)
-        say(f"notes: archived {rel} to {archive} (backup under {cfg.state}/backups)")
+        say(f"notes: archived {name} to {archive} (backup under {cfg.state}/backups)")
     return 0
 
 

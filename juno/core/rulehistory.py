@@ -28,10 +28,12 @@ def triggers_line(day: str, relpath: str, wid: str, old: list[str]) -> str:
     return f"- {day} · set triggers of {relpath} · write {wid} · was: {', '.join(old) or 'none'}"
 
 
-def file_line(day: str, relpath: str, wid: str, triggers: list[str]) -> str:
-    """A rule file that left the vault with its last rule (#124), and the triggers it had."""
+def file_line(day: str, relpath: str, wid: str, triggers: list[str], text: str = "") -> str:
+    """A rule file that left the vault with its last rule (#124): the triggers it had, and `text`,
+    what it still held, as a JSON string."""
     by = f"write {wid} · " if wid else ""
-    return f"- {day} · removed file {relpath} · {by}triggers: {', '.join(triggers) or 'none'}"
+    said = f"- {day} · removed file {relpath} · {by}triggers: {', '.join(triggers) or 'none'}"
+    return said + (f" · file: {text}" if text else "")
 
 
 def appended(text: str, entry: str) -> str:

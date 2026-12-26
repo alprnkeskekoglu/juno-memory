@@ -5,8 +5,9 @@ import json
 import os
 import shutil
 import time
+from unittest import mock
 
-from juno.adapters import gate, topicsio, writelog
+from juno.adapters import emptyio, gate, topicsio, writelog
 from juno.adapters.vaultview import DiskVault
 from juno.core import emptyfile, migrate
 from tests.support.stalefix import OLD_LINE, REL, StaleCase
@@ -63,7 +64,7 @@ class Base(WriteCase):
 
 class Forget(Base):
     def test_the_last_fact_takes_the_file_and_one_undo_restores_it(self) -> None:
-        self.put(KNOW, HEAD + FACT + "\n\nLinks: [[projects/app]] (the profile)\n")
+        self.put(KNOW, HEAD + FACT + "\n\nLinks: [[projects/app]] (repo profile)\n")
         before = self.raw(KNOW)
         self.assertIn("knowledge-app-batch", {str(e[0]) for e in topicsio.index(self.cfg)})
         out = self.forget()
@@ -148,7 +149,7 @@ class Merge(Base):
     def test_a_merge_that_leaves_no_fact_follows_forget(self) -> None:
         self.put(KNOW, HEAD + FACT[2:] + "\n" + SECOND[2:] + "\n")
         before = self.raw(KNOW)
-        out = self.merge("Links: [[projects/app]] (the profile)")
+        out = self.merge("Links: [[projects/app]] (repo profile)")
         self.assertFalse(self.there(KNOW))
         kept = self.get(FORGOTTEN)
         self.assertIn(FACT[2:], kept)
@@ -233,7 +234,7 @@ class Migration(Base):
         gone = (KNOW, "knowledge/app-hid.md", TYPED)
         kept = ("knowledge/app-full.md", "knowledge/app-text.md", OTHER)
         self.assertEqual([r for r in (*gone, *kept) if self.there(r)], list(kept))
-        self.assertIn(f"from {KNOW} · knowledge frontmatter: title: app batch", self.get(FORGOTTEN))
+        self.assertIn(f"from {KNOW} · knowledge file: {emptyfile.whole(HEAD)}", self.get(FORGOTTEN))
         self.assertIn(f"removed file {TYPED} · triggers: alpha-x", self.get(HISTORY))
         self.assertEqual({s for s, _ in self.checks("empty files")}, {"PASS"})
         before = self.get(FORGOTTEN), self.get(HISTORY)
@@ -253,6 +254,63 @@ class Migration(Base):
         [(status, detail)] = self.checks("empty files")
         self.assertEqual(status, "WARN")
         self.assertNotIn("app-batch", detail)
+
+    def test_what_a_person_wrote_keeps_the_file_and_doctor_is_quiet(self) -> None:
+        self.put(KNOW, HEAD + "<!-- staging uses port 9999 -->\n")
+        said = (
+            "## Never deploy on fridays\n<!-- why: an outage -->\nLinks: [[a]] (why it matters)\n"
+        )
+        self.put(TYPED, topic("typed", "alpha-x") + said)
+        before = self.raw(KNOW), self.raw(TYPED)
+        self.assertEqual({s for s, _ in self.checks("empty files")}, {"PASS"})
+        self.migrate()
+        self.assertEqual((self.raw(KNOW), self.raw(TYPED)), before)
+        self.put(KNOW, HEAD + FACT + "\n\n<!-- staging uses port 9999 -->\n")
+        self.assertNotIn("left the vault", self.forget())
+        self.assertIn("port 9999", self.get(KNOW))
+
+    def test_the_archive_gives_the_whole_file_back(self) -> None:
+        tree = "---\ntitle: x\nsources:\n  - user abcd1234\n  - repo app\n---\n\n# x\n\n"
+        rule = "---\nstatus: archived\n---\n" + topic("typed", "alpha-x")
+        self.put(KNOW, tree)
+        self.put(TYPED, rule)
+        self.migrate()
+        for archive, text in ((FORGOTTEN, tree), (HISTORY, rule)):
+            [row] = [x for x in self.get(archive).splitlines() if "file: " in x]
+            self.assertEqual(json.loads(row.split("file: ", 1)[1]), text)
+
+    def test_a_private_file_stays_private_in_the_output_the_archive_and_the_search(self) -> None:
+        front = "---\ntitle: Salary talk\nvisibility: private\n---\n\n# Salary talk\n\n"
+        self.put("knowledge/salary.md", front)
+        self.put("knowledge/pay.md", front + "- The salary band is seven · 2026-01-01\n")
+        self.put("knowledge/open.md", HEAD)
+        toml = migrate.write_schema(self.get("juno-brain.toml"), 13)
+        self.put("juno-brain.toml", toml)
+        out = self.ok("migrate", "--dry-run") + self.ok("migrate", "--empty", "--dry-run")
+        out += self.migrate()
+        self.assertNotIn("salary", out.casefold())
+        self.assertIn("a private file", out)
+        self.assertFalse(self.there("knowledge/salary.md"))
+        self.forget("knowledge/pay.md", 8, "The salary band")
+        self.assertFalse(self.there("knowledge/pay.md"))
+        hidden = self.get(FORGOTTEN.replace("forgotten-", "forgotten-private-"))
+        self.assertEqual(hidden.count("Salary talk"), 4)
+        self.assertNotIn("salary", self.get(FORGOTTEN).casefold())
+        self.assertNotIn("alary", self.ok("search", "--archive", "Salary"))
+        self.assertIn("app-batch", self.ok("search", "--archive", "batch"))
+
+    def test_a_step_stopped_before_the_removal_writes_one_archive_line(self) -> None:
+        self.put(KNOW, HEAD)
+        self.put(TYPED, topic("typed", "alpha-x"))
+        for rel in (TYPED, KNOW):
+            stop = mock.patch.object(emptyio.os, "unlink", side_effect=KeyboardInterrupt)
+            with stop, self.assertRaises(KeyboardInterrupt):
+                emptyio.archive(self.cfg, lambda _: None)
+            emptyio.archive(self.cfg, lambda _: None)
+            self.assertFalse(self.there(KNOW) or self.there(TYPED))
+            self.put(rel, HEAD if rel == KNOW else topic("typed", "alpha-x"))
+        self.assertEqual(self.get(FORGOTTEN).count(f"from {KNOW} "), 1)
+        self.assertEqual(self.get(HISTORY).count(f"removed file {TYPED} "), 1)
 
 
 class Links(Base):
@@ -282,19 +340,14 @@ class Links(Base):
 
 
 class Callers(StaleCase):
-    def test_the_stale_fixer_archives_the_last_fact_with_the_file(self) -> None:
+    def test_the_stale_fixer_leaves_a_file_that_still_says_something(self) -> None:
+        """It archives at most half of the lines it checked, so what it keeps keeps the file."""
         text = self.get(REL)
-        head = text[: text.index("- ")]
-        self.put(REL, f"{head}{OLD_LINE}\n\nLinks: [[projects/app]] (see `src/retry.py`)\n")
-        entries = [
-            self.world.gone_entry(line=8),
-            self.world.ok_entry(10, "Links: [[projects/app]] (see `src/retry.py`)"),
-        ]
-        out, _ = self.run_job(entries)
-        # Every line is settled, but there is no file left to stamp `verified` on.
-        self.assertEqual((out.row["archived"], out.row["verified"]), (1, 0), out.row)
-        self.assertEqual((out.row["status"], out.row["rejected"]), ("ok", []))
-        self.assertFalse(os.path.exists(self.vp(REL)))
+        said = "Links: [[projects/app]] (see `src/retry.py`)"
+        self.put(REL, f"{text[: text.index('- ')]}{OLD_LINE}\n\n{said}\n")
+        out, _ = self.run_job([self.world.gone_entry(line=8), self.world.ok_entry(10, said)])
+        self.assertEqual((out.row["archived"], out.row["verified"]), (1, 1), out.row)
+        self.assertIn(said, self.get(REL))
         self.assertIn(OLD_LINE, self.get(FORGOTTEN))
 
 
@@ -302,15 +355,25 @@ class Definition(Base):
     def test_what_counts_as_content(self) -> None:
         for body, empty in (
             ("", True),
-            ("# T\n\n## Sub\n", True),
-            ("Links: [[a]] (why it matters)\n", True),
-            ("<!-- a\ncomment -->\n", True),
+            ("Links: [[projects/a]] (repo profile), [[tasks/ABC-1]] (ticket file)\n", True),
+            ("<!-- juno:tickets:start -->\n<!-- juno:tickets:end -->\n", True),
+            ("# A second title\n", False),
+            ("## Never deploy on fridays\n", False),
+            ("Links: [[a]] (why it matters)\n", False),
+            ("Links: [[projects/a]] (repo profile), ask the owner\n", False),
+            ("<!-- staging uses port 9999 -->\n", False),
+            ("<!--\n- fact one\n- fact two\n-->\n", False),
             ("- fact\n", False),
             ("A paragraph\n", False),
             ("```\n# code\n```\n", False),
         ):
             self.assertEqual(emptyfile.empty(KNOW, HEAD + body), empty, body)
         self.assertTrue(emptyfile.empty(TYPED, topic("typed", "a")))
+        self.assertTrue(emptyfile.empty(TYPED, "---\nstatus: archived\n---\n" + topic("t", "a")))
+        for said in ("## Never deploy on fridays", "<!-- why: an outage -->", "Links: [[a]] (why)"):
+            self.assertFalse(emptyfile.empty(TYPED, topic("typed", "a") + said + "\n"), said)
+        for summary in ("summary: x", "summary: |\n  long text", "summary:\n  - long text"):
+            self.assertFalse(emptyfile.empty(KNOW, HEAD.replace("title: app batch", summary)))
         self.assertFalse(emptyfile.empty("rules/global.md", "# Rules: global\n"))
         self.assertFalse(emptyfile.empty("projects/app.md", "# app\n"))
 

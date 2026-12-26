@@ -28,13 +28,14 @@ def move(
     original = gate.read(cfg, rel)
     gone = lines.pop(index)
     # The last content line takes the whole file with it: one write, one undo.
-    empty = emptyfile.empty(rel, "\n".join(lines))
+    left = "\n".join(lines) + "\n"
+    empty = emptyfile.empty(rel, left)
     res = gate.commit(
         cfg,
         seg,
         "forget",
         rel,
-        writegate.join(lines),
+        left if empty else writegate.join(lines),
         evidence,
         extra=extra,
         delete=empty,
@@ -42,8 +43,9 @@ def move(
     )
     kept = f"{gone} · forgotten {day} · from {rel} · {res.id}"
     if empty:
-        kept = emptyfile.archive_line(gone, "forgotten", day, rel, res.id, original)
-    forgotten.keep(cfg, seg, "forget-archive", [kept], evidence, res.id, extra)
+        kept = emptyfile.archive_line(gone, "forgotten", day, rel, res.id, left)
+    hidden = forgotten.private(original)
+    forgotten.keep(cfg, seg, "forget-archive", [kept], evidence, res.id, extra, hidden=hidden)
     return res
 
 

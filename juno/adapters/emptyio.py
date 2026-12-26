@@ -46,34 +46,48 @@ def left(cfg: config.Config) -> set[str]:
     return emptyfile.left(view.readable(rel) or "" for rel in (*rels, rulehistory.HISTORY))
 
 
+def shown(rel: str, text: str) -> str:
+    return "a private file" if forgotten.private(text) else rel
+
+
+def entry(cfg: config.Config, rel: str, text: str, day: str) -> tuple[str, str]:
+    """(archive file, line). A private rule file goes with the private lines, not to the history."""
+    if rel.startswith("rules/") and not forgotten.private(text):
+        found = topics.file_triggers(text, cfg.get_str("language", "preset"))
+        whole = emptyfile.whole(text)
+        return rulehistory.HISTORY, rulehistory.file_line(day, rel, "", found, whole)
+    line = emptyfile.archive_line(WHY, "archived", day, rel, None, text)
+    return forgotten.path_now(forgotten.private(text)), line
+
+
 def archive(cfg: config.Config, say: Callable[[str], None], dry_run: bool = False) -> int:
-    """Move every empty file to the archive: its front matter, headings and links as one line, or
-    for a rule file its triggers in the rule history. Returns how many there were."""
+    """Move every empty file to the archive, its whole text as one line. Returns how many there
+    were."""
     found = find(cfg)
     day = time.strftime("%Y-%m-%d")
-    preset = cfg.get_str("language", "preset")
     for rel, text in found.items():
-        rules = rel.startswith("rules/")
-        target = rulehistory.HISTORY if rules else forgotten.path_now()
+        name = shown(rel, text)
+        target, line = entry(cfg, rel, text, day)
         if dry_run:
-            say(f"empty: would archive {rel}")
+            say(f"empty: would archive {name}")
             continue
         old = DiskVault(cfg).readable(target)
         if old is None:
-            say(f"empty: kept {rel}: {target} cannot be read")
+            say(f"empty: kept {name}: {target} cannot be read")
             continue
-        if rules:
-            line = rulehistory.file_line(day, rel, "", topics.file_triggers(text, preset))
-            new = rulehistory.appended(old, line)
-        else:
-            line = emptyfile.archive_line(WHY, "archived", day, rel, None, text)
-            new = forgotten.appended(old, [line])
-        store.backup(cfg, path_of(cfg, target))
-        store.write_text(path_of(cfg, target), new)
+        if not emptyfile.archived(old, rel, text):
+            history = target == rulehistory.HISTORY
+            add = rulehistory.appended if history else appended_line(target)
+            store.backup(cfg, path_of(cfg, target))
+            store.write_text(path_of(cfg, target), add(old, line))
         store.backup(cfg, path_of(cfg, rel))
         os.unlink(path_of(cfg, rel))
-        say(f"empty: archived {rel} to {target} (backup under {cfg.state}/backups)")
+        say(f"empty: archived {name} to {target} (backup under {cfg.state}/backups)")
     return len(found)
+
+
+def appended_line(target: str) -> Callable[[str, str], str]:
+    return lambda old, line: forgotten.appended(old, [line], target)
 
 
 def step(cfg: config.Config) -> migrate.Step:
@@ -84,4 +98,7 @@ def step(cfg: config.Config) -> migrate.Step:
 
 
 def preview(cfg: config.Config) -> list[str]:
-    return [f"{rel} has no content line: would archive it" for rel in find(cfg)]
+    return [
+        f"{shown(rel, text)} has no content line: would archive it"
+        for rel, text in find(cfg).items()
+    ]

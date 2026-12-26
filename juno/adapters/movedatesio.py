@@ -11,7 +11,7 @@ import os
 import time
 
 from juno import config
-from juno.adapters import fs, queues, writelog
+from juno.adapters import forgotten, fs, queues, writelog
 from juno.core import migrate, movedates, stale, topics, vaultfmt
 
 FOLDER = "knowledge"
@@ -38,6 +38,10 @@ def made_day(records: list[dict[str, object]], rel: str) -> str:
     stamps = [r.get("t") for r in records if r.get("file") == rel and r["verb"] == "move-knowledge"]
     last = next((t for t in reversed(stamps) if isinstance(t, int | float)), None)
     return "" if last is None else time.strftime("%Y-%m-%d", time.localtime(last))
+
+
+def shown(rel: str, text: str) -> str:
+    return "a private knowledge file" if forgotten.private(text) else rel
 
 
 def plan(cfg: config.Config, vault: str) -> list[tuple[str, str]]:
@@ -84,13 +88,13 @@ def step(cfg: config.Config) -> migrate.Step:
     def moved_dates(vault: str) -> None:
         for rel, new in plan(cfg, vault):
             fs.atomic_write(os.path.join(vault, *rel.split("/")), new.encode("utf-8"))
-            print(f"migrate: {rel}: `verified` was the day of the move; now `updated`")
+            print(f"migrate: {shown(rel, new)}: `verified` was the day of the move; now `updated`")
 
     return moved_dates
 
 
 def preview(cfg: config.Config, vault: str) -> list[str]:
     return [
-        f"{rel}: would replace `verified` (the day of the move) by `updated`"
-        for rel, _ in plan(cfg, vault)
+        f"{shown(rel, new)}: would replace `verified` (the day of the move) by `updated`"
+        for rel, new in plan(cfg, vault)
     ]

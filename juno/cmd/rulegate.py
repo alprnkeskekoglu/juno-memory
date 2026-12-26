@@ -10,9 +10,9 @@ model-text check, as before: a rule is the user's own words, checked by the quot
 import os
 
 from juno import config
-from juno.adapters import fs, gate
+from juno.adapters import forgotten, fs, gate, writelog
 from juno.cmd import write
-from juno.core import rulehistory, topics
+from juno.core import emptyfile, rulehistory, topics
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry
 
@@ -61,11 +61,14 @@ def keep(
 
 def left_file(cfg: config.Config, rel: str, text: str, wid: str | None) -> list[str]:
     """The history line of a rule file that went with its last rule, with its triggers (#124);
-    empty while the file is there. `text` is what the file held before."""
+    empty while the file is there. `text` is what the file held before; the history gets what it
+    held beside the rule, unless the file is private."""
     if gate.read(cfg, rel):
         return []
     found = topics.file_triggers(text, write.preset(cfg))
-    return [rulehistory.file_line(write.today(), rel, str(wid), found)]
+    row = next((r for r in reversed(writelog.read(cfg)) if r.get("file") == rel), {})
+    left = "" if forgotten.private(text) else str(row.get("left") or "")
+    return [rulehistory.file_line(write.today(), rel, str(wid), found, emptyfile.whole(left))]
 
 
 def append(
