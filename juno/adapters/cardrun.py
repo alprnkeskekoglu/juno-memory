@@ -13,6 +13,7 @@ from juno.adapters import (
     cardjob,
     cardwrite,
     cmdseqio,
+    evidenceio,
     fs,
     handoffcompact,
     hubsio,
@@ -146,7 +147,7 @@ def build_with_commands(
         repeated = ""
     try:
         runs = [(e.raw or e.text, e.text, e.failed) for e in facts.events if e.kind == "bash"]
-        broke = procrunio.track(cfg, seg, runs)
+        broke = procrunio.track(cfg, seg, runs, [e.t for e in facts.events if e.kind == "bash"])
         if seg.procs_fired or seg.procs_used:
             skillsync.maybe_reconcile(cfg)  # a clean run earns, two failures take it back
     except OSError as exc:
@@ -308,6 +309,7 @@ def make_card(
         out.update(status="failed", error=str(exc)[:300])
         sections["card"] = f"dropped:{str(exc)[:80]}"
     if extracting:
+        out["prompt_chars"] = len(prompt)
         result, extracted = learnio.apply(
             cfg,
             seg,
@@ -320,6 +322,10 @@ def make_card(
         )
         out.update(result)
         sections.update(extracted)
+    try:
+        evidenceio.settle(cfg, seg)
+    except Exception as exc:
+        store.log_error(cfg, "evidence.settle", exc)
     out["sections"] = sections
     return out
 

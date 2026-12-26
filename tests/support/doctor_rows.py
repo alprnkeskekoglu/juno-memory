@@ -60,6 +60,19 @@ def duplicate_rules(case: WriteCase) -> None:
     )
 
 
+def muted_item(case: WriteCase) -> None:
+    from juno.adapters import judgeio
+
+    case.set_config("[judge]\nmute = true\n")
+    body = "- typed prompt queue is drained at night"
+    case.put("knowledge/queue.md", f"---\ntitle: Queue\ntriggers: queue drain\n---\n{body}\n")
+    name = "knowledge-queue"
+    item = judgeio.items(case.cfg, [name])[name]
+    row = {"run": "mute-1234abcd", "sha": item.sha, "rel": item.rel, "text": item.text, "t": 1.0}
+    counts = {"reason": "not_relevant", "shown": 20, "not_relevant": 20}
+    judgeio.save(case.cfg, judgeio.MUTES_FILE, {"muted": {name: row | counts}})
+
+
 PITFALL_TEXT = "Use the lease flag"
 PITFALL_TAIL = "x; segment abcd1234 · 2026-01-01"
 
@@ -115,6 +128,18 @@ def index_behind(case: WriteCase) -> None:
 
 def iris_without_sentence(case: WriteCase) -> None:
     case.set_config('[iris]\nlearn = "daily"')
+
+
+def procedure_led_by_a_skill(case: WriteCase) -> None:
+    import time
+
+    from juno.adapters import procrunio
+
+    head = f"---\ntitle: Deploy\nupdated: {time.strftime('%Y-%m-%d')}\n---\n\n"
+    case.put("procedures/deploy.md", head + "1. Run `make deploy`\n2. Run `make smoke`\n")
+    row = {"sid": "s", "t": 1.0, "outcome": "led", "led": "other:deploy", "src": "other"}
+    procrunio.save(case.cfg, runs={"deploy": [row]})
+    case.set_config("[procedures]\nled_archive_runs = 1")
 
 
 RUN_STEPS = ("tool start RUN-202601010000 --fast", "tool finish RUN-202601010000")
@@ -377,5 +402,21 @@ EXTRA_ROWS = (
             *RUN_STEPS,
         ),
         literal_run_id,
+    ),
+    Row(
+        "procedure repeats a skill",
+        "juno procedures archive",
+        "procedures",
+        "repeats another skill",
+        ("procedures", "archive", "deploy", "--evidence", QUOTE),
+        procedure_led_by_a_skill,
+    ),
+    Row(
+        "muted item",
+        "juno undo --run",
+        "injected items",
+        "muted (not relevant",
+        ("undo", "--run", "mute-1234abcd"),
+        muted_item,
     ),
 )

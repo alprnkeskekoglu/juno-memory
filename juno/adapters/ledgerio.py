@@ -1,5 +1,6 @@
 import contextlib
 import hashlib
+import json
 import os
 import time
 
@@ -89,6 +90,23 @@ def fold(cfg: config.Config, sid: object) -> Segment:
     seg = ledger.fold_lines(sessionkey.key(sid) or "", lines_of(path), rules_from(cfg))
     seg.nosave = seg.nosave or any(os.path.exists(p) for p in unrecorded_markers(cfg, sid))
     return seg
+
+
+def first_start(cfg: config.Config, sid: object) -> Record | None:
+    """The segment's first `start` record: what the session began with, whatever it resumed as."""
+    path = ledger_path(cfg, sid)
+    try:
+        with open(path or "", "rb") as handle:
+            for line in handle:
+                if b'"start"' not in line:
+                    continue
+                with contextlib.suppress(ValueError):
+                    rec = json.loads(line)
+                    if isinstance(rec, dict) and rec.get("ev") == "start":
+                        return rec
+    except OSError:
+        pass
+    return None
 
 
 def record(cfg: config.Config, seg: Segment, rec: Record) -> Record | None:

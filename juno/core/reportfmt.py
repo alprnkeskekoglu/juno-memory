@@ -1,7 +1,8 @@
 from collections.abc import Mapping
 from typing import Any
 
-from juno.core import unreadable
+from juno.core import arms as arms_core
+from juno.core import judgereport, unreadable
 
 NO_DATA = "no data"
 SHOWN = 5
@@ -137,14 +138,26 @@ def arm_lines(arms: list[Mapping[str, Any]] | None) -> list[str]:
         counts = NO_DATA if n is None else f"on {n.get('on', '-')} / off {n.get('off', '-')}"
         days = f", day {a['days']} of {a['max_days']}" if a["days"] is not None else ""
         fired = ", stop rule fired" if a["stop_fired"] else ""
+        if n is not None and arms_core.short_of(a["min_n"], n):
+            fired += ", no conclusion"
         out.append(
             line(
                 f"{a['name']} ({a['status']})",
                 f"n {counts} against min_n {a['min_n']}{days}{fired}",
             )
         )
+        out += [f"  - {text}" for text in a.get("detail") or ()]
         out.append(f"  - stop rule: {a['stop_rule']}")
     return out
+
+
+def doubt_lines(d: Mapping[str, Any] | None) -> list[str]:
+    if not d:
+        return []
+    return [
+        line("doubtful lines", d["lines"]),
+        line("doubtful lines checked after injection, 14 days", f"{d['checked']} of {d['shown']}"),
+    ]
 
 
 def memory_lines(m: Mapping[str, Any]) -> list[str]:
@@ -211,6 +224,10 @@ def render(report: Mapping[str, Any]) -> str:
         ("## Settled automatically", auto_lines(report["auto"]) + prefs_lines(report.get("prefs"))),
         ("## Retrieval", retrieval_lines(report["retrieval"])),
         ("## Arms", arm_lines(report["arms"])),
+        (
+            "## Injected items",
+            judgereport.lines(report.get("judge")) + doubt_lines(report.get("doubts")),
+        ),
         ("## Memory", memory_lines(report["memory"])),
         ("## Pipeline", pipeline_lines(report["pipeline"])),
         ("## Pending proposals", proposal_lines(report["proposals"])),

@@ -49,6 +49,19 @@ def review_checks(review: Sequence[str]) -> list[Check]:
     return [("WARN", "procedures", f"last runs failed, fix or archive: {names}")]
 
 
+def propose_checks(propose: Mapping[str, str]) -> list[Check]:
+    """Procedures that only repeat another skill (#130): the user archives them, Juno does not."""
+    return [
+        (
+            "INFO",
+            "procedures",
+            f"procedures/{slug}.md repeats another skill ({why}); set it aside with "
+            f'`juno procedures archive {slug} --evidence "<your words>"`',
+        )
+        for slug, why in sorted(propose.items())
+    ]
+
+
 def literal_id_checks(repeated: Mapping[str, Sequence[str]]) -> list[Check]:
     """Procedures whose steps repeat a literal run id (#92), with the placeholders a rewrite
     would use. Only the slugs and names are shown, never the id."""

@@ -5,7 +5,7 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 MAX_RUNNING = 2
-FEATURES = ("linked", "next", "self", "ranked")
+FEATURES = ("linked", "next", "self", "ranked", "pitfalls", "knowledge")
 GATED_BY_STATE = ("self",)  # features whose block follows a stopped or decided arm
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 DAY = 86400
@@ -80,6 +80,13 @@ def decide_refusal(
         f"{counts.get('off', 0)} off){why}, the stop rule has not fired and max_days "
         f"{prereg['max_days']} has not passed"
     )
+
+
+def short_of(min_n: object, counts: object) -> bool:
+    """Fewer units than the pre-registered `min_n` on one side: the arm shows nothing yet."""
+    seen = counts if isinstance(counts, Mapping) else {}
+    smallest = min(int(seen.get("on") or 0), int(seen.get("off") or 0))
+    return isinstance(min_n, int) and smallest < min_n
 
 
 def feature_of(name: str, data: Mapping[str, Any]) -> str:

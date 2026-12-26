@@ -11,7 +11,7 @@ DIR = "arms"
 LOG = "log.jsonl"
 SEGMENTS = "segments.jsonl"
 DAY = 86400
-CACHE: dict[str, tuple[int, dict[str, tuple[str, float]]]] = {}
+CACHE: dict[str, tuple[int, dict[str, tuple[str, float]], dict[str, str]]] = {}
 
 
 def arms_dir(cfg: config.Config) -> str:
@@ -48,23 +48,31 @@ def names(cfg: config.Config) -> list[str]:
     return [f[:-5] for f in files if f.endswith(".json") and arms.NAME_RE.match(f[:-5])]
 
 
-def running(cfg: config.Config) -> dict[str, tuple[str, float]]:
+def live(cfg: config.Config) -> tuple[dict[str, tuple[str, float]], dict[str, str]]:
+    """The running arms (name -> salt, fraction) and the arm that gates each feature, read from
+    disk once per process and change of `arms/`."""
     root = arms_dir(cfg)
     try:
         stamp = os.stat(root).st_mtime_ns
     except OSError:
-        return {}
+        return {}, {}
     cached = CACHE.get(root)
     if cached and cached[0] == stamp:
-        return cached[1]
+        return cached[1], cached[2]
     found: dict[str, tuple[str, float]] = {}
+    gates: dict[str, str] = {}
     for name in names(cfg):
         data = read_arm(arm_path(cfg, name))
         fraction = fraction_of(data) if data and data.get("status") == "running" else None
         if data and fraction is not None:
             found[name] = (str(data.get("salt", "")), fraction)
-    CACHE[root] = (stamp, found)
-    return found
+            gates.setdefault(arms.feature_of(name, data), name)
+    CACHE[root] = (stamp, found, gates)
+    return found, gates
+
+
+def running(cfg: config.Config) -> dict[str, tuple[str, float]]:
+    return live(cfg)[0]
 
 
 def feature_of(cfg: config.Config, name: str) -> str:
@@ -72,7 +80,7 @@ def feature_of(cfg: config.Config, name: str) -> str:
 
 
 def running_feature(cfg: config.Config, feature: str) -> str | None:
-    return next((n for n in sorted(running(cfg)) if feature_of(cfg, n) == feature), None)
+    return live(cfg)[1].get(feature)
 
 
 def side_of(cfg: config.Config, sid: str, feature: str) -> str | None:

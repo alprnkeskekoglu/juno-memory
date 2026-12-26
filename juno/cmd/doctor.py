@@ -10,7 +10,7 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import fs, interpreter, keysbackfill, ledgerio, store, vault, voiceimport
-from juno.cmd import common, doctor_start, doctor_vault, init, write
+from juno.cmd import common, doctor_judge, doctor_start, doctor_vault, init, write
 from juno.core import dashboard_learning, interp, migrate, replylang, settings_merge, shim, tomlio
 from juno.core import doctor_summary as ds
 
@@ -387,6 +387,7 @@ def collect(args: argparse.Namespace, cfg: config.Config) -> list[Check]:
         out += check_iris(cfg)
         out += voiceimport.doctor_line(cfg)
         out += check_reply_language(cfg)
+        out += doctor_judge.checks(cfg)
     return out
 
 

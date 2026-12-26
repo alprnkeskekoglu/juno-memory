@@ -13,6 +13,12 @@ USAGE_FILE = "usage.jsonl"
 DAY = 86400
 TOUCH_TOOLS = ("Read", "Grep", "Glob")
 EVENTS = ("read", "card", "cite")
+# What the session-end judge said about an injected item (#125). Not a sign of use: `read_rows`,
+# which decay and the arms read, never returns them.
+JUDGED = {f"judged_{word}": word for word in ("used", "not_relevant", "contradicted")}
+# A doubtful line injected with its suffix, and a `juno evidence <id>` call (#129).
+CHECKED = ("doubt_shown", "evidence")
+LOGGED = (*EVENTS, *JUDGED, *CHECKED)
 MD_TOKEN_RE = re.compile(r"[~/\w.\-]+\.md\b")
 
 
@@ -21,13 +27,26 @@ def path(state: str) -> str:
 
 
 def append(state: str, sid: str, rels: Iterable[str], ev: str) -> None:
-    now = round(time.time(), 3)
+    write_rows(state, sid, [{"rel": rel, "ev": ev} for rel in dict.fromkeys(rels)])
+
+
+def append_judgements(state: str, sid: str, rows: Iterable[dict[str, Any]]) -> None:
+    """Rows of `{rel, verdict, item, sha, trigger}`."""
+    write_rows(
+        state,
+        sid,
+        [
+            {"rel": r["rel"], "ev": f"judged_{r['verdict']}"}
+            | {k: r[k] for k in ("item", "sha", "trigger")}
+            for r in rows
+        ],
+    )
+
+
+def write_rows(state: str, sid: str, rows: Iterable[dict[str, Any]]) -> None:
+    head = {"t": round(time.time(), 3), "sid8": sessionkey.seg8(sid)}
     data = "".join(
-        json.dumps(
-            {"t": now, "sid8": sessionkey.seg8(sid), "rel": rel, "ev": ev}, separators=(",", ":")
-        )
-        + "\n"
-        for rel in dict.fromkeys(rels)
+        json.dumps({**head, **row}, separators=(",", ":")) + "\n" for row in rows
     ).encode("utf-8")
     if not data:
         return
@@ -72,7 +91,7 @@ def cited_rels(cfg: config.Config, texts: Iterable[str]) -> list[str]:
     return found
 
 
-def read_rows(state: str) -> list[dict[str, Any]]:
+def every_row(state: str) -> list[dict[str, Any]]:
     raw = fs.read_bytes(path(state))
     rows: list[dict[str, Any]] = []
     for line in (raw or b"").decode("utf-8", errors="replace").splitlines():
@@ -84,10 +103,19 @@ def read_rows(state: str) -> list[dict[str, Any]]:
             isinstance(row, dict)
             and isinstance(row.get("t"), int | float)
             and isinstance(row.get("rel"), str)
-            and row.get("ev") in EVENTS
+            and row.get("ev") in LOGGED
         ):
             rows.append(row)
     return rows
+
+
+def read_rows(state: str) -> list[dict[str, Any]]:
+    """The positive-use trace: reads, card links and citations."""
+    return [r for r in every_row(state) if r["ev"] in EVENTS]
+
+
+def read_judgements(state: str) -> list[dict[str, Any]]:
+    return [r for r in every_row(state) if r["ev"] in JUDGED and isinstance(r.get("item"), str)]
 
 
 def read_touches(state: str, sid: str) -> list[tuple[float, str]] | None:
@@ -100,7 +128,7 @@ def read_touches(state: str, sid: str) -> list[tuple[float, str]] | None:
 
 
 def prune(state: str, days: int, now: float | None = None) -> int:
-    rows = read_rows(state)
+    rows = every_row(state)
     raw = fs.read_bytes(path(state))
     if raw is None:
         return 0

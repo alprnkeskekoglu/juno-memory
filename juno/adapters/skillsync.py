@@ -11,12 +11,13 @@ import contextlib
 import json
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
 from juno.adapters import fs, proccurator, procrunio, store, vaultview
-from juno.core import skillfmt, vaultfmt
+from juno.core import procearn, procfmt, skillfmt, vaultfmt
 
 MANIFEST = "skills.json"
 EXPORTED = ("test", "user")
@@ -77,13 +78,18 @@ def signature(cfg: config.Config) -> str:
     return "|".join(parts)
 
 
-def invocable(cfg: config.Config, verified: str, earned: bool, review: bool) -> bool:
+OFFERED = (procearn.EARNED, procearn.PROVISIONAL)
+
+
+def invocable(cfg: config.Config, verified: str, level: str, review: bool) -> bool:
+    """`earned` mode: a tested procedure at once, the rest after a clean run, also when at most
+    one step changed since (`provisional`), until a run of that text fails (`broken`)."""
     mode = cfg.get_str("skills", "model_invocation")
     if mode == "never" or review:
         return False
     if mode == "always":
         return True
-    return verified == "test" or earned  # earned: tested at once, the rest after a clean run
+    return level != procearn.BROKEN and (verified == "test" or level in OFFERED)
 
 
 def slugs(cfg: config.Config) -> set[str]:
@@ -94,10 +100,23 @@ def slugs(cfg: config.Config) -> set[str]:
     return {n[:-3] for n in names if n.endswith(".md")}
 
 
-def last_ok(runs: list[dict[str, Any]]) -> float:
+def clean_time(last: dict[str, Any] | None) -> float:
     """When the procedure last ran clean (any text of it), 0.0 when never."""
-    times = [r.get("t") for r in runs if isinstance(r, dict) and r.get("outcome") == "ok"]
-    return max((float(t) for t in times if isinstance(t, (int, float))), default=0.0)
+    stamp = (last or {}).get("t")
+    return float(stamp) if isinstance(stamp, (int, float)) else 0.0
+
+
+def desc_chars(cfg: config.Config, fields: Mapping[str, object]) -> int:
+    """`[skills] description_chars`; its default grew to hold the user's phrases (#132), so a
+    description without them keeps the length it had unless the config sets one."""
+    limit = cfg.get_int("skills", "description_chars")
+    if procfmt.asks_of(fields) or ("skills", "description_chars") in cfg.explicit:
+        return limit
+    return min(limit, skillfmt.PLAIN_CHARS)
+
+
+def changed_note(worth: procearn.Standing) -> str:
+    return skillfmt.provisional(worth.step) if worth.level == procearn.PROVISIONAL else ""
 
 
 def wanted(cfg: config.Config) -> dict[str, str]:
@@ -119,44 +138,45 @@ def wanted(cfg: config.Config) -> dict[str, str]:
         return {}
     retired = vaultview.read_retired(cfg.state)
     stale = proccurator.stale(cfg)
-    runs = procrunio.load(cfg)
+    last = procrunio.last_ok(cfg)
+    texts = {n[:-3]: store.read_text(os.path.join(folder, n)) for n in names}
+    worth = procrunio.standings(cfg, texts)
     ranked: list[tuple[bool, float, str, str, str]] = []
-    for name in names:
-        rel = f"procedures/{name}"
-        text = store.read_text(os.path.join(folder, name))
-        if not text or vaultfmt.hidden_reason(rel, text, retired):
+    for slug, text in texts.items():
+        if not text or vaultfmt.hidden_reason(f"procedures/{slug}.md", text, retired):
             continue
         fields, _ = vaultfmt.parse_frontmatter(text)
-        won = procrunio.earned(cfg, name[:-3], text)
+        won = worth[slug].level in OFFERED
         if str(fields.get("verified") or "") not in EXPORTED and not won:
             continue
         if str(fields.get("status") or "") == "archived":
             continue
         pinned = str(fields.get("pinned") or "").casefold() == "true"
-        if name[:-3] in stale and not pinned:
+        if slug in stale and not pinned:
             continue  # still injected by its triggers, no longer offered as a skill
-        used = last_ok(runs.get(name[:-3], []))
-        ranked.append((pinned, used, str(fields.get("updated") or ""), name[:-3], text))
+        used = clean_time(last.get(slug))
+        ranked.append((pinned, used, str(fields.get("updated") or ""), slug, text))
     ranked.sort(key=lambda r: (r[0], r[2]), reverse=True)
     kept = ranked[: cfg.get_int("skills", "max_exported")]
     kept.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
     out: dict[str, str] = {}
     review = procrunio.reviewing(cfg)
     every = slugs(cfg)
-    chars = cfg.get_int("skills", "description_chars")
     budget = cfg.get_int("skills", "listing_chars")
     for _, _, _, slug, text in kept:
         fields, _ = vaultfmt.parse_frontmatter(text)
+        chars = desc_chars(cfg, fields)
         verified = str(fields.get("verified") or "")
         name = skillfmt.skill_name(slug, every)
-        may = invocable(cfg, verified, procrunio.earned(cfg, slug, text), slug in review)
+        may = invocable(cfg, verified, worth[slug].level, slug in review)
         cost = skillfmt.entry_chars(name, skillfmt.description(fields, chars))
         if may and cost > budget:
             may = False  # over the listing budget: by `/juno-<slug>` only
         elif may:
             budget -= cost
         rel = f"procedures/{slug}.md"
-        out[slug] = skillfmt.render(slug, rel, text, may, chars, slug in review, name)
+        note = "" if slug in review else changed_note(worth[slug])
+        out[slug] = skillfmt.render(slug, rel, text, may, chars, slug in review, name, note)
     return out
 
 
@@ -193,6 +213,7 @@ def backup(cfg: config.Config, slug: str, text: str) -> None:
 
 def reconcile(cfg: config.Config) -> Report:
     report = Report()
+    procrunio.keep_last_ok(cfg)
     data = load(cfg)
     owned: dict[str, Any] = data["skills"]
     want = wanted(cfg)
