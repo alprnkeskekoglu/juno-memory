@@ -21,6 +21,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--since", metavar="YYYY-MM-DD", help="only passages dated on or after")
     parser.add_argument("--until", metavar="YYYY-MM-DD", help="only passages dated on or before")
     parser.add_argument("--archive", action="store_true", help="include archive/ (flagged)")
+    parser.add_argument(
+        "--weak", action="store_true", help="also list the weak matches that were held back"
+    )
     parser.add_argument("--json", action="store_true")
 
 
@@ -31,7 +34,7 @@ def render(
     unmatched: list[str] | None = None,
     english: dict[str, list[str]] | None = None,
     synonyms: dict[str, list[str]] | None = None,
-    weak: int = 0,
+    empty: list[str] | None = None,
 ) -> str:
     lines = []
     for word, terms in (english or {}).items():
@@ -56,10 +59,18 @@ def render(
         lines.append("unmatched: " + ", ".join(unmatched))
     if not hits:
         lines.append("no results")
-        if weak:
-            notes = "1 note holds" if weak == 1 else f"{weak} notes hold"
-            lines.append(f"({notes} only a few of these words; ask with fewer words to see more)")
+    elif empty:
+        lines.append("no results for: " + ", ".join(f'"{q}"' for q in empty))
     return "\n".join(lines)
+
+
+def weak_text(weak: list[dict[str, Any]], show: bool) -> str:
+    """What was held back, never as results: a count, or with `--weak` the places alone."""
+    count = "1 weak match" if len(weak) == 1 else f"{len(weak)} weak matches"
+    if not show:
+        return f"({count} held back: too few of the words asked; --weak lists them)"
+    places = [f"  {h['relpath']} · {h['heading'] or '-'} · {h['day']}" for h in weak]
+    return "\n".join([f"{count}, too few of the words asked, no answer by themselves:", *places])
 
 
 MERGED_MAX = core.MERGED_MAX
@@ -129,11 +140,14 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         if unmatched and hits:
             data["unmatched"] = unmatched
         if weak:
-            data["weak"] = weak
+            data["weak"] = len(weak)
+            if args.weak:
+                data["weak_matches"] = [
+                    {k: h[k] for k in ("relpath", "heading", "day")} for h in weak
+                ]
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
-        text = render(hits, corrections, stems, unmatched, english, synonyms, weak)
-        if hits and empty and len(args.query) > 1:
-            text += "\nno results for: " + ", ".join(f'"{q}"' for q in empty)
-        print(text)
+        several = empty if len(args.query) > 1 else None
+        text = render(hits, corrections, stems, unmatched, english, synonyms, several)
+        print(text + ("\n" + weak_text(weak, args.weak) if weak else ""))
     return 0

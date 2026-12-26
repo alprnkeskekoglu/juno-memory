@@ -43,6 +43,16 @@ class Candidates(unittest.TestCase):
             self.assertNotIn("may", trstem.candidates(word))
             self.assertNotIn("survey", trstem.candidates(word))
 
+    def test_a_short_verb_matches_its_own_forms_only(self) -> None:
+        # `ver*` finds "verify" and `veri` is the noun data.
+        terms = [trstem.stem_term(stem) for stem in trstem.candidates("veriyor")]
+        self.assertIn('"verdi"', terms)
+        self.assertIn('"vermek"', terms)
+        self.assertNotIn('"veri"', terms)
+        self.assertFalse([t for t in terms if t.endswith("*")])
+        self.assertIn('"yazil"*', [trstem.stem_term(s) for s in trstem.candidates("yaziliyor")])
+        self.assertIn("bekle", trstem.candidates("bekliyor"))
+
     def test_short_stems_are_never_prefixes(self) -> None:
         self.assertEqual(trstem.candidates("evler"), [])
         self.assertFalse([c for c in trstem.candidates("elde") if len(c) >= 4])

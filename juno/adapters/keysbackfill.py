@@ -34,7 +34,15 @@ def spoken(cfg: config.Config) -> str:
     return replylang.spoken(cfg.get_str("language", "reply"), cfg.get_str("language", "preset"), [])
 
 
-def scan(cfg: config.Config, lang: str = "") -> Scan:
+def unsaid_in(row: dict[str, Any], lang: str, retry: bool) -> bool:
+    """Whether the facts of a row still need keys in `lang`: never asked, or with `retry` asked
+    without a usable answer. A passage of an English session needs none."""
+    said = row.get("said", {})
+    asked = bool(said.get(lang)) if retry else lang in said
+    return not asked and row.get("spoken") != replylang.VAULT
+
+
+def scan(cfg: config.Config, lang: str = "", retry_said: bool = False) -> Scan:
     have = keysio.load_rows(keysio.keys_path(cfg.state))
     todo: list[Passage] = []
     retry: list[Passage] = []
@@ -59,7 +67,7 @@ def scan(cfg: config.Config, lang: str = "") -> Scan:
                 todo.append((rel, h, raw))
             elif row["facts"]:
                 keyed += 1
-                if lang and lang not in row.get("said", {}):
+                if lang and unsaid_in(row, lang, retry_said):
                     unsaid[h] = row
             else:
                 why = str(row.get("why") or "none")
@@ -112,8 +120,9 @@ def said_batch(
     call: Call,
     lang: str,
 ) -> tuple[int, int, float]:
-    """Ask for the keys in `lang` of rows that have facts. An answered row is stored even with no
-    usable key, so it is asked once; a row the answer leaves out is asked by the next run."""
+    """Ask for the keys in `lang` of rows that have facts. Every row of a paid call is stored, even
+    when the answer holds no usable key for it or cannot be read, so it is paid for once;
+    `--retry-empty` asks again."""
     ids = [str(i) for i in range(1, len(batch) + 1)]
     fence = "facts-" + os.urandom(6).hex()
     items = [(pid, row["facts"]) for pid, row in zip(ids, batch, strict=True)]
@@ -122,10 +131,9 @@ def said_batch(
     got = keycore.answer_map(answer)
     rows = []
     for pid, row in zip(ids, batch, strict=True):
-        if pid in got:
-            keys = keycore.check_said(got[pid], len(row["facts"]) * keycore.SAID_MAX)
-            said = {**row.get("said", {}), lang: keys}
-            rows.append({**row, "said": said, "t": int(time.time())})
+        keys = keycore.check_said(got.get(pid), len(row["facts"]) * keycore.SAID_MAX)
+        said = {**row.get("said", {}), lang: keys}
+        rows.append({**row, "said": said, "t": int(time.time())})
     keysio.append(cfg.state, rows)
     filled = sum(1 for r in rows if r["said"][lang])
     return filled, len(batch) - filled, cost
@@ -170,6 +178,7 @@ def backfill(
     max_usd: float,
     call: Call = modelcall.call_model,
     lang: str = "",
+    retry_said: bool = False,
 ) -> dict[str, Any]:
     fs.ensure_private_dir(cfg.state)
     model = cfg.get_str("keys", "model") or cfg.get_str("handoff", "model") or "sonnet"
@@ -190,7 +199,7 @@ def backfill(
         )
         if not lang or out["stopped"]:
             return out
-        rows = scan(cfg, lang).unsaid[:limit]  # with the passages just keyed
+        rows = scan(cfg, lang, retry_said).unsaid[:limit]  # with the passages just keyed
         out.update(said=0, said_none=0, language=lang)
         spend(
             out,

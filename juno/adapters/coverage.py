@@ -7,7 +7,7 @@ from typing import Any
 
 from juno.adapters import index
 from juno.core import coverage as core
-from juno.core import fold, search
+from juno.core import fold, question, search
 
 NO_KEYS = "{title heading body} : "
 TITLES = "{title heading} : "
@@ -89,26 +89,6 @@ class Reader:
         ]
         return [hits[at] for at in sorted(range(len(hits)), key=keys.__getitem__, reverse=True)]
 
-    def in_titles(self, phrase: str, rowids: Sequence[int]) -> bool:
-        sql = (
-            "SELECT 1 FROM passages WHERE passages MATCH ? "
-            f"AND rowid IN ({', '.join('?' * len(rowids))}) LIMIT 1"
-        )
-        return self.conn.execute(sql, [f"{TITLES}{phrase}", *rowids]).fetchone() is not None
-
-    def by_name(self, text: str, preset: str, rowids: Sequence[int]) -> bool:
-        """Whether the wording names one of these passages: two neighbouring topic words stand
-        together in its title or heading, or its whole title stands in the wording."""
-        if any(self.in_titles(p, rowids) for p in core.topic_pairs(text, preset)):
-            return True
-        marks = ", ".join("?" * len(rowids))
-        sql = f"SELECT title, heading FROM passages WHERE rowid IN ({marks})"
-        return any(
-            core.named_in(text, name, preset)
-            for row in self.conn.execute(sql, list(rowids))
-            for name in core.title_parts(*row)
-        )
-
     def unsure(
         self, units: Sequence[core.Unit], held: core.Held, rowids: Sequence[int], text: str
     ) -> set[int]:
@@ -126,23 +106,19 @@ class Reader:
     def answers(
         self, units: Sequence[core.Unit], hits: Sequence[dict[str, Any]], text: str, preset: str
     ) -> bool:
-        """Whether the best of these hits is about the question at all. A hit that holds a ticket
-        key, path, dotted name or URL of the wording, or that the wording names, always is, and so
-        is any hit of a wording with fewer than JUDGED_FROM topic words."""
-        if core.size(units) < core.JUDGED_FROM or any(
-            h["score"] == search.TICKET_SCORE for h in hits
-        ):
+        """Whether one of these hits is about the question at all (`core.answers`). Always yes for
+        a wording with fewer than JUDGED_FROM topic words, for a ticket file, and for a wording
+        whose asking words are not known: hiding the right note is worse than showing a weak one."""
+        if core.size(units) < core.JUDGED_FROM or not question.known(text, preset):
             return True
-        rowids = [self.passages_of(h) for h in hits]
-        found = [self.held(units, ids) for ids in rowids]
-        if any(units[n].fixed for held in found for n in held):
+        if any(h["score"] == search.TICKET_SCORE for h in hits):
             return True
-        if any(
-            core.share(units, held, self.unsure(units, held, ids, text)) > core.ENOUGH
-            for ids, held in zip(rowids, found, strict=True)
-        ):
-            return True
-        return self.by_name(text, preset, [r for ids in rowids for r in ids])
+        for hit in hits:
+            ids = self.passages_of(hit)
+            held = self.held(units, ids)
+            if core.answers(units, held, self.unsure(units, held, ids, text)):
+                return True
+        return False
 
 
 @contextlib.contextmanager

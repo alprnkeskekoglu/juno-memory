@@ -61,6 +61,19 @@ class Topic(unittest.TestCase):
         for name in ("docs/how/to.md", "AT-12", "what.is.toml", "https://who.example/are/you"):
             self.assertEqual(question.topic(f"where is {name}", "tr"), name)
 
+    def test_a_standard_or_a_count_is_no_ticket_key(self) -> None:
+        for name in ("UTF-8", "ISO-8601", "SHA-256", "RFC-3339", "HTTP-2", "GPT-4"):
+            for found in question.scan(f"where is {name} used", "tr"):
+                self.assertIsNone(found.span, name)
+        self.assertEqual({t.span for t in question.scan("KLM-256", "tr")}, {(0, 7)})
+
+    def test_turkish_words_are_asking_words_in_a_turkish_wording_only(self) -> None:
+        for text in ("Kim", "Edirne", "may release", "Kim API review", "Edirne deposu"):
+            self.assertEqual(question.topic(text, "tr"), text)
+        self.assertEqual(question.topic("what did Kim say about May", "tr"), "Kim say May")
+        self.assertEqual(question.topic("toplantıya kim geliyor", "tr"), "toplantıya geliyor")
+        self.assertEqual(question.topic("yaptırım maddesi neydi", "tr"), "yaptırım maddesi")
+
     def test_function_words_alone_are_the_topic(self) -> None:
         self.assertEqual(question.topic("to do", "tr"), "to do")
 

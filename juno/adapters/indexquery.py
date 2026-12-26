@@ -257,8 +257,9 @@ def search(
     stopwords); never the words of a dotted name or a URL. `units`: what the user asked about
     (`core/coverage.plan`); the word modes rank by the rare units a passage holds.
     `kept` is shared by the searches of one question (`coverage.Reader`)."""
-    terms = core.query_terms(query, preset)
     wanted = core.query_ticket_files(query) if ticket_files else []
+    query = core.clip(query) if isinstance(query, str) else query
+    terms = core.query_terms(query, preset)
     if not isinstance(limit, int) or limit <= 0 or not (terms.tokens or wanted):
         return []
     limit = min(limit, 100)

@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 from juno import config
 from juno.adapters import coverage, glossaryio, indexquery
 from juno.core import coverage as plan
+from juno.core import fold, question
 from juno.core import search as core
 
 
@@ -18,7 +19,7 @@ class Answer(NamedTuple):
     synonyms: dict[str, list[str]]  # typed term: user glossary words added
     unmatched: list[str]  # with one wording: its words that no result holds
     empty: list[str]  # typed wordings that found nothing themselves
-    weak: int = 0  # hits held back: they hold too few of the words asked (coverage.answers)
+    weak: list[dict[str, Any]]  # held back: they hold too few of the words (coverage.answers)
 
 
 def ask(
@@ -33,12 +34,12 @@ def ask(
     since: str | None = None,
     until: str | None = None,
 ) -> Answer:
-    out = Answer([], {}, {}, {}, {}, [], [])
+    out = Answer([], {}, {}, {}, {}, [], [], [])
     unmatched: list[str] = []
     per_query: list[list[dict[str, Any]]] = []
     asked: list[plan.Unit] = []
     kept: dict[str, frozenset[int]] = {}
-    weak = 0
+    weak: list[list[dict[str, Any]]] = []
     preset = cfg.get_str("language", "preset")
     common: dict[str, Any] = {
         "repo": repo,
@@ -57,16 +58,25 @@ def ask(
     for query in queries:
         english: dict[str, list[str]] = {}
         synonyms: dict[str, list[str]] = {}
-        extra = indexquery.glossary_wording(query, preset, english)
-        more = indexquery.synonym_wording(query, preset, groups, synonyms, extra)
-        units = plan.plan(query, preset, english, synonyms)
+        text = core.clip(query)
+        extra = indexquery.glossary_wording(text, preset, english)
+        more = indexquery.synonym_wording(text, preset, groups, synonyms, extra)
+        units = plan.plan(text, preset, english, synonyms)
+        # BM25 ranks an English wording well. It cannot compare the hits of a word with those of
+        # its translation, and of a Turkish question it finds stray words in English notes: there,
+        # for keywords that may be Turkish (`Security Task teknik`), and where a key or path must
+        # win, the units decide the order.
+        english_only = question.known(text, preset) and not question.is_turkish(text, preset)
+        turkish = fold.turkish(preset) and not english_only
+        by_units = extra or more or turkish or any(u.fixed for u in units)
+        ranked = units if by_units else ()
         found = indexquery.search(
             db,
             query,
             corrections=out.corrections,
             stems=out.stems,
             unmatched=unmatched if len(queries) == 1 else [],
-            units=units,
+            units=ranked,
             **common,
         )
         wordings = [found]
@@ -80,13 +90,13 @@ def ask(
         units = plan.with_found(units, out.corrections, out.stems)
         shared = [h for hits in wordings for h in hits]
         with coverage.reading(db, common["keys_weight"], kept) as reader:
-            if shared and not reader.answers(units, shared, query, preset):
-                weak += len({(h["relpath"], h["heading"]) for h in shared})
+            if shared and not reader.answers(units, shared, text, preset):
+                weak += wordings
                 wordings = []
         if not found or not wordings:
             out.empty.append(query)
         per_query += wordings
-        asked += units
+        asked += units if ranked else ()
     if out.english:
         translated = tuple(
             core.fold_text(w, preset).casefold() for k in out.english for w in k.split()
@@ -99,4 +109,6 @@ def ask(
     if len(queries) == 1:
         with coverage.reading(db, common["keys_weight"], kept) as reader:
             hits = reader.ranked_hits(asked, hits)
-    return out._replace(hits=hits, unmatched=unmatched, weak=weak)
+    listed = {(h["relpath"], h["heading"]) for h in hits}
+    held = [h for h in core.merge(weak, limit) if (h["relpath"], h["heading"]) not in listed]
+    return out._replace(hits=hits, unmatched=unmatched, weak=held)

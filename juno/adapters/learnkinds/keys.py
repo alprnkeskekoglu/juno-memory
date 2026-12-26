@@ -72,9 +72,18 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     model = ctx.cfg.get_str("keys", "model") or ctx.cfg.get_str("handoff", "model")
     keys = keycore.said_for(facts, by_fact)
     said = {lang: keys} if keys else None  # none: left for `juno keys backfill`
+    # A clearly English session: the batch leaves its passages alone too.
+    spoken = replylang.VAULT if replylang.clearly_english(list(ctx.seg.prompts.values())) else ""
     rows = {
         keycore.passage_hash(raw): keysio.row(
-            keycore.passage_hash(raw), rel, facts, "card", model, dropped=dropped, said=said
+            keycore.passage_hash(raw),
+            rel,
+            facts,
+            "card",
+            model,
+            dropped=dropped,
+            said=said,
+            spoken=spoken,
         )
         for rel, raw in card_passages(ctx)
     }

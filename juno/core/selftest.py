@@ -96,11 +96,13 @@ def score(
     limit: int,
     budget: int | None,
     gone: Collection[str] = (),
+    weak: Collection[str] = (),
 ) -> Row:
     """One question against the ordered hits `juno search --limit <limit>` returned. The search
     may return more rows than `limit` (merged wordings): `rank` is the real place of the best
     placed expected file, `hitk` counts places 1 to `limit` only. `gone` names expected files that
-    are no longer in the vault; with none left the question is `invalid`, neither hit nor miss."""
+    are no longer in the vault; with none left the question is `invalid`, neither hit nor miss.
+    `weak` names the files the search held back as weak matches: a miss among them says so."""
     out: Row = {
         "id": row["id"],
         "question": row["question"],
@@ -127,6 +129,8 @@ def score(
     rank = next((n for n, h in enumerate(hits, 1) if h["relpath"] in left), None)
     if rank is not None:
         out.update(rank=rank, hit1=rank == 1, hitk=rank <= limit)
+    elif not left.isdisjoint(weak):
+        out["weak"] = True
     if row.get("sentence"):
         out["sentence"] = sentence_state(row["sentence"], left, hits, budget)
     return out

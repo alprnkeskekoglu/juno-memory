@@ -2,7 +2,8 @@
 language, on a temp vault built from a file of notes. Nothing outside a temp folder is touched.
 
     .venv/bin/python -m tests.support.searchbench NOTES.json QUESTIONS.json
-        [--preset tr] [--limit 5] [--keys-weight W] [--recall] [--detail] [--json]
+        [--more-notes NOTES2.json] [--prefix KEY] [--preset tr] [--limit 5]
+        [--keys-weight W] [--recall] [--detail] [--json]
 
 NOTES.json: `{"notes": [{"path": "notes/a.md", "text": "# A\\n...", "facts": ["..."]}]}`, or the
 list alone, or a plain `{"notes/a.md": "# A\\n..."}`. `facts` (optional) are stored as the fact
@@ -13,9 +14,11 @@ sets it. A note at `glossary.md` is the user glossary.
 QUESTIONS.json: `{"questions": [{"id": "d1", "lang": "tr", "question": "...",
 "expect": "notes/a.md"}]}`, or the list alone. `expect` is one path or a list of right notes
 (any of them is a hit). `"control": true` and no `expect` is a question that must return nothing.
+`--more-notes` adds a second file of notes, `--prefix` a ticket prefix of `[jira]`.
 
 Each question goes through the `juno search` command itself, so every wording and merge step
-counts (with `--recall` through the recall block of a prompt, at most 3 notes), and is scored by `core/selftest`: a hit is a rank up to K, whatever the search returns.
+counts (with `--recall` through the recall block of a prompt, at most 3 notes), and is scored by
+`core/selftest`: a hit is a rank up to K, whatever the search returns.
 The output holds totals only, so a holdout set can be run without showing its questions;
 `--detail` adds a line per question, for the development set."""
 
@@ -84,11 +87,19 @@ def questions_of(data: Any, notes: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def build(
-    sb: Sandbox, notes: Mapping[str, Mapping[str, Any]], preset: str, keys_weight: float
+    sb: Sandbox,
+    notes: Mapping[str, Mapping[str, Any]],
+    preset: str,
+    keys_weight: float,
+    prefix: str = "",
 ) -> None:
     os.makedirs(os.path.dirname(sb.config), exist_ok=True)
     with open(sb.config, "w", encoding="utf-8") as handle:
-        handle.write(f'[language]\npreset = "{preset}"\n\n[keys]\nweight = {keys_weight}\n')
+        handle.write(f'[language]\npreset = "{preset}"\n')
+        if keys_weight != KEYS_WEIGHT:  # a weight that is set also decides for recall
+            handle.write(f"\n[keys]\nweight = {keys_weight}\n")
+        if prefix:
+            handle.write(f'\n[jira]\nprefixes = ["{prefix}"]\n')
     os.makedirs(sb.vault, exist_ok=True)
     rows = []
     for rel, note in notes.items():
@@ -129,11 +140,12 @@ def measure(
     limit: int = 5,
     keys_weight: float = KEYS_WEIGHT,
     through_recall: bool = False,
+    prefix: str = "",
 ) -> dict[str, Any]:
     """`summary` per language and for all of them, and `results` with what each question got."""
     sb = Sandbox()
     try:
-        build(sb, notes, preset, keys_weight)
+        build(sb, notes, preset, keys_weight, prefix)
         ask(sb, "x", 1)  # builds the index, which recall never does
         results = []
         times = []
@@ -194,6 +206,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tests.support.searchbench")
     parser.add_argument("notes")
     parser.add_argument("questions")
+    parser.add_argument("--more-notes")
+    parser.add_argument("--prefix", default="")
     parser.add_argument("--preset", default="tr")
     parser.add_argument("--limit", type=int, default=selftest.DEFAULT_LIMIT)
     parser.add_argument("--keys-weight", type=float, default=KEYS_WEIGHT)
@@ -203,11 +217,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         notes = notes_of(load(args.notes))
+        if args.more_notes:
+            notes |= notes_of(load(args.more_notes))
         questions = questions_of(load(args.questions), notes)
     except (BadSet, KeyError, TypeError, AttributeError) as error:
         sys.stderr.write(f"searchbench: bad set: {type(error).__name__}: {error}\n")
         return 2
-    report = measure(notes, questions, args.preset, args.limit, args.keys_weight, args.recall)
+    report = measure(
+        notes, questions, args.preset, args.limit, args.keys_weight, args.recall, args.prefix
+    )
     if args.json:
         shown = report if args.detail else {k: v for k, v in report.items() if k != "results"}
         print(json.dumps(shown, ensure_ascii=False, indent=2, sort_keys=True))

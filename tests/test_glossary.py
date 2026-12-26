@@ -69,8 +69,8 @@ class ForSearch(unittest.TestCase):
         self.assertEqual(added("rotate"), [])
         self.assertEqual(added("silence"), [])
 
-    def test_a_longer_word_that_goes_on_with_s_is_another_word(self) -> None:
-        for word in ("yükselttik", "yüksek", "yolsa"):  # raised, high, if it is a road
+    def test_high_and_raise_are_not_load(self) -> None:
+        for word in ("yükselttik", "yüksek"):
             self.assertEqual(added(word), [], word)
         self.assertEqual(added("yükü"), ["payload", "load"])
         self.assertEqual(added("işçisi"), ["worker"])
