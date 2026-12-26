@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 from juno.core import procmatch, procrun, skillfmt
 
-Entry = dict[str, Any]  # t, sid, sha, steps, skeleton, bad, was
+Entry = dict[str, Any]  # t, sid, sha, src, steps, skeleton, bad, was
 Unit = list[procmatch.Step]
 
 EARNED = "earned"
@@ -66,7 +66,7 @@ def skeleton(steps: Sequence[str]) -> list[Unit]:
 
 def entry(row: Mapping[str, Any], steps: Sequence[str] | None = None) -> Entry:
     """`last_ok` of a clean run; without `steps` (the old text is gone) nothing compares to it."""
-    out: Entry = {k: row[k] for k in ("t", "sid", "sha", "by") if k in row}
+    out: Entry = {k: row[k] for k in ("t", "sid", "sha", "src") if k in row}
     if steps is not None:
         out["steps"] = steps_sha(steps)
         out["skeleton"] = [[list(s) for s in u] for u in skeleton(steps)]
@@ -177,6 +177,8 @@ def settle(
         return entry(row, steps) | ({"was": was} if was else {})
     if last and last.get("sid") == row.get("sid") and row.get("outcome") != "unused":
         last = last.get("was")
+    if last and row.get("outcome") != "unused" and procrun.lapsed(last, [row]):
+        return None  # nobody knows who led that old run, and this one says something else
     if last and row.get("outcome") == "failed":
         change = compare(last, steps)
         if change is not None and change.size == 1:

@@ -35,6 +35,15 @@ def slug_of(tail: str, slugs: Collection[str]) -> str:
     return tail
 
 
+# The plugin's own skill names: an exported `juno-<slug>` skill must not read like one of them.
+OWN_SKILLS = frozenset({"juno", "learn", "audit", "backlog", "research", "voice-import"})
+
+
+def juno_own(name: str) -> bool:
+    """One of the plugin's own skills, by its full name or typed without the plugin's."""
+    return name.startswith("juno:") or name in OWN_SKILLS
+
+
 def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

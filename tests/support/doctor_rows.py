@@ -117,6 +117,18 @@ def iris_without_sentence(case: WriteCase) -> None:
     case.set_config('[iris]\nlearn = "daily"')
 
 
+def procedure_led_by_a_skill(case: WriteCase) -> None:
+    import time
+
+    from juno.adapters import procrunio
+
+    head = f"---\ntitle: Deploy\nupdated: {time.strftime('%Y-%m-%d')}\n---\n\n"
+    case.put("procedures/deploy.md", head + "1. Run `make deploy`\n2. Run `make smoke`\n")
+    row = {"sid": "s", "t": 1.0, "outcome": "led", "led": "other:deploy", "src": "other"}
+    procrunio.save(case.cfg, runs={"deploy": [row]})
+    case.set_config("[procedures]\nled_archive_runs = 1")
+
+
 RUN_STEPS = ("tool start RUN-202601010000 --fast", "tool finish RUN-202601010000")
 
 
@@ -318,5 +330,13 @@ EXTRA_ROWS = (
             *RUN_STEPS,
         ),
         literal_run_id,
+    ),
+    Row(
+        "procedure repeats a skill",
+        "juno procedures archive",
+        "procedures",
+        "repeats another skill",
+        ("procedures", "archive", "deploy", "--evidence", QUOTE),
+        procedure_led_by_a_skill,
     ),
 )

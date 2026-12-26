@@ -1,3 +1,4 @@
+import datetime
 import json
 import re
 from dataclasses import dataclass, field
@@ -41,6 +42,7 @@ class Event:
     failed: bool = False
     output: str = ""
     raw: str = ""  # a Bash command as typed (lines kept, 4,000 chars) for core/cmdseq
+    t: float = 0.0  # when a Bash command was called, 0.0 when the transcript does not say
 
 
 @dataclass
@@ -52,6 +54,7 @@ class Facts:
     events: list[Event] = field(default_factory=list)
     bash: dict[str, str] = field(default_factory=dict)
     raw: dict[str, str] = field(default_factory=dict)
+    called: dict[str, float] = field(default_factory=dict)
     calls: list[tuple[int, str]] = field(default_factory=list)
 
 
@@ -101,7 +104,14 @@ def tool_use(facts: Facts, name: object, args: dict[str, Any], home: str) -> Non
         add_once(facts.boundaries, " ".join(args["command"].split())[:200])
 
 
-def entry_item(facts: Facts, kind: object, item: dict[str, Any], home: str) -> None:
+def entry_time(entry: dict[str, Any]) -> float:
+    try:
+        return datetime.datetime.fromisoformat(str(entry.get("timestamp"))).timestamp()
+    except ValueError, OverflowError:
+        return 0.0
+
+
+def entry_item(facts: Facts, kind: object, item: dict[str, Any], home: str, t: float = 0.0) -> None:
     if kind == "assistant" and item.get("type") == "text" and isinstance(item.get("text"), str):
         text = item["text"].strip()
         if text:
@@ -117,15 +127,17 @@ def entry_item(facts: Facts, kind: object, item: dict[str, Any], home: str) -> N
         if item.get("name") == "Bash" and isinstance(command, str) and item.get("id"):
             facts.bash[str(item["id"])] = " ".join(command.split())[:COMMAND_CHARS]
             facts.raw[str(item["id"])] = command[:RAW_CHARS]
+            facts.called[str(item["id"])] = t
     elif kind == "user" and item.get("type") == "tool_result":
         text = text_of(item.get("content"))
         for url in PR_URL_RE.findall(text):
             add_once(facts.boundaries, "PR " + url)
         command = facts.bash.pop(str(item.get("tool_use_id")), None)
         raw = facts.raw.pop(str(item.get("tool_use_id")), "")
+        called = facts.called.pop(str(item.get("tool_use_id")), 0.0)
         if command:
             failed = bool(item.get("is_error")) or bool(DENIAL_RE.search(text[:300]))
-            facts.events.append(Event("bash", command, failed, text, raw))
+            facts.events.append(Event("bash", command, failed, text, raw, called))
             mark = " (error)" if item.get("is_error") else ""
             facts.commands.append(f"$ {command}{mark}\n  {result_head(text)}")
             del facts.commands[:-COMMANDS_KEEP]
@@ -153,9 +165,10 @@ def facts_from_lines(lines: list[str], home: str) -> Facts:
         content = message.get("content") if isinstance(message, dict) else None
         typed_event(facts, entry, content)
         if isinstance(content, list):
+            stamp = entry_time(entry) if entry.get("type") == "assistant" else 0.0
             for item in content:
                 if isinstance(item, dict):
-                    entry_item(facts, entry.get("type"), item, home)
+                    entry_item(facts, entry.get("type"), item, home, stamp)
     facts.assistant = facts.assistant[-ASSISTANT_KEEP:]
     return facts
 

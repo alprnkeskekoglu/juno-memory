@@ -14,12 +14,14 @@ from typing import Any
 from juno import config
 from juno.adapters import gate, proccurator, procpool, procrunio, skillsync, store
 from juno.cmd import gateio, write
-from juno.core import procearn, procmatch, procrun, vaultfmt, writegate
+from juno.core import proccurate, procearn, procmatch, procrun, vaultfmt, writegate
 from juno.core.errors import FORMAT, MISSING, Refused
 
 FIELDS = {"pin": ("pinned", "true"), "unpin": ("pinned", "false")}
 FIELDS |= {"archive": ("status", "archived"), "restore": ("status", "active")}
 OUTCOMES = ("ok", "failed", "repaired", "unused")
+OK_KINDS = {"ok_skill": "ok by skill", "ok_trigger": "ok by trigger"}
+OK_KINDS |= {"ok_unknown": "ok from an unknown source"}
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -49,6 +51,17 @@ def everything(cfg: config.Config) -> list[tuple[str, dict[str, Any], str, str]]
     return out
 
 
+def ok_kind(run: Mapping[str, Any]) -> str:
+    """How a clean run got its credit; a row from before that was recorded does not say (#130)."""
+    if "src" not in run:
+        return "ok_unknown"
+    return "ok_skill" if run.get("how") == "skill" else "ok_trigger"
+
+
+def ok_marks(row: Mapping[str, Any]) -> list[str]:
+    return [f"{row[key]} {label}" for key, label in OK_KINDS.items() if row[key]] or ["0 ok"]
+
+
 def rows(cfg: config.Config) -> list[dict[str, Any]]:
     plan = proccurator.current(cfg)
     review = procrunio.reviewing(cfg)
@@ -61,6 +74,7 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
     for slug, fields, _, _ in found:
         mine = runs.get(slug, [])
         count = Counter(str(r.get("outcome")) for r in mine)
+        kinds = Counter(ok_kind(r) for r in mine if r.get("outcome") == "ok")
         if vaultfmt.is_archived(fields):
             state = "archived"
         elif slug in review:
@@ -77,6 +91,9 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
                 "pinned": str(fields.get("pinned") or "").casefold() == "true",
                 "skill": slug in exported,
                 **{outcome: count[outcome] for outcome in (*OUTCOMES, procrun.IRRELEVANT)},
+                **{kind: kinds[kind] for kind in OK_KINDS},
+                "led": dict(proccurate.led_by(mine)),
+                "propose_archive": plan.propose.get(slug, ""),
                 "earned": worth[slug].level == procearn.EARNED,
                 "provisional": worth[slug].level == procearn.PROVISIONAL,
                 "missing": list(missing.get(slug) or []),
@@ -95,10 +112,13 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
         return 0
     for r in found:
         marks = [r["state"], f"verified {r['verified']}"]
-        marks += [f"{r[outcome]} {outcome}" for outcome in OUTCOMES]
+        marks += ok_marks(r) + [f"{r[outcome]} {outcome}" for outcome in OUTCOMES[1:]]
+        marks += [f"{count} led by {skill}" for skill, count in r["led"].items()]
         marks += [f"{r[procrun.IRRELEVANT]} {procrun.IRRELEVANT}"] * bool(r[procrun.IRRELEVANT])
         marks += ["earned"] * r["earned"] + ["provisional"] * r["provisional"]
         marks += ["pinned"] * r["pinned"] + ["skill"] * r["skill"]
+        if r["propose_archive"]:
+            marks.append(f"archive it? {r['propose_archive']}")
         if r["missing"]:
             marks.append("missing here: " + ", ".join(r["missing"]))
         print(f"procedures/{r['slug']}.md · " + " · ".join(marks))

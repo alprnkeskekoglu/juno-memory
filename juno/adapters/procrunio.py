@@ -1,8 +1,9 @@
 """`<state>/procedures.json`: how each procedure's runs went, and what the card run should fix.
 
 Lifecycle state stays out of the vault. Per slug, the last 10 runs: segment, time, outcome, how
-it reached the session (`fired` by its triggers, `skill` by `/juno-<slug>` or the Skill tool)
-and the sha of the procedure text it ran. Two failed runs of the same text => `review`: the
+it reached the session (`fired` by its triggers, `skill` by `/juno-<slug>` or the Skill tool),
+who led it (`src`, and `led` with another skill's name: `core/proccredit.py`, #130) and the sha of
+the procedure text it ran. Two failed runs of the same text => `review`: the
 injected block and the skill say so, and the skill is not model-invocable. A clean run earns
 model invocation for a `verified: user|none` procedure. `last_ok` keeps the last clean run per
 slug outside those 10 rows, with the command skeleton of the text it ran, so an edit that leaves
@@ -17,7 +18,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store, vaultview
-from juno.core import proccurate, procearn, procrun, skillfmt, vaultfmt
+from juno.core import proccredit, proccurate, procearn, procrun, skillfmt, vaultfmt
 from juno.core.ledger import Segment
 from juno.core.redact import redact
 
@@ -173,8 +174,31 @@ def short(command: str) -> str:
     return " ".join(command.split())[:CHARS]
 
 
-def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> str:
-    """Judge this segment's runs; return the digest hint for the ones that broke and got fixed."""
+def sources(seg: Segment, slug: str, every: set[str]) -> proccredit.Sources:
+    """What could have led a run of `slug` in this segment, with the times."""
+
+    def own(name: str) -> bool:
+        tail = name.removeprefix(skillfmt.PREFIX)
+        return tail != name and skillfmt.slug_of(tail, every) == slug
+
+    return proccredit.Sources(
+        [t for tail, t in seg.proc_uses if skillfmt.slug_of(tail, every) == slug],
+        [t for fired, t in seg.proc_steps if fired == slug],
+        proccredit.others(seg, own),
+    )
+
+
+HOW = {proccredit.BY_SKILL: "skill", proccredit.BY_STEPS: "fired"}
+
+
+def track(
+    cfg: config.Config,
+    seg: Segment,
+    commands: Sequence[procrun.Run],
+    times: Sequence[float] = (),
+) -> str:
+    """Judge this segment's runs; return the digest hint for the ones that broke and got fixed.
+    `times`: when each command was called; one without a time counts as run last."""
     if not seg.procs_fired and not seg.procs_used:
         return ""
     try:
@@ -186,6 +210,7 @@ def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> 
     used = {skillfmt.slug_of(s, every) for s in seg.procs_used}
     how = dict.fromkeys(seg.procs_fired, "fired") | dict.fromkeys(used, "skill")
     runs, last = load(cfg), last_ok(cfg)
+    times = [*times, *[0.0] * (len(commands) - len(times))]
     retired = vaultview.read_retired(cfg.state)
     lines: list[str] = []
     for slug, way in sorted(how.items()):
@@ -194,26 +219,30 @@ def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> 
         if not text or vaultfmt.hidden_reason(rel, text, retired):
             continue
         _, body = vaultfmt.parse_frontmatter(text)
-        steps = procrun.steps_of(body)
-        result = procrun.outcome(
+        steps, checks = procrun.steps_of(body), procrun.checks_of(body)
+        found = proccredit.judge(
             steps,
-            procrun.checks_of(body),
+            checks,
             commands,
+            times,
+            sources(seg, slug, every),
             cfg.get_int("procedures", "min_grounded"),
             cfg.get_float("procedures", "grounded_share"),
         )
         fixes = procrun.repairs(steps, commands)
-        result = "repaired" if fixes else result
+        result = "repaired" if fixes and not found.led else found.outcome
         if (
             result == "unused"
             and way == "fired"
             and slug not in seg.procs_strong
-            and not procrun.touched(steps, procrun.checks_of(body), commands)
+            and not procrun.touched(steps, checks, commands)
         ):
             result = procrun.IRRELEVANT
         sha = skillfmt.sha(text)
-        row = {"sid": seg.sid, "t": round(time.time(), 3), "outcome": result, "how": way}
-        runs[slug] = procrun.merge(runs.get(slug, []), {**row, "sha": sha})
+        row: dict[str, Any] = {"sid": seg.sid, "t": round(time.time(), 3), "sha": sha}
+        row |= {"outcome": result, "how": HOW.get(found.src, way), "src": found.src}
+        row |= {"led": found.led} if found.led else {}
+        runs[slug] = procrun.merge(runs.get(slug, []), row)
         for kept in (r for r in runs[slug] if r.get("sid") == seg.sid):
             clean = procearn.settle(last.pop(slug, None), kept, sha, steps)
             if clean:

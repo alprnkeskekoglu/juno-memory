@@ -21,7 +21,7 @@ handoff.mode handoff.model handoff.budget_usd handoff.daily_budget_usd handoff.m
 handoff.timeout_seconds handoff.digest_chars handoff.ticket_chars handoff.extract handoff.precompact handoff.claude_bin handoff.launch_path
 procedures.min_grounded procedures.grounded_share procedures.review_fails
 procedures.retire_runs procedures.stale_days procedures.archive_days procedures.review_days
-procedures.max_active
+procedures.max_active procedures.led_archive_runs
 skills.export skills.max_exported skills.description_chars skills.listing_chars
 skills.model_invocation
 recall.auto greeting.show glossary.learn

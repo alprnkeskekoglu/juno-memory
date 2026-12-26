@@ -3,7 +3,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from juno.core import fold, prompts, sessionkey
 from juno.core.detect import Tickets
@@ -26,6 +26,20 @@ class Rules:
     preset: str = "none"
     signals: tuple[str, ...] = SIGNALS
     tickets: Tickets = field(default_factory=Tickets)
+
+
+class SkillCall(NamedTuple):
+    """A skill the model called or the user typed as a command; its arguments are not kept."""
+
+    name: str
+    t: float
+    turn: int
+    agent: bool = False  # called inside a subagent
+
+
+def time_of(rec: Record) -> float:
+    stamp = rec.get("t")
+    return float(stamp) if isinstance(stamp, (int, float)) else 0.0
 
 
 def safe_id(sid: object) -> bool:
@@ -94,6 +108,10 @@ class Segment:
         self.procs_fired: set[str] = set()  # procedure slugs injected by their triggers
         self.procs_strong: set[str] = set()  # fired at least once not `weak`
         self.procs_used: set[str] = set()  # procedure slugs invoked as /juno-<slug> skills
+        self.proc_uses: list[tuple[str, float]] = []  # each of those, with its time
+        self.proc_steps: list[tuple[str, float]] = []  # slug and time per injection of its steps
+        self.skills: list[SkillCall] = []  # every skill and typed command, `juno-` or not
+        self.prompt_t: dict[str, float] = {}
         self.full_packs = 0
         self.raw_prompts: dict[str, str] = {}
         self.synthetic: set[str] = set()
@@ -250,6 +268,7 @@ class Segment:
             self.live()
             self.turns += 1
             self.prompt_turn[pid] = self.turns
+            self.prompt_t[pid] = time_of(rec)
             self.since_turns += 1
             self.cues += rec.get("cue") is True
             if self.compact_carded and self.since_turns >= COMPACT_TURNS:
@@ -385,10 +404,19 @@ class Segment:
             self.procs_fired.add(rec["slug"][:80])
             if not rec.get("weak"):  # an event written before `weak` existed counts as specific
                 self.procs_strong.add(rec["slug"][:80])
+            if not rec.get("ptr"):  # a pointer to the skill holds no steps to follow
+                self.proc_steps.append((rec["slug"][:80], time_of(rec)))
 
     def on_proc_used(self, rec: Record) -> None:
         if isinstance(rec.get("slug"), str) and rec["slug"]:
             self.procs_used.add(rec["slug"][:80])
+            self.proc_uses.append((rec["slug"][:80], time_of(rec)))
+
+    def on_skill(self, rec: Record) -> None:
+        name, turn = str(rec.get("name") or "")[:80], rec.get("turn")
+        if name:
+            at = turn if isinstance(turn, int) else self.turns
+            self.skills.append(SkillCall(name, time_of(rec), at, rec.get("agent") is True))
 
     def on_learn_cmd(self, rec: Record) -> None:
         self.learn_pid = str(rec.get("pid") or "-")[:40]

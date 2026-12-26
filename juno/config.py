@@ -114,6 +114,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "archive_days": 90,
         "review_days": 30,
         "max_active": 50,
+        "led_archive_runs": 0,
     },
     "skills": {
         "export": True,

@@ -137,10 +137,15 @@ def record_answers(cfg: config.Config, seg: Segment, payload: dict[str, Any]) ->
         asklog.append(cfg.state, seg.sid, tid, rows)
 
 
+def called_skill(tool: object, tool_in: dict[str, Any]) -> str:
+    """The name of the skill a Skill call loaded, or `""`."""
+    raw = tool_in.get("skill") or tool_in.get("command") if tool == "Skill" else ""
+    return prompts.skill_name(raw)
+
+
 def skill_slug(tool: object, tool_in: dict[str, Any]) -> str:
     """The procedure behind a `juno-<slug>` skill the model invoked, or `""`."""
-    name = str(tool_in.get("skill") or tool_in.get("command") or "") if tool == "Skill" else ""
-    name = name.strip().lstrip("/").rsplit(":", 1)[-1]
+    name = called_skill(tool, tool_in).rsplit(":", 1)[-1]
     return prompts.invoked_skill("/" + name) if name.startswith("juno-") else ""
 
 
@@ -158,6 +163,10 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
     if not seg.private and touches_private_file(cfg, tool, tool_in, cwd):
         ledgerio.record(cfg, seg, {"ev": "private", "why": "visibility"})
     voiceio.collect(cfg, seg, payload, tool, tool_in)
+    skill = called_skill(tool, tool_in)
+    if skill:
+        call: Record = {"ev": "skill", "name": skill, "by": "model", "turn": seg.turns}
+        ledgerio.record(cfg, seg, call | ({"agent": True} if payload.get("agent_id") else {}))
     if payload.get("agent_id"):
         return None
     slug = skill_slug(tool, tool_in)

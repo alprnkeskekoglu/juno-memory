@@ -91,6 +91,40 @@ def invoked_skill(prompt: object) -> str:
     return (found.group(1) or found.group(2)) if found else ""
 
 
+# Claude Code's own commands: they run no flow, so none of them leads one (#130). `/init`,
+# `/review` and the like are left out: they are prompts, and the model works by them.
+BUILTIN_COMMANDS = frozenset(
+    """add-dir agents bashes btw bug chrome clear color compact config context copy cost desktop
+    diff doctor effort exit export extra-usage fast feedback fork help hooks ide
+    install-github-app install-slack-app keybindings login logout mcp memory mobile model
+    output-style passes permissions plan plugin plugins privacy-settings quit release-notes
+    reload-plugins remote-control remote-env rename reset resume rewind sandbox settings skills
+    stats status statusline tasks terminal-setup theme undo upgrade usage vim voice""".split()
+)
+ROOT_DIRS = frozenset(
+    "tmp var usr etc bin sbin opt home dev proc sys lib root srv mnt private".split()
+)
+SKILL_NAME_RE = re.compile(r"[A-Za-z][\w:-]{0,79}")
+TYPED_COMMAND_RE = re.compile(
+    r"^\s*/([A-Za-z][\w:-]{0,79})(?=\s|$)"
+    r"|<command-name>\s*/?([A-Za-z][\w:-]{0,79})\s*</command-name>"
+)
+
+
+def skill_name(raw: object) -> str:
+    """A skill's name as the ledger keeps it: the first word, never its arguments."""
+    word = (raw.split() or [""])[0].lstrip("/") if isinstance(raw, str) else ""
+    return word if SKILL_NAME_RE.fullmatch(word) else ""
+
+
+def typed_command(prompt: object) -> str:
+    """The skill or custom command the user typed (`/name ...`, raw or in the slash-command
+    wrapper), or `""`; not a command Claude Code answers itself, nor a path such as `/tmp`."""
+    found = TYPED_COMMAND_RE.search(prompt[:2000]) if isinstance(prompt, str) else None
+    name = (found.group(1) or found.group(2)) if found else ""
+    return "" if name.casefold() in BUILTIN_COMMANDS | ROOT_DIRS else name
+
+
 LEARN_RE = re.compile(
     r"^\s*/juno:learn(?![\w-])|<command-name>\s*/?juno:learn\s*</command-name>", re.I
 )

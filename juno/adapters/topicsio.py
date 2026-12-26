@@ -133,7 +133,10 @@ def claimer(
     found: dict[str, list[str]] | None = None,
     hook: str = "",
     cwd: str = "",
+    pointers: Collection[str] = (),
 ) -> Any:
+    """`pointers`: the procedures whose block names their skill instead of the steps."""
+
     def attempt(name: str) -> bool:
         if agent and name.startswith(topics.PITFALL_PREFIX) and main_holds(cfg, sid, name):
             return False
@@ -158,8 +161,9 @@ def claimer(
                 ledgerio.append(cfg, sid, {"ev": "topic_fired", "slug": name[len("topic-") :]})
             if not agent and name.startswith(topics.PROCEDURE_PREFIX):
                 slug = base[len(topics.PROCEDURE_PREFIX) :]
-                event = {"ev": "proc_fired", "slug": slug}
-                ledgerio.append(cfg, sid, event | ({"weak": True} if weak else {}))
+                marks = {"weak": weak, "ptr": slug in pointers}
+                event = {"ev": "proc_fired", "slug": slug} | {k: v for k, v in marks.items() if v}
+                ledgerio.append(cfg, sid, event)
         return won
 
     return attempt
@@ -277,10 +281,10 @@ def for_text(
     found = {h[0]: fired_by(h, haystack, views, execs) for h in hits}
     hits = itemgate.screen(cfg, sid, agent, hits, found, hook)
     review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
+    skills = invocable_skills(cfg, view, hits, agent, review or frozenset())
     return topics.render(
-        view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd), budget, 0, again,
-        review or frozenset(), invocable_skills(cfg, view, hits, agent, review or frozenset()),
-        found, itemgate.marks(cfg, hits),
+        view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd, skills), budget, 0,
+        again, review or frozenset(), skills, found, itemgate.marks(cfg, hits),
     )  # fmt: skip
 
 

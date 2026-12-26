@@ -11,6 +11,7 @@ from juno.core import (
     procids,
     procmatch,
     procverify,
+    skillfmt,
     topics,
     trigshape,
     vaultfmt,
@@ -20,8 +21,6 @@ from juno.core.errors import CAP, CONFLICT, FORMAT, LENGTH, Refused
 from juno.core.ledger import Segment
 
 MIN_STEPS, MAX_STEPS = 2, 12
-# the plugin's own skill names: an exported `juno-<slug>` skill must not read like one of them
-RESERVED = frozenset({"juno", "learn", "audit", "backlog", "research", "voice-import"})
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -83,7 +82,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     repos = [r.strip() for r in (args.repos or "").split(",") if r.strip()]
     if not all(topics.KNOWLEDGE_RE.match(r + ".md") for r in repos):
         raise Refused("--repos takes repo names, comma-separated", FORMAT)
-    if slug in RESERVED:
+    if slug in skillfmt.OWN_SKILLS:
         raise Refused(f"slug {slug} is reserved for one of Juno's own skills", FORMAT)
     origin, verified, warning = "", "", ""
     if args.learn:
