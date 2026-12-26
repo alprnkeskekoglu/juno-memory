@@ -198,6 +198,38 @@ class Order(Base):
         code, out = self.juno("undo", first)
         self.assertEqual((code, self.raw(KNOW)), (2, before), out)
 
+    def test_code_below_the_written_line_stays_when_it_goes(self) -> None:
+        text = "# app\n\n## Gotchas\n~~~sh\n- make all\n~~~\n\n## Links\n"
+        rel = "projects/app.md"
+        self.put(rel, text)
+        (first,) = self.add("line", "Run make first")
+        decision = "The app keeps its lists in one file"
+        self.ok("decision", "--topic", "app", "--evidence", QUOTE, decision)
+        self.ok("undo", first)
+        now = self.get(rel)
+        self.assertIn(decision, now)
+        self.assertIn(text.partition("## Gotchas")[2].strip(), now)
+        self.assertNotIn("Run make", now)
+
+    def test_a_line_comes_back_under_its_whole_lead_in_only(self) -> None:
+        lead = "Never do any of these on the cluster\non production, day or night:\n"
+        self.put(KNOW, f"{HEAD}{FACTS[0]}\n\n{lead}- drop the tables\n")
+        rows = self.get(KNOW).split("\n")
+        ids = []
+        for line, was in (
+            ("- drop the tables", "drop the tables"),
+            (lead.split("\n")[1], "on production, day"),
+        ):
+            at = self.get(KNOW).split("\n").index(line) + 1
+            ids.append(
+                self.wid(self.ok("forget", f"{KNOW}:{at}", "--was", was, "--evidence", QUOTE))
+            )
+        code, out = self.juno("undo", ids[0])
+        self.assertEqual((code, f"`juno undo {ids[1]}` first" in out), (2, True), out)
+        for wid in reversed(ids):
+            self.ok("undo", wid)
+        self.assertEqual(self.get(KNOW).split("\n"), rows)
+
     def test_a_file_made_anew_names_the_write_that_made_it(self) -> None:
         self.put(KNOW, f"{HEAD}{FACTS[0]}\n")
         gone = self.wid(self.forget())

@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from juno.core import knowunits, writegate
-from juno.core.itemblock import Items
+from juno.core.itemblock import Items, width
 from juno.core.knowunits import BULLET_RE
 from juno.core.writegate import Hunk
 
@@ -77,6 +77,14 @@ def back(lines: list[str], hunks: Sequence[Hunk]) -> tuple[list[str], list[Hunk]
         found.append(Hunk(spot, h.old, h.new))
         drift, low = spot - h.start, spot + len(h.old)
     return lines, found
+
+
+def alone(lines: Sequence[str], fence: int, first: int, unit: knowunits.Unit) -> bool:
+    """Whether a block of code stands for itself, although it is read with the bullet above it."""
+    if first > fence:
+        return True
+    nested = width(lines[fence]) > unit.indent
+    return unit.kind == "bullet" and not nested and not lines[first].rstrip().endswith(":")
 
 
 class Weave:
@@ -178,17 +186,20 @@ class Weave:
         each heading, lead-in or bullet, and last the first line of its own sentence or table."""
         found = Items([self.text[i].strip("\r\ufeff") for i in ids])
         chains: dict[int, list[list[int]]] = {}
-        starts = [first for first, end in found.scan.comments for _ in range(first, end)]
-        touched = [row for first, end in found.scan.comments for row in range(first, end)]
-        comment = dict(zip(touched, starts, strict=True))
+        apart = (*found.scan.comments, *found.scan.fences)
+        opened = {row: first for first, end in apart for row in range(first, end)}
         for row, i in enumerate(ids):
             unit, chain = found.by_row.get(row, -1), []
             if unit >= 0:
-                units = [found.units[n].rows for n in knowunits.above(found.units, unit)]
-                chain = [[ids[found.front + r] for r in rows] for rows in units]
-                chain.append([ids[found.front + found.units[unit].rows[0]]])
-            elif row in comment:
-                chain = [[ids[comment[row]]]]
+                own = found.units[unit]
+                units = [found.units[n] for n in knowunits.above(found.units, unit)]
+                first = found.front + own.rows[0]
+                if found.scan.code[row] and alone(found.lines, opened[row], first, own):
+                    units, first = [u for u in units if u.kind == "head"], opened[row]
+                chain = [[ids[found.front + r] for r in u.rows] for u in units]
+                chain.append([ids[first]])
+            elif row in opened:
+                chain = [[ids[opened[row]]]]
             chains[i] = chain
         return chains
 
@@ -215,8 +226,13 @@ class Weave:
         for write in writes:
             was = self.chains(self.views[write])
             for i in was:
-                # The head of a table that comes back is the first line of its rows again.
-                begun.setdefault(i, set()).add(self.begins(was[i]))
+                # The head of a table that comes back is the first line of its rows again; a bullet
+                # that came back between another and its lines would take those.
+                first = was[i][-1][0] if was[i] else i
+                if i not in begun or (
+                    self.taker[first] == write and not BULLET_RE.match(self.begins(was[i]))
+                ):
+                    begun.setdefault(i, set()).add(self.begins(was[i]))
                 if self.taker[i] == write and not self.on[i] and self.born[i] not in gone:
                     keep.add(i)
                     chain[i] = was[i]
@@ -239,16 +255,17 @@ class Weave:
         found: set[int] = set()
         roots = {self.root[i] for i in keep}
         for line, unit in ((i, unit) for i in keep for unit in chain[i]):
-            if self.root[unit[0]] in roots or unit[0] in found:
-                continue  # it is there, maybe in other words
-            taker = self.taker[unit[0]]
-            if taker is not None and taker not in gone:
-                raise Conflict(
-                    "no longer holds the lines these belong to", first_id(self.rows[taker])
-                )
-            if self.born[unit[0]] not in gone or BULLET_RE.match(self.text[unit[0]].strip()):
-                raise Conflict("has lines that belong to the written ones", by=self.born[line])
-            found |= {i for i in unit if self.born[i] in gone}
+            bullet = BULLET_RE.match(self.text[unit[0]].strip())
+            for i in unit[:1] if bullet else unit:  # a lead-in says what it says as a whole
+                if self.root[i] in roots or i in found:
+                    continue  # it is there, maybe in other words
+                taker = self.taker[i]
+                if taker is not None and taker not in gone:
+                    first = first_id(self.rows[taker])
+                    raise Conflict("no longer holds the lines these belong to", first)
+                if self.born[i] not in gone or bullet:
+                    raise Conflict("has lines that belong to the written ones", by=self.born[line])
+                found.add(i)
         return found
 
     def gaps(self, shown: set[int], gone: set[int]) -> set[int]:
