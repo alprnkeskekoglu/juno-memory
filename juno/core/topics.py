@@ -5,7 +5,7 @@ from typing import Any
 
 from juno.core import (
     fold,
-    knowblock,
+    knowroom,
     linekey,
     patterns,
     pitfallfmt,
@@ -542,10 +542,7 @@ def render(
     rules: list[str] = []
     notes: list[str] = []
     pitfalls = 0
-    files = sum(h[0].startswith(KNOWLEDGE_PREFIX) for h in hits)
-    room = (
-        knowblock.KNOWLEDGE_CHARS
-    )  # for all knowledge files of the call; one leaves its rest to the next
+    room = knowroom.Room(sum(h[0].startswith(KNOWLEDGE_PREFIX) for h in hits))
     for hit in hits:
         name, relpath = hit[0], hit[1]
         if len(hit) > 3 and pitfalls >= PITFALL_CAP:
@@ -563,9 +560,7 @@ def render(
         else:
             fired = (found or {}).get(name, ())
             doubts = (marks or {}).get(name)
-            share = min(budget - used, max(knowblock.FILE_CHARS, room // max(files, 1)))
-            block, keys = knowblock.block(view, relpath, fired, doubts, budget=share)
-            files -= 1
+            block, keys = room.block(view, relpath, fired, doubts, budget - used)
             if lines is not None:
                 lines[name] = keys
         if block and len(hit) > 3 and (marks or {}).get(name):
@@ -577,9 +572,13 @@ def render(
         if not (claim(name) or (name in again and claim(name + ".again"))):
             continue
         pitfalls += len(hit) > 3
-        room -= len(block) if name.startswith(KNOWLEDGE_PREFIX) else 0
+        if name.startswith(KNOWLEDGE_PREFIX):
+            room.shown(block)
         (rules if is_topic else notes).append(block)
         used += extra
+    rest = room.line()
+    if rest and used + len(rest) + 1 + (0 if notes else len(CONTEXT_LABEL) + 2) <= budget:
+        notes.append(rest)
     parts: list[str] = []
     if rules:
         parts.append(RULES_LABEL + ":\n" + "\n".join(rules))

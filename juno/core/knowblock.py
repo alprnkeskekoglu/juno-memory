@@ -3,8 +3,10 @@
 A file may hold every fact about one script, so the first lines say little about the call at hand:
 the block shows the units (`core/knowunits`) whose own text holds a trigger that fired. The rarer
 that trigger is in the file, the sooner the unit is picked. A unit comes with what it hangs on (a
-nested bullet with its parents, a list item with the paragraph and the heading above it) and with
-what hangs on it, whole; one with no room is cut at its end, with a mark, never at its front. The
+nested bullet with its parents, a list item with the paragraph and the heading above it), whole or
+not at all: the end of "these look harmless .. and must never be used" is what counts. What hangs
+on it comes whole too, or is cut at its end with a mark, never at its front; `GAP` stands wherever
+the block passes over a part of the file. The
 text before the first bullet and a first line that warns are always shown: they speak about every
 line below. `BLOCK_CHARS` (or less, when the hook has less room) bounds the block, the units stand
 in file order, and a last line says how many lines of the file are not shown: the file is injected
@@ -25,14 +27,13 @@ from juno.core.view import VaultView
 SUMMARY_LINES = 2
 BLOCK_CHARS = 2000
 KNOWLEDGE_CHARS = 2400  # all files of one hook call together
-FILE_CHARS = 240  # what each of them gets at least
 UNIT_CHARS = 600  # one bullet or paragraph
 LEAD_CHARS = 400  # the warning or intro at the top of the file
-ABOVE_CHARS = 240  # each unit another one hangs on
 FIRST_CHARS = 600  # the stand-in when nothing matched
 MIN_CHARS = 48
 NO_LIMIT = 1 << 30
 CUT = "… (cut)"
+GAP = "…"
 WARNING_RE = re.compile(
     r"(stop|warning|caution|danger|never|do not|don\W?t|important|must|attention|"
     r"dur|uyari|dikkat|asla|sakin|onemli)(?![^\W_])"  # as `fold.ascii_fold` writes them
@@ -92,10 +93,14 @@ def leads(units: list[knowunits.Unit]) -> list[int]:
 class Shown:
     """The units shown so far."""
 
-    def __init__(self, units: list[knowunits.Unit], marks: Mapping[str, str] | None) -> None:
+    def __init__(
+        self, units: list[knowunits.Unit], marks: Mapping[str, str] | None, room: int
+    ) -> None:
+        self.room = room
         self.units, self.marks = units, marks or {}
         self.shown: dict[int, tuple[int, str, int]] = {}  # unit -> (limit, text, lines shown)
         self.used = 0
+        self.too_long: set[int] = set()  # units others hang on, with no room for them any more
 
     def text(self, at: int, limit: int) -> tuple[int, str, int]:
         """A unit in at most `limit` characters, with the suffixes of its doubtful lines."""
@@ -119,39 +124,51 @@ class Shown:
         if at in self.shown and self.shown[at][0] >= limit:
             return True
         new = self.text(at, limit)
-        cost = len(new[1]) + 1 - (len(self.shown[at][1]) + 1 if at in self.shown else 0)
+        had = len(self.shown[at][1]) if at in self.shown else -1 - len(GAP) - 1
+        cost = len(new[1]) - had  # a new one may have a gap above it
         if self.used + cost > room:
             return False
         self.shown[at] = new
         self.used += cost
         return True
 
+    def parents(self, at: int, room: int) -> bool:
+        """Show all a unit hangs on, each to its end; False when there is no room."""
+        up = knowunits.above(self.units, at)
+        if self.too_long.intersection(up):
+            return False
+        stop = next((i for i in up if not self.put(i, NO_LIMIT, room)), None)
+        if stop is not None and room >= self.room:
+            self.too_long.add(stop)
+        return stop is None
+
     def whole(self, at: int, room: int) -> bool:
-        """Show a unit, all it hangs on and all that hangs on it; False and nothing when that is
+        """Show a unit, all it hangs on and what hangs on it; False and nothing when that is
         more than `room`."""
         before = dict(self.shown), self.used
-        family = [(i, ABOVE_CHARS) for i in knowunits.above(self.units, at)]
-        family += [(i, UNIT_CHARS) for i in (at, *knowunits.below(self.units, at))]
-        if all(self.put(i, limit, room) for i, limit in family):
+        family = (at, *own_parts(self.units, at))
+        if self.parents(at, room) and all(self.put(i, UNIT_CHARS, room) for i in family):
             return True
         self.shown, self.used = before
         return False
 
-    def front(self, at: int, room: int, down: list[int]) -> None:
-        """As much of a unit and of `down` as there is room for, from its front, with a mark
-        where it stops. The unit itself is always shown."""
-        up = knowunits.above(self.units, at)
-        free = room - self.used
-        for i in up:
-            self.put(i, max(MIN_CHARS, min(ABOVE_CHARS, free // (2 * len(up)))), NO_LIMIT)
-        self.put(at, max(MIN_CHARS, min(UNIT_CHARS, room - self.used - 1)), NO_LIMIT)
-        for i in down:
+    def front(self, at: int, room: int) -> bool:
+        """As much of a unit and of what hangs on it as there is room for, from its front, with a
+        mark where it stops. False and nothing when what it hangs on takes the room."""
+        before = dict(self.shown), self.used
+        fits = self.parents(at, room - MIN_CHARS)
+        free = room - self.used - len(GAP) - 2
+        if not fits or free < MIN_CHARS or not self.put(at, min(UNIT_CHARS, free), room):
+            self.shown, self.used = before
+            return False
+        for i in own_parts(self.units, at):
             if not self.put(i, UNIT_CHARS, room - len(CUT)):
                 last = max(k for k in self.shown if k < i)
                 limit, text, lines = self.shown[last]
                 self.shown[last] = limit, text.removesuffix(CUT) + CUT, lines
                 self.used += len(CUT)
-                return
+                break
+        return True
 
     def rows(self) -> list[int]:
         """Where the shown lines stand in the body, headings left out."""
@@ -159,7 +176,12 @@ class Shown:
         return [row for u, count in units if u.kind != "head" for row in u.rows[:count]]
 
     def lines(self, relpath: str) -> list[str]:
-        said = [self.shown[i][1] for i in sorted(self.shown)]
+        said: list[str] = []
+        last = -1
+        for i in sorted(self.shown):
+            said += [GAP] if said and i > last + 1 else []
+            said.append(self.shown[i][1])
+            last = i
         left = sum(len(u.lines) for u in self.units) - sum(x[2] for x in self.shown.values())
         if left:
             return [*said, f"({left} more lines in {relpath})"]
@@ -167,11 +189,14 @@ class Shown:
 
 
 def own_parts(units: list[knowunits.Unit], at: int) -> list[int]:
-    """What hangs on a unit, without the list a paragraph introduces: that may be the file."""
+    """What hangs on a bullet; the paragraph a paragraph introduces, but not its list or all that
+    stands under a label: that may be the file."""
     if units[at].kind == "bullet":
         return knowunits.below(units, at)
-    text = [i for i in units[at].children if units[i].kind == "text"]
-    return [x for i in text for x in (i, *own_parts(units, i))]
+    after = at + 1
+    if after not in units[at].children or units[after].kind != "text":
+        return []
+    return [after, *own_parts(units, after)]
 
 
 def picked(
@@ -180,24 +205,30 @@ def picked(
     relpath: str,
     room: int,
     marks: Mapping[str, str] | None,
+    title: str = "",
 ) -> tuple[list[str], list[int]]:
     """What the block says after its title, and the indices of the lines it shows. `lines`: the
     body of the file as it stands, blank lines and indents included."""
-    units = knowunits.read(lines)
+    units = knowunits.read(lines, title)
     room = min(BLOCK_CHARS, room) - len(f"(1000 more lines in {relpath})") - 1
-    block = Shown(units, marks)
+    block = Shown(units, marks, room)
     for i in leads(units):
-        lead = max(min(LEAD_CHARS, room // 3), MIN_CHARS)
-        block.front(i, block.used + lead, own_parts(units, i))
+        lead = max(min(LEAD_CHARS, room // 3), MIN_CHARS + len(GAP) + 2)
+        block.front(i, min(block.used + lead, room)) or block.front(i, room)
     ranked = matching(units, found)
-    for n, i in enumerate(ranked):
-        if not block.whole(i, room) and n == 0:
-            block.front(i, room, knowunits.below(units, i))
+    picks: list[int] = []
+    for i in ranked:
+        if block.whole(i, room) or (not picks and block.front(i, room)):
+            picks.append(i)
+    for i in (i for i in picks if units[i].kind == "text"):  # the rest of what it introduces
+        for child in knowunits.below(units, i):
+            if not block.whole(child, room):
+                break
     if not ranked:
         said = [i for i, u in enumerate(units) if u.kind != "head"]
         for i in said[:SUMMARY_LINES]:
             if i not in block.shown:
-                block.front(i, min(room, FIRST_CHARS), own_parts(units, i))
+                block.front(i, min(room, FIRST_CHARS)) or block.front(i, room)
     return block.lines(relpath), block.rows()
 
 
@@ -225,7 +256,7 @@ def block(
     if isinstance(summary, str) and summary.strip():
         said, shown = [neutralize(short(summary))], []
     else:
-        said, rows = picked(lines, found, relpath, budget - len(head) - 1, marks)
+        said, rows = picked(lines, found, relpath, budget - len(head) - 1, marks, title)
         shown = [linekey.key(lines[i].strip()) for i in rows]
     return Block("\n".join([head, *said]), shown)
 
