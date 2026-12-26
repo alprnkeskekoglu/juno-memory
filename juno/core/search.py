@@ -374,7 +374,8 @@ def pick(
         else:
             rest.append(cand)
     chosen += rest[: limit - len(out) - len(chosen)]
-    chosen.sort(key=lambda c: -c[4])
+    place = {id(c): n for n, c in enumerate(cands)}
+    chosen.sort(key=lambda c: place[id(c)])
     if raws is not None:
         raws += [c[2] for c in chosen]
     out += [

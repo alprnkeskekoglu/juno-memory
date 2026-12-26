@@ -5,7 +5,8 @@ from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 from juno import config
-from juno.adapters import glossaryio, indexquery
+from juno.adapters import coverage, glossaryio, index, indexquery
+from juno.core import coverage as plan
 from juno.core import search as core
 
 
@@ -34,6 +35,8 @@ def ask(
     out = Answer([], {}, {}, {}, {}, [], [])
     unmatched: list[str] = []
     per_query: list[list[dict[str, Any]]] = []
+    asked: list[plan.Unit] = []
+    kept: dict[str, frozenset[int]] = {}
     preset = cfg.get_str("language", "preset")
     common: dict[str, Any] = {
         "repo": repo,
@@ -46,26 +49,36 @@ def ask(
         "keys_weight": cfg.get_float("keys", "weight"),
         "since": since,
         "until": until,
+        "kept": kept,
     }
     groups = glossaryio.load(cfg)
     for query in queries:
+        english: dict[str, list[str]] = {}
+        synonyms: dict[str, list[str]] = {}
+        extra = indexquery.glossary_wording(query, preset, english)
+        more = indexquery.synonym_wording(query, preset, groups, synonyms, extra)
+        units = plan.plan(query, preset, english, synonyms)
         found = indexquery.search(
             db,
             query,
             corrections=out.corrections,
             stems=out.stems,
             unmatched=unmatched if len(queries) == 1 else [],
+            units=units,
             **common,
         )
-        per_query.append(found)
+        wordings = [found]
         if not found:
             out.empty.append(query)
-        extra = indexquery.glossary_wording(query, preset, out.english)
         if extra and extra not in queries:
-            per_query.append(indexquery.search(db, extra, **common))
-        more = indexquery.synonym_wording(query, preset, groups, out.synonyms, extra)
+            wordings.append(indexquery.search(db, extra, units=units, **common))
         if more and more not in queries:
-            per_query.append(indexquery.search(db, more, any_term=True, **common))
+            wordings.append(indexquery.search(db, more, any_term=True, units=units, **common))
+        for shown, added in ((out.english, english), (out.synonyms, synonyms)):
+            for word, words in added.items():
+                shown.setdefault(word, words)
+        per_query += wordings
+        asked += plan.with_found(units, out.corrections, out.stems)
     if out.english:
         translated = tuple(
             core.fold_text(w, preset).casefold() for k in out.english for w in k.split()
@@ -74,4 +87,12 @@ def ask(
     if out.synonyms:
         covered = {t.casefold() for k in out.synonyms for t in core.query_tokens(k, preset)}
         unmatched = [t for t in unmatched if t.casefold() not in covered]
-    return out._replace(hits=core.merge(per_query, limit), unmatched=unmatched)
+    hits = core.merge(per_query, limit)
+    if len(queries) == 1:
+        conn = index.open_readonly(db)
+        try:
+            reader = coverage.Reader(conn, common["keys_weight"], kept)
+            hits = reader.ranked_hits(asked, hits)
+        finally:
+            conn.close()
+    return out._replace(hits=hits, unmatched=unmatched)

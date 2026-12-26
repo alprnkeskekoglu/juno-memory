@@ -76,13 +76,16 @@ SUFFIXES_RE = re.compile(
     r"(?=.)(?:l[ae]r)?(?:[iu]?m[iu]z|[iu]?n[iu]z|[iu]?m|s?[iu])?"
     r"(?:n?[dt][ae]n?|[ns]?[iu]n|n?[iuae]|y[iuae]|y?l[ae]|n?c[ae])?(?:ki(?:l[ae]r)?(?:n?[iuae])?)?"
 )
-PATH_RE = re.compile(r"\S*[^\s/]/[^\s/]\S*")
+# A path has a dot or a second slash (`docs/a.md`, `src/render/x`); `input/output` is two words.
+PATH_RE = re.compile(r"(?=\S*[^\s/]/[^\s/])(?=\S*(?:/\S*/|\.\w))[^\s'\u2019]+")
+
+FIXED = (search.URL_RE, PATH_RE, search.QUERY_KEY_RE)
 
 
 class Token(NamedTuple):
     start: int  # offset in the text
     word: str
-    fixed: bool  # part of a dotted name, URL, path or ticket key: never a question word
+    span: tuple[int, int] | None  # the dotted name, URL, path or ticket key it is part of
 
 
 class Run(NamedTuple):
@@ -102,7 +105,7 @@ def flags(tokens: Sequence[Token], turkish: bool, looks: bool) -> tuple[list[boo
     word). An all-caps word in a wording that is not all caps is a name (`IT support`). English
     words are compared as typed: folded, `iş` (work) would be `is`."""
     folded = [fold.fold(t.word, "tr" if turkish else "none") for t in tokens]
-    folded = ["" if t.fixed else f for t, f in zip(tokens, folded, strict=True)]
+    folded = ["" if t.span else f for t, f in zip(tokens, folded, strict=True)]
     shout = all(t.word.isupper() for t in tokens)
     out = [False] * len(tokens)
     asked = False
@@ -111,7 +114,7 @@ def flags(tokens: Sequence[Token], turkish: bool, looks: bool) -> tuple[list[boo
     while at < len(tokens):
         size = phrase_at(folded, at, phrases)
         word, typed = folded[at], tokens[at].word
-        plain = "" if tokens[at].fixed else typed.casefold()
+        plain = "" if tokens[at].span else typed.casefold()
         if size:
             out[at : at + size] = [True] * size
             asked = True
@@ -141,13 +144,14 @@ def scan(text: str, preset: str) -> list[Token]:
     """The words of a wording as `search.query_terms` reads them, without the endings after an
     apostrophe (`tails`); a dotted name or URL is one word."""
     folded = search.fold_text(text, preset)
-    spans = [m.span() for pat in (PATH_RE, search.QUERY_KEY_RE) for m in pat.finditer(folded)]
+    spans = [m.span() for pat in FIXED for m in pat.finditer(folded)]
     ends = tails(text, preset)
     return [
         Token(
             m.start(),
             m.group(),
-            bool(m.group("url") or m.group("dotted")) or any(a <= m.start() < b for a, b in spans),
+            next((s for s in spans if s[0] <= m.start() < s[1]), None)
+            or (m.span() if m.group("url") or m.group("dotted") else None),
         )
         for m in search.TERM_RE.finditer(folded)
         if m.start() not in ends
@@ -172,6 +176,19 @@ def tails(text: str, preset: str) -> set[int]:
             and SUFFIXES_RE.fullmatch(fold.fold(tail, "tr"))
         ):
             out.add(match.start(1))
+    return out
+
+
+def names(text: str, preset: str) -> set[int]:
+    """Offsets of the words used as a name: with a Turkish ending after an apostrophe, and a
+    capitalised word right before one (`Security Task'ta`)."""
+    ends = {at - 1 for at in tails(text, preset)}
+    out: set[int] = set()
+    after = False
+    for token in reversed(scan(text, preset)):
+        after = token.start + len(token.word) in ends or (after and token.word[:1].isupper())
+        if after:
+            out.add(token.start)
     return out
 
 
