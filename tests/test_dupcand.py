@@ -453,6 +453,78 @@ class Verbs(WriteCase):
         self.assertFalse(os.path.exists(self.vp(dupcand.ACK_FILE)))
 
 
+class OtherCase(unittest.TestCase):
+    """Lines that share most words and differ in the one that matters are two lessons."""
+
+    ERROR = "zsh: no matches found: --include=*.py"
+
+    def merges(self, a: str, b: str, preset: str = "none") -> set[bool]:
+        """Both ways round: which line is the older one changes nothing."""
+        return {dupcand.same_failure(line(x), y, [], "ev", preset) for x, y in ((a, b), (b, a))}
+
+    def test_a_different_number_place_time_or_negation_keeps_two_lines(self) -> None:
+        cases = [
+            ("Restart the worker {} the queue is drained on the host", "before", "after"),
+            (
+                "Point the client at the {} database when you check a report",
+                "staging",
+                "production",
+            ),
+            ("Pass the context {} to kubectl when you restart the service", "dev", "prod"),
+            ("{} rebuild the search index while the import job is running", "Always", "Never"),
+            ("Start the import job {} the cache flag on a large table", "with", "without"),
+            ("Give the import job {} workers on a large customer table", "2", "16"),
+            ("The export plugin needs version {} of the client library", "v2.3", "v3.0"),
+            ("The build cache must be {} while the import job is running", "enabled", "disabled"),
+            ("Use the {} profile for the import job of the search service", "local", "remote"),
+        ]
+        for text, x, y in cases:
+            a, b = text.format(x), text.format(y)
+            self.assertTrue(pitfalldup.near_text(a, b), text)
+            self.assertEqual(self.merges(a, b), {False}, text)
+
+    def test_the_turkish_pairs(self) -> None:
+        cases = [
+            ("Kuyruk boşaldıktan {} servisi yeniden başlat ve logları kontrol et", "önce", "sonra"),
+            ("Raporu kontrol ederken istemciyi {} veritabanına bağla", "canlı", "test"),
+            ("Aktarım işi çalışırken arama önbelleği {} olmalı", "açık", "kapalı"),
+            ("Aktarım işi büyük tabloda {} işçi ile çalışır", "iki", "sekiz"),
+        ]
+        for text, x, y in cases:
+            a, b = text.format(x), text.format(y)
+            self.assertTrue(pitfalldup.near_text(a, b, "tr"), text)
+            self.assertEqual(self.merges(a, b, "tr"), {False}, text)
+        yes = "Aktarım işi çalışırken arama dizini yeniden kurulmalı"
+        self.assertEqual(self.merges(yes, yes.replace("malı", "maz"), "tr"), {False})
+
+    def test_the_same_words_in_the_other_order_are_the_opposite_advice(self) -> None:
+        a = "Use the queue client in the import job, not the plain socket"
+        b = "Use the plain socket in the import job, not the queue client"
+        self.assertEqual(self.merges(a, b), {False})
+        a = "Run the migration before the deploy and the smoke check after the deploy"
+        b = "Run the migration after the deploy and the smoke check before the deploy"
+        self.assertEqual(self.merges(a, b), {False})
+
+    def test_a_line_that_only_says_more_is_still_the_same_lesson(self) -> None:
+        a = "In zsh, quote a glob that may match nothing"
+        for b in (
+            "In zsh, always quote a glob that may match nothing, or the command stops",
+            "In zsh, quote a glob that may match nothing before you run 2 commands in one line",
+        ):
+            self.assertEqual(self.merges(a, b), {True}, b)
+
+    def test_one_error_joins_only_lessons_that_share_a_word_of_their_own(self) -> None:
+        old = line("Quote the value of --include in zsh", "--include", self.ERROR)
+        for text, want in (
+            ("The vendor folder needs its own ignore file", False),  # only the trigger
+            ("No matches found means that the flag --include came first", False),  # the error
+            ("A zsh command fails there", False),  # the tool and words of any lesson
+            ("A star needs a quote there", True),
+        ):
+            got = dupcand.same_failure(old, text, ["--include"], self.ERROR)
+            self.assertIs(got, want, text)
+
+
 class Labelled(unittest.TestCase):
     """Precision and recall on tests/fixtures/dup_pairs.json. The rules were chosen on the `tune`
     half; the `check` half was scored once, after they were fixed. The numbers are pinned so a
@@ -498,7 +570,7 @@ class Labelled(unittest.TestCase):
 
     def test_merging_without_the_model_joins_no_different_pair_and_misses_most_copies(self) -> None:
         self.assertEqual(self.got("pitfall", "tune", "auto"), Score(0, 0, 6))
-        self.assertEqual(self.got("pitfall", "check", "auto"), Score(1, 0, 5))
+        self.assertEqual(self.got("pitfall", "check", "auto"), Score(0, 0, 6))
         self.assertEqual(self.got("self", "tune", "auto"), Score(0, 0, 4))
         self.assertEqual(self.got("self", "check", "auto"), Score(0, 0, 3))
 
