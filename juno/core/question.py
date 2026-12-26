@@ -105,8 +105,7 @@ SENTENCE_END_RE = re.compile(r"[.?!:;\n\"\u201c]")
 # Standards whose names only look like a ticket key (`UTF-8`). Short on purpose: a word in it can
 # be no project key.
 NO_KEY = (
-    "utf ucs iso iec ieee ansi rfc ecma sha md crc aes rsa hmac http https tls ssl ipv usb hdmi"
-    " cp arm gpt"
+    "utf ucs iso iec ieee ansi rfc ecma sha crc aes rsa hmac http https tls ssl ipv usb hdmi gpt"
 ).split()
 KEY_RE = re.compile(
     rf"(?<![A-Za-z0-9])(?!(?:{'|'.join(NO_KEY)})-)" + search.QUERY_KEY_RE.pattern, re.IGNORECASE

@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 from juno import config
 from juno.adapters import coverage, glossaryio, indexquery
 from juno.core import coverage as plan
-from juno.core import question
+from juno.core import fold, question
 from juno.core import search as core
 
 
@@ -64,8 +64,11 @@ def ask(
         units = plan.plan(text, preset, english, synonyms)
         # BM25 ranks an English wording well. It cannot compare the hits of a word with those of
         # its translation, and of a Turkish question it finds stray words in English notes: there,
-        # and where a key or path must win, the units decide the order.
-        by_units = extra or more or question.is_turkish(text, preset) or any(u.fixed for u in units)
+        # for keywords that may be Turkish (`Security Task teknik`), and where a key or path must
+        # win, the units decide the order.
+        english_only = question.known(text, preset) and not question.is_turkish(text, preset)
+        turkish = fold.turkish(preset) and not english_only
+        by_units = extra or more or turkish or any(u.fixed for u in units)
         ranked = units if by_units else ()
         found = indexquery.search(
             db,

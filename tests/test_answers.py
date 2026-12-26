@@ -102,6 +102,13 @@ class Answers(SearchCase):
         ):
             self.assertIn("notes/trip.md", self.paths(text), text)
 
+    def test_a_short_verb_does_not_bring_words_that_only_start_like_it(self) -> None:
+        self.put("notes/verify.md", "# Verify\n\nVerify the vertical verdict of the veri tables.\n")
+        self.put("notes/gave.md", "# Quote\n\nUser: verdi.\n")
+        found = self.paths("zeplin veriyor")
+        self.assertIn("notes/gave.md", found)
+        self.assertNotIn("notes/verify.md", found)
+
     def test_one_or_two_topic_words_always_return_their_match(self) -> None:
         self.assertEqual(self.paths("retry"), ["knowledge/retry.md"])
         self.assertEqual(self.paths("where is the stock"), ["knowledge/stock.md"])
