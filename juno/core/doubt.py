@@ -57,6 +57,7 @@ QUALIFIERS = {
         "local/remote",
         "first/last",
         "minimum min/maximum max",
+        "only/unless except",
     ),
     "tr": (
         "once oncesi oncesinde onceden/sonra sonrasi sonrasinda sonradan",
@@ -156,6 +157,8 @@ def differ(a: str, b: str, preset: str) -> bool:
     no_one, no_two = (Counter(negated_words(t, language)) for t in (one, two))
     if says(two, no_one - no_two) or says(one, no_two - no_one):
         return True
+    if language and forbids_other(a, b):
+        return True
     sides = SIDES["none"] + (SIDES["tr"] if language else [])
     if any(
         not in_order([g[w] for w in one if w in g], [g[w] for w in two if w in g]) for g in sides
@@ -164,6 +167,26 @@ def differ(a: str, b: str, preset: str) -> bool:
     numbers = NUMBERS if language else NUMBERS - {"on"}
     x, y = ([w for w in t if VERSION_RE.match(w) or w in numbers] for t in (one, two))
     return not in_order(x, y)
+
+
+def forbids_other(a: str, b: str) -> bool:
+    """Whether a Turkish verb of one text stands negated in the other: calistir and calistirma,
+    yapilmali and yapilmamali, kullanacak and kullanmayacak. Alone, `calistirma` may be a noun."""
+    one, two = (set(fold.WORD_RE.findall(fold.fold(text, "tr"))) for text in (a, b))
+    return bool(without_ma(one - two) & {w.replace("t", "d") for w in two - one}) or bool(
+        without_ma(two - one) & {w.replace("t", "d") for w in one - two}
+    )
+
+
+def without_ma(found: Iterable[str]) -> set[str]:
+    """Each word with one `ma` or `me` taken out, `t` written `d` (calisti, calismadi)."""
+    return {
+        (w[: at.start()] + w[at.end() - cut :]).replace("t", "d")
+        for w in found
+        for at in re.finditer("m[ae]y?", w)
+        if at.start() > 1
+        for cut in ((0, 1) if at[0].endswith("y") else (0,))
+    }
 
 
 def negated_words(found: list[str], language: str) -> list[str]:

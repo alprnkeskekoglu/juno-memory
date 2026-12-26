@@ -48,7 +48,11 @@ def check_line(text: str, label: str, limit: int = LINE_MAX) -> None:
 
 
 def duplicate(lines: list[str], text: str, preset: str) -> tuple[int, bool] | None:
+    """(index, exact) of the line that says the same. A near one is no duplicate when it negates
+    what the other says or names the opposite: replacing it would turn the fact around."""
     import difflib
+
+    from juno.core import doubt  # late: only a write pays for it
 
     wanted = fold.fold(text, preset)
     best: tuple[int, bool] | None = None
@@ -58,7 +62,7 @@ def duplicate(lines: list[str], text: str, preset: str) -> tuple[int, bool] | No
         if have == wanted:
             return index, True
         ratio = difflib.SequenceMatcher(None, have, wanted, autojunk=False).ratio()
-        if ratio >= NEAR_RATIO and ratio > top:
+        if ratio >= NEAR_RATIO and ratio > top and not doubt.differ(line, text, preset):
             best, top = (index, False), ratio
     return best
 
