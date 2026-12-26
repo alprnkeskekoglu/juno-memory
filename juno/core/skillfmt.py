@@ -58,17 +58,34 @@ def as_list(value: object) -> list[str]:
 LEADS = ("use when ", "when ")
 
 
+PLAIN_CHARS = 200  # the default length of a description without the user's phrases
+MIN_TITLE = 10  # a title cut shorter than this says nothing
+
+
 def description(fields: Mapping[str, object], limit: int) -> str:
     """Trigger first, for the model that picks a skill by it (#72): `Use when <when>. <title>
-    (repo <repo>).`"""
+    (repo <repo>).` With `asks` (#132) the user's own words follow the `when`: `Use when <when>,
+    or the user says "<ask>", "<ask>". <title> (repo <repo>).` When that is too long the title is
+    cut first, then whole phrases go, the last one first."""
     title = str(fields.get("title") or "").strip().rstrip(".")
     when = str(fields.get("when") or "").strip().rstrip(".")
     repos = as_list(fields.get("repos"))
     lead = next((when[len(p) :] for p in LEADS if when.casefold().startswith(p)), when)
     if lead[1:2].islower():  # `Shipping a release`, not an acronym such as `QA round`
         lead = lead[:1].lower() + lead[1:]
-    text = (f"Use when {lead}. " if lead else "") + title + (f" (repo {repos[0]})" if repos else "")
-    text += "."
+    repo = (f" (repo {repos[0]})" if repos else "") + "."
+    asks = [f'"{a}"' for a in procfmt.asks_of(fields)]
+    for count in range(len(asks), 0, -1):
+        said = "the user says " + ", ".join(asks[:count])
+        head = f"Use when {lead}, or {said}." if lead else f"Use when {said}."
+        room = limit - len(head) - 1 - len(repo)
+        if len(title) <= room:
+            return f"{head} {title}{repo}"
+        if room >= MIN_TITLE:
+            return f"{head} {title[: room - 1].rstrip()}…{repo[:-1]}"
+        if len(head) <= limit:
+            return head
+    text = (f"Use when {lead}. " if lead else "") + title + repo
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 

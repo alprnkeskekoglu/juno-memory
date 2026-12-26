@@ -531,7 +531,7 @@ Settings live in `juno.toml`. Every key has a default and nothing is required; t
 | `[skills] export` | `true` | offer verified procedures as `/juno-<slug>` skills; `false` removes the ones Juno wrote |
 | `[skills] model_invocation` | `"earned"` | when Claude may call a procedure skill on its own: `earned` (a tested one at once, the rest after a clean run), `never`, `always` |
 | `[skills] max_exported` | `24` | most procedure skills at once, pinned first then newest (1-50) |
-| `[skills] description_chars` | `200` | length of a procedure skill's description (60-500) |
+| `[skills] description_chars` | `280` | length of a procedure skill's description (60-500); 200 while the procedure has none of your phrases and you set no value |
 | `[skills] listing_chars` | `2500` | how much of Claude Code's skill listing the procedure skills Claude may call on its own can take: pinned first, then the latest clean run, then newest; the rest stay `/juno-<slug>` only (0-20000) |
 | `[procedures] stale_days`, `archive_days`, `review_days`, `max_active` | 30, 90, 30, 50 | when an unused procedure stops being a skill, when it is archived, how long one may sit in review, how many stay active. Archiving needs `procedures` in `[autonomy] kinds` (in the default list; add it if you set the list yourself) |
 

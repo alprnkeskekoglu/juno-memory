@@ -107,12 +107,13 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     )
     rel = f"procedures/{slug}.md"
     old = store.read_text(gate.vault_file(cfg, rel))
-    was_origin, was, pinned = procfmt.kept(vaultfmt.parse_frontmatter(old)[0] if old else {})
+    had = vaultfmt.parse_frontmatter(old)[0] if old else {}
+    was_origin, was, pinned = procfmt.kept(had)
     if not args.learn:  # a plain update proves nothing new and takes nothing away
         origin, verified = was_origin, procfmt.rewritten(was, "")
     text = procfmt.procedure_text(
         title, write.today(), seg.seg8, steps, triggers, repos, origin, verified,
-        when, pitfalls, checks, pinned,
+        when, pitfalls, checks, pinned, procfmt.asks_of(had),
     )  # fmt: skip
     writegate.check_length(text, "procedure")
     with write.locked(cfg):

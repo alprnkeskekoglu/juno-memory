@@ -18,7 +18,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store, vaultview
-from juno.core import proccredit, proccurate, procearn, procrun, skillfmt, vaultfmt
+from juno.core import proccredit, proccurate, procearn, procfmt, procrun, skillfmt, vaultfmt
 from juno.core.ledger import Segment
 from juno.core.redact import redact
 
@@ -130,8 +130,11 @@ def save(
     runs: Runs | None = None,
     extra: dict[str, Any] | None = None,
     last: dict[str, procearn.Entry] | None = None,
+    asks: dict[str, Any] | None = None,
 ) -> None:
     data = read(cfg)
+    if asks is not None:
+        data["asks"] = asks
     if runs is not None:
         data["runs"] = runs
     if last is not None:
@@ -172,6 +175,54 @@ def earned(cfg: config.Config, slug: str, text: str) -> bool:
 
 def short(command: str) -> str:
     return " ".join(command.split())[:CHARS]
+
+
+def ask_rows(cfg: config.Config) -> dict[str, dict[str, dict[str, Any]]]:
+    """Per slug and phrase hash (`procasks.key`): `n`, the segments that used the procedure and
+    typed the phrase, and `sid`, the last of them. Anything malformed is left out."""
+    raw = read(cfg).get("asks")
+    return {
+        str(slug): {
+            str(k): {"n": v["n"], "sid": str(v.get("sid") or "")}
+            for k, v in rows.items()
+            if isinstance(v, dict) and type(v.get("n")) is int
+        }
+        for slug, rows in (raw if isinstance(raw, dict) else {}).items()
+        if isinstance(rows, dict)
+    }
+
+
+def ask_counts(cfg: config.Config, slug: str) -> dict[str, int]:
+    return {k: v["n"] for k, v in ask_rows(cfg).get(slug, {}).items()}
+
+
+def count_asks(cfg: config.Config, seg: Segment, slugs: Sequence[str]) -> None:
+    """Count this segment, once, for every phrase the user typed in it."""
+    from juno.core import procasks  # late: only a card run counts them
+
+    kept = ask_rows(cfg)
+    typed = list(seg.prompts.values())
+    changed = False
+    for slug in slugs:
+        was, now = kept.get(slug, {}), {}
+        for ask in procfmt.asks_of(vaultfmt.parse_frontmatter(procedure(cfg, slug))[0]):
+            key = procasks.key(ask)
+            now[key] = was.get(key, {"n": 1, "sid": ""})  # typed once, when it was learned
+            if now[key]["sid"] != seg.sid and procasks.seen(ask, typed):
+                now[key] = {"n": now[key]["n"] + 1, "sid": seg.sid}
+        changed = changed or now != was
+        kept[slug] = now
+    if changed:
+        save(cfg, asks={s: rows for s, rows in kept.items() if rows and procedure(cfg, s)})
+
+
+def ran_clean(cfg: config.Config, sid: str) -> list[str]:
+    """The procedures with a clean run in this segment that they led."""
+    return sorted(
+        slug
+        for slug, runs in load(cfg).items()
+        if any(r.get("sid") == sid and r.get("outcome") == "ok" and r.get("src") for r in runs)
+    )
 
 
 def sources(seg: Segment, slug: str, every: set[str]) -> proccredit.Sources:
@@ -252,6 +303,8 @@ def track(
                 f"- {rel} step {number} failed: $ {short(broke)} ; fixed by: $ {short(fixed)}"
             )
     save(cfg, runs=runs, last=last)
+    here = [(s, r) for s in how for r in runs.get(s, []) if r.get("sid") == seg.sid]
+    count_asks(cfg, seg, [s for s, r in here if r.get("outcome") not in procrun.NO_USE])
     if not lines:
         return ""
     return redact(

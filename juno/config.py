@@ -119,7 +119,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "skills": {
         "export": True,
         "max_exported": 24,
-        "description_chars": 200,
+        "description_chars": 280,
         "listing_chars": 2500,
         "model_invocation": "earned",
     },

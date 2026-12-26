@@ -11,12 +11,13 @@ import contextlib
 import json
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
 from juno.adapters import fs, proccurator, procrunio, store, vaultview
-from juno.core import procearn, skillfmt, vaultfmt
+from juno.core import procearn, procfmt, skillfmt, vaultfmt
 
 MANIFEST = "skills.json"
 EXPORTED = ("test", "user")
@@ -105,6 +106,15 @@ def clean_time(last: dict[str, Any] | None) -> float:
     return float(stamp) if isinstance(stamp, (int, float)) else 0.0
 
 
+def desc_chars(cfg: config.Config, fields: Mapping[str, object]) -> int:
+    """`[skills] description_chars`; its default grew to hold the user's phrases (#132), so a
+    description without them keeps the length it had unless the config sets one."""
+    limit = cfg.get_int("skills", "description_chars")
+    if procfmt.asks_of(fields) or ("skills", "description_chars") in cfg.explicit:
+        return limit
+    return min(limit, skillfmt.PLAIN_CHARS)
+
+
 def changed_note(worth: procearn.Standing) -> str:
     return skillfmt.provisional(worth.step) if worth.level == procearn.PROVISIONAL else ""
 
@@ -152,10 +162,10 @@ def wanted(cfg: config.Config) -> dict[str, str]:
     out: dict[str, str] = {}
     review = procrunio.reviewing(cfg)
     every = slugs(cfg)
-    chars = cfg.get_int("skills", "description_chars")
     budget = cfg.get_int("skills", "listing_chars")
     for _, _, _, slug, text in kept:
         fields, _ = vaultfmt.parse_frontmatter(text)
+        chars = desc_chars(cfg, fields)
         verified = str(fields.get("verified") or "")
         name = skillfmt.skill_name(slug, every)
         may = invocable(cfg, verified, worth[slug].level, slug in review)
