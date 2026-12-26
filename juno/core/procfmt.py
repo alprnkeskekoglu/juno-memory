@@ -22,7 +22,8 @@ CHOSEN_REASONS = ("copy", "obsolete", "other")  # what the user may give; `idle`
 REASONS = (*CHOSEN_REASONS, "idle")
 # what the session-end run says of an item it did not write and that is no failed proposal
 CANDIDATE = "candidate"  # waits for its flow to repeat (#131)
-SETTLED = frozenset({"archived_copy", "covered_by"})  # as `dropped:<this>`: a decision
+COPIED = "copied"  # ran in the session this one was forked from
+SETTLED = frozenset({"archived_copy", "covered_by", COPIED})  # as `dropped:<this>`: a decision
 HEADING_RE = re.compile(r"^##\s+(\w+)", re.M)
 
 

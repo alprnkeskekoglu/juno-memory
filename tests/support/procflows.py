@@ -126,5 +126,5 @@ def seen_before(cfg: config.Config, flow: object, times: int = 0) -> None:
     mine = procmatch.Proc(lines, flow.get("repos") or [], flow.get("triggers") or [])
     now = time.time()
     for n in range(times or proccandidate.needed(steps) - 1):
-        day = proccandio.day_of(now - (n + 1) * 86400)
-        proccandio.keep(cfg, proccandidate.item(str(flow["slug"]), mine, f"past-{n}", day), now)
+        then = now - (n + 1) * 86400
+        proccandio.keep(cfg, proccandidate.item(str(flow["slug"]), mine, f"past-{n}", then), now)

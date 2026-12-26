@@ -2,9 +2,13 @@
 
 A flow that worked in one session is a candidate. An alike one (`procmatch.verdict`) in another
 session on another day makes it a procedure, with the steps of the newer run; one task often spans
-several sessions of a day, so those alone are no repeat. A flow of fewer than `SKELETON_MIN`
+several sessions of a day, so those alone are no repeat, and neither are two sessions around
+midnight: another day also means at least `GAP_HOURS` apart. A flow of fewer than `SKELETON_MIN`
 commands has no reliable skeleton and needs a third session. `DAYS` after its last sighting it is
 dropped.
+
+`seen` has the first and the last sighting per session: the first shows the repeat of a flow whose
+session was resumed later, the last keeps the candidate alive.
 """
 
 import datetime
@@ -15,6 +19,8 @@ from typing import Any
 from juno.core import procmatch
 
 DAYS = 45
+GAP_HOURS = 4  # a late evening and the hour after midnight are one sitting
+MAX_TIME = 1 << 33  # seconds; a broken file may hold anything
 KEEP = 200  # the newest candidates kept
 
 Item = dict[str, Any]
@@ -39,34 +45,49 @@ def valid(item: object) -> bool:
         all(isinstance(v, str) for k in lists for v in item[k])
         and isinstance(seen, dict)
         and bool(seen)
-        and all(isinstance(day, str) and age(day, day) is not None for day in seen.values())
+        and all(is_span(span) for span in seen.values())
     )
 
 
-def age(day: str, today: str) -> int | None:
-    try:
-        return (datetime.date.fromisoformat(today) - datetime.date.fromisoformat(day)).days
-    except ValueError:
-        return None
+def is_span(span: object) -> bool:
+    """[first, last] in seconds."""
+    return (
+        isinstance(span, list)
+        and len(span) == 2
+        and all(isinstance(t, int | float) and not isinstance(t, bool) for t in span)
+        and 0 < span[0] <= span[1] < MAX_TIME
+    )
 
 
-def last_day(item: Item) -> str:
-    return str(max(item["seen"].values()))
+def day_of(t: float) -> str:
+    """The local day."""
+    return datetime.date.fromtimestamp(t).isoformat()
 
 
-def live(items: Sequence[object], today: str) -> list[Item]:
-    """The well-formed items not older than `DAYS`."""
+def days(item: Item) -> list[str]:
+    return sorted({day_of(t) for span in item["seen"].values() for t in span})
+
+
+def last(item: Item) -> float:
+    return max(float(span[1]) for span in item["seen"].values())
+
+
+def live(items: Sequence[object], now: float) -> list[Item]:
+    """The well-formed items not older than `DAYS` local days, and none from the future."""
+    today = datetime.date.fromtimestamp(now)
     good = [i for i in items if isinstance(i, dict) and valid(i)]
-    return [i for i in good if (age(last_day(i), today) or 0) <= DAYS]
+    ages = [(today - datetime.date.fromtimestamp(last(i))).days for i in good]
+    return [i for i, age in zip(good, ages, strict=True) if -1 <= age <= DAYS]
 
 
 def alike(items: Sequence[Item], mine: procmatch.Proc) -> list[Item]:
     return [i for i in items if procmatch.verdict(mine, proc_of(i))]
 
 
-def others(found: Sequence[Item], sid: str) -> dict[str, str]:
-    """The other sessions that ran the flow, each with its first day."""
-    return {s: d for i in found for s, d in i["seen"].items() if s != session(sid)}
+def others(found: Sequence[Item], sid: str) -> dict[str, list[float]]:
+    """The other sessions that ran the flow, each with its first and last sighting."""
+    me = session(sid)
+    return {s: span for i in found for s, span in i["seen"].items() if s != me}
 
 
 def sessions(found: Sequence[Item], sid: str) -> int:
@@ -77,13 +98,18 @@ def needed(steps: Sequence[str]) -> int:
     return 2 if len(procmatch.skeleton(steps)) >= procmatch.SKELETON_MIN else 3
 
 
-def repeated(found: Sequence[Item], sid: str, day: str, steps: Sequence[str]) -> bool:
+def another_day(a: float, b: float) -> bool:
+    return day_of(a) != day_of(b) and abs(a - b) >= GAP_HOURS * 3600
+
+
+def repeated(found: Sequence[Item], sid: str, t: float, steps: Sequence[str]) -> bool:
     """Enough sessions, this one included, and at least one of them on another day."""
+    spans = others(found, sid).values()
     enough = sessions(found, sid) >= needed(steps)
-    return enough and any(d != day for d in others(found, sid).values())
+    return enough and any(another_day(t, then) for span in spans for then in span)
 
 
-def item(slug: str, mine: procmatch.Proc, sid: str, day: str) -> Item:
+def item(slug: str, mine: procmatch.Proc, sid: str, t: float) -> Item:
     return {
         "slug": slug,
         "title": mine.texts[0],
@@ -91,17 +117,17 @@ def item(slug: str, mine: procmatch.Proc, sid: str, day: str) -> Item:
         "skeleton": [shape for _, shape in procmatch.skeleton(mine.texts[1:])],
         "repos": list(mine.repos),
         "triggers": list(mine.triggers),
-        "seen": {session(sid): day},
+        "seen": {session(sid): [round(t), round(t)]},
     }
 
 
 def kept(items: Sequence[Item], new: Item) -> list[Item]:
-    """`items` with `new` in place of the ones alike it, whose sightings it takes over (the first
-    day of each session)."""
+    """`items` with `new` in place of the ones alike it, whose sightings it takes over."""
     found = alike(items, proc_of(new))
-    seen = dict(new["seen"])
-    for old in found:
-        for sid, day in old["seen"].items():
-            seen[sid] = min(day, seen.get(sid, day))
+    seen: dict[str, list[float]] = {}
+    for old in [*found, new]:
+        for sid, (first, late) in old["seen"].items():
+            was = seen.get(sid, [first, late])
+            seen[sid] = [min(first, was[0]), max(late, was[1])]
     out = [*(i for i in items if i not in found), {**new, "seen": seen}]
-    return sorted(out, key=last_day)[-KEEP:]
+    return sorted(out, key=last)[-KEEP:]

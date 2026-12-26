@@ -18,6 +18,7 @@ from juno.adapters.learnkinds.base import STATE_TAIL, Ctx
 from juno.core import extract, extract_prompt
 from juno.core.glossarylearn import Search
 from juno.core.ledger import Segment
+from juno.core.ownruns import Ran
 
 
 def enabled(cfg: config.Config) -> bool:
@@ -98,6 +99,7 @@ def apply(
     run: str | None = None,
     commands: list[tuple[str, bool]] | None = None,
     searches: list[Search] | None = None,
+    ran: list[Ran] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     ctx = Ctx(
         cfg,
@@ -110,6 +112,7 @@ def apply(
         run=run or "card-" + secrets.token_hex(4),
         commands=commands or [],
         searches=searches or [],
+        ran=ran or [],
     )
     ctx.result["run"] = ctx.run
     try:

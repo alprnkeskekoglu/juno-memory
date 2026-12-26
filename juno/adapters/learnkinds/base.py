@@ -7,6 +7,7 @@ from juno import config
 from juno.adapters import gate, store
 from juno.core.glossarylearn import Search
 from juno.core.ledger import Segment
+from juno.core.ownruns import Ran
 from juno.core.skillcover import Skill
 
 STATE_TAIL = 9
@@ -26,6 +27,7 @@ class Ctx:
     turns_total: int = 0
     run: str = ""
     commands: list[tuple[str, bool]] = field(default_factory=list)  # (Bash command, failed)
+    ran: list[Ran] = field(default_factory=list)  # the same with time and whose rows they are
     searches: list[Search] = field(default_factory=list)  # vault searches with their hits
     skills: list[Skill] = field(default_factory=list)  # the installed ones, for a new procedure
     flow: Any = None  # what `procgate.judge` found, for its `settle`

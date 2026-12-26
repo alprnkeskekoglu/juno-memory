@@ -32,6 +32,7 @@ from juno.core import (
     digest,
     extract,
     glossarylearn,
+    ownruns,
     privacy,
     routing,
     selfmodel,
@@ -317,6 +318,7 @@ def make_card(
             turns=turns,
             commands=commands,
             searches=searches,
+            ran=ownruns.runs(transcript_lines(job.get("transcript"), seg.carded_offset), sid),
         )
         out.update(result)
         sections.update(extracted)

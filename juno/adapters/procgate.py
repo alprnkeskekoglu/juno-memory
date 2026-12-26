@@ -13,6 +13,7 @@ from juno.adapters import gate, proccandio, skillcatalog, store
 from juno.adapters.learnkinds import pitfalls
 from juno.adapters.learnkinds.base import Ctx
 from juno.core import (
+    ownruns,
     privacy,
     proccandidate,
     procfmt,
@@ -48,7 +49,8 @@ def prepare(ctx: Ctx, data: dict[str, Any]) -> None:
 
 
 def judge(ctx: Ctx, found: dict[str, Any], text: str, repeat: bool = True) -> str | None:
-    """None when the file may be written, else `candidate`, `covered_by`, or why the segment
+    """None when the file may be written, else `candidate`, `covered_by`, `copied` (the flow is
+    only in rows a fork took over from another session), or why the segment
     stores nothing. `text` is the rendered file: what a candidate keeps has passed
     the same privacy checks. Without `repeat` only the skills are asked."""
     ctx.flow = None
@@ -74,12 +76,15 @@ def judge(ctx: Ctx, found: dict[str, Any], text: str, repeat: bool = True) -> st
         return COVERED
     if not repeat:
         return None
-    day = proccandio.worked_day(ctx.cfg, ctx.seg.sid, ctx.now)
+    at = ownruns.sighted(steps, ctx.ran)
+    if at is None:
+        return procfmt.COPIED
+    at = at or proccandio.worked_at(ctx.cfg, ctx.seg.sid, ctx.now)
     seen = proccandidate.alike(proccandio.load(ctx.cfg, ctx.now), mine)
     ctx.flow = Flow(mine)
-    if proccandidate.repeated(seen, ctx.seg.sid, day, steps):
+    if proccandidate.repeated(seen, ctx.seg.sid, at, steps):
         return None
-    ctx.flow.item = proccandidate.item(str(found["slug"]), mine, ctx.seg.sid, day)
+    ctx.flow.item = proccandidate.item(str(found["slug"]), mine, ctx.seg.sid, at)
     ctx.result["procedure_candidate"] = {
         "slug": found["slug"],
         "sessions": proccandidate.sessions(seen, ctx.seg.sid),
