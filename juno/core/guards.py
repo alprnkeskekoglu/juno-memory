@@ -71,8 +71,9 @@ def name_of(raw: str) -> str | None:
     return topics.PITFALL_PREFIX + found.group(1) if found else None
 
 
-def active_shas(store: Store) -> set[object]:
-    return {r.get("sha") for r in store.values() if r.get("status") == ACTIVE}
+def active_shas(store: Store) -> set[str]:
+    found = (r.get("sha") for r in store.values() if r.get("status") == ACTIVE)
+    return {sha for sha in found if isinstance(sha, str)}
 
 
 def candidates_in(entries: Sequence[topics.Entry], store: Store) -> list[topics.Entry]:

@@ -37,7 +37,7 @@ def load(cfg: config.Config) -> dict[str, guards.Record]:
     found = data.get("guards")
     if data.get("v") != VERSION or not isinstance(found, dict):
         return {}
-    return {str(k): v for k, v in found.items() if isinstance(v, dict)}
+    return {k: guardrecord.clean(v) for k, v in found.items() if isinstance(v, dict)}
 
 
 def pitfalls_text(cfg: config.Config) -> str:

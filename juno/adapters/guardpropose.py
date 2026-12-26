@@ -11,10 +11,11 @@ import os
 import time
 from collections import Counter
 from collections.abc import Sequence
+from typing import Any
 
 from juno import config
 from juno.adapters import fs, guardio, guardreplayio, patternrun, queues, store
-from juno.core import candidates, errorkey, guardreplay, guards, guardview
+from juno.core import candidates, errorkey, guardrecord, guardreplay, guards, guardview
 from juno.core.guardreplay import FAILED, SUCCEEDED
 from juno.core.ledger import Segment
 
@@ -57,21 +58,26 @@ def sightings(
         data = store.read_json_dict(path(cfg))
         raw = data.get("errors") if data.get("v") == VERSION else None
         errors = {
-            k: v
+            k: {"t": v["t"], "by": tallies(v["by"])}
             for k, v in (raw if isinstance(raw, dict) else {}).items()
             if isinstance(v, dict)
             and isinstance(v.get("by"), dict)
-            and now - candidates.number(v.get("t")) <= DAYS * DAY
+            and guardrecord.is_time(v.get("t"))
+            and now - v["t"] <= DAYS * DAY
         }
         for key, count in counted.items():
             by = errors.get(key, {}).get("by", {})
-            by[seg.seg8] = max(count, int(candidates.number(by.pop(seg.seg8, 0))))
+            by[seg.seg8] = max(count, by.pop(seg.seg8, 0))
             errors[key] = {"t": now, "by": dict(list(by.items())[-SESSIONS:])}
-        newest = sorted(errors, key=lambda k: candidates.number(errors[k].get("t")))[-KEEP:]
+        newest = sorted(errors, key=lambda k: errors[k]["t"])[-KEEP:]
         errors = {k: errors[k] for k in newest}
         text = json.dumps({"v": VERSION, "errors": errors}, indent=1) + "\n"
         fs.atomic_write(path(cfg), text.encode("utf-8"), 0o600)
-    return {k: int(sum(map(candidates.number, v["by"].values()))) for k, v in errors.items()}
+    return {k: sum(v["by"].values()) for k, v in errors.items()}
+
+
+def tallies(by: dict[str, Any]) -> dict[str, int]:
+    return {k: v for k, v in by.items() if isinstance(v, int) and not isinstance(v, bool)}
 
 
 def repeated(failures: list[Failure], seen: dict[str, int]) -> list[str]:

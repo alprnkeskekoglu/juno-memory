@@ -14,12 +14,36 @@ from juno.core import guards
 Records = dict[str, guards.Record]
 
 
+STAMPS = 1e11  # seconds; a later time is no time
+
+
+def clean(record: guards.Record) -> guards.Record:
+    """The record without the values that have a wrong type, so that a file changed by hand or by
+    half a write makes a guard inactive, never `juno guard` or the hook fail."""
+    out = dict(record)
+    for key in ("status", "sha", "text"):
+        if not isinstance(out.get(key), str):
+            out.pop(key, None)
+    if not is_time(out.get("t")):
+        out.pop("t", None)
+    if not isinstance(out.get("windows"), list):
+        out.pop("windows", None)
+    for key in ("denied", "resent", "passed"):
+        if not isinstance(out.get(key), int) or isinstance(out[key], bool):
+            out.pop(key, None)
+    return out
+
+
+def is_time(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < STAMPS
+
+
 def windows(record: guards.Record) -> list[tuple[float, float | None]]:
     """The times the guard was active, the last one open while it still is."""
     found: list[tuple[float, float | None]] = []
     for item in record.get("windows") or []:
-        if isinstance(item, list) and len(item) == 2 and isinstance(item[0], (int, float)):
-            end = item[1] if isinstance(item[1], (int, float)) else None
+        if isinstance(item, list) and len(item) == 2 and is_time(item[0]):
+            end = item[1] if is_time(item[1]) else None
             found.append((float(item[0]), end))
     return found
 
