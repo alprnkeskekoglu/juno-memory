@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import glossaryio, index, indexquery
+from juno.adapters import index, retrieve
 from juno.core import search as core
 
 
@@ -99,52 +99,18 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         sys.stderr.write(
             f"Juno: could not read {shown}{more}; results there come from the last index\n"
         )
-    corrections: dict[str, list[str]] = {}
-    stems: dict[str, list[str]] = {}
-    english: dict[str, list[str]] = {}
-    synonyms: dict[str, list[str]] = {}
-    unmatched: list[str] = []
-    per_query: list[list[dict[str, Any]]] = []
-    empty: list[str] = []
-    preset = cfg.get_str("language", "preset")
-    common: dict[str, Any] = {
-        "repo": args.repo,
-        "ticket": args.ticket,
-        "limit": args.limit,
-        "spread": True,
-        "archive": args.archive,
-        "preset": preset,
-        "ticket_files": bool(cfg.get_list("jira", "prefixes")),
-        "keys_weight": cfg.get_float("keys", "weight"),
-        "since": args.since,
-        "until": args.until,
-    }
-    groups = glossaryio.load(cfg)
-    for query in args.query:
-        found = indexquery.search(
-            db,
-            query,
-            corrections=corrections,
-            stems=stems,
-            unmatched=unmatched if len(args.query) == 1 else [],
-            **common,
-        )
-        per_query.append(found)
-        if not found:
-            empty.append(query)
-        extra = indexquery.glossary_wording(query, preset, english)
-        if extra and extra not in args.query:
-            per_query.append(indexquery.search(db, extra, **common))
-        more = indexquery.synonym_wording(query, preset, groups, synonyms, extra)
-        if more and more not in args.query:
-            per_query.append(indexquery.search(db, more, any_term=True, **common))
-    if english:
-        translated = tuple(core.fold_text(w, preset).casefold() for k in english for w in k.split())
-        unmatched = [t for t in unmatched if not t.casefold().startswith(translated)]
-    if synonyms:
-        covered = {t.casefold() for k in synonyms for t in core.query_tokens(k, preset)}
-        unmatched = [t for t in unmatched if t.casefold() not in covered]
-    hits = merge(per_query, args.limit)
+    found = retrieve.ask(
+        cfg,
+        db,
+        args.query,
+        args.limit,
+        repo=args.repo,
+        ticket=args.ticket,
+        archive=args.archive,
+        since=args.since,
+        until=args.until,
+    )
+    hits, corrections, stems, english, synonyms, unmatched, empty = found
     if args.json:
         queries = args.query[0] if len(args.query) == 1 else args.query
         data: dict[str, Any] = {"query": queries, "results": hits, "index": stats}

@@ -8,8 +8,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from juno import config
-from juno.adapters import fs, glossaryio, index, indexquery
-from juno.core import search as search_core
+from juno.adapters import fs, index, retrieve
 from juno.core import selftest as core
 
 STATE_FILE = "selftest.json"
@@ -86,43 +85,9 @@ def gone_files(cfg: config.Config, paths: list[str]) -> list[str]:
     return gone
 
 
-def search(
-    cfg: config.Config, db: str, query: str, limit: int, corr: dict[str, list[str]] | None = None
-) -> list[dict[str, Any]]:
-    """The retrieval `juno search <query> --limit K` runs, with no filters.
-
-    Keep the arguments in step with juno/cmd/search.py, including the Turkish stem fallback, the
-    glossary's English wording and the user glossary's synonym wording, merged the same way.
-    """
-    preset = cfg.get_str("language", "preset")
-    common: dict[str, Any] = {
-        "repo": None,
-        "ticket": None,
-        "limit": limit,
-        "spread": True,
-        "archive": False,
-        "preset": preset,
-        "ticket_files": bool(cfg.get_list("jira", "prefixes")),
-        "keys_weight": cfg.get_float("keys", "weight"),
-        "since": None,
-        "until": None,
-    }
-    hits = indexquery.search(
-        db,
-        query,
-        corrections={} if corr is None else corr,
-        stems={},
-        unmatched=[],
-        **common,
-    )
-    per_query = [hits]
-    extra = indexquery.glossary_wording(query, preset, {})
-    if extra and extra != query:
-        per_query.append(indexquery.search(db, extra, **common))
-    more = indexquery.synonym_wording(query, preset, glossaryio.load(cfg), {}, extra)
-    if more and more != query:
-        per_query.append(indexquery.search(db, more, any_term=True, **common))
-    return hits if len(per_query) == 1 else search_core.merge(per_query, limit)
+def search(cfg: config.Config, db: str, query: str, limit: int) -> list[dict[str, Any]]:
+    """What `juno search <query> --limit K` returns, with no filters."""
+    return retrieve.ask(cfg, db, [query], limit).hits
 
 
 def synced_db(cfg: config.Config) -> str:

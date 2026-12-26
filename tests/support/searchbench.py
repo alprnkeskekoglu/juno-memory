@@ -22,7 +22,9 @@ The output holds totals only, so a holdout set can be run without showing its qu
 import argparse
 import json
 import os
+import statistics
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -120,8 +122,11 @@ def measure(
     try:
         build(sb, notes, preset, keys_weight)
         results = []
+        times = []
         for row in questions:
+            started = time.perf_counter()
             hits = ask(sb, row["question"], limit)
+            times.append((time.perf_counter() - started) * 1000)
             res = selftest.score(row, hits, limit=limit, budget=None)
             got = [h["relpath"] for h in hits]
             results.append({**res, "lang": row["lang"], "got": got})
@@ -133,6 +138,7 @@ def measure(
         "preset": preset,
         "limit": limit,
         "keys_weight": keys_weight,
+        "median_ms": round(statistics.median(times), 1) if times else None,
         "summary": {name: selftest.summarize(rows) for name, rows in groups.items()},
         "results": results,
     }
@@ -157,6 +163,7 @@ def render(report: Mapping[str, Any], detail: bool) -> str:
             f"hit@{report['limit']} {s['hit_at_k']}/{s['questions']}  "
             f"controls passed {s['controls_passed']}/{s['controls']}"
         )
+    lines.append(f"median time of one search: {report['median_ms']} ms")
     return "\n".join(lines)
 
 
