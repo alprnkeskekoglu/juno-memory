@@ -6,6 +6,7 @@ import unicodedata
 
 from juno import config
 from juno.adapters import fs
+from juno.core.errors import FORMAT, Refused
 
 BACKUP_VERSIONS = 20
 
@@ -18,7 +19,32 @@ def read_text(path: str) -> str:
         return ""
 
 
+def foreign(path: str) -> bool:
+    """Whether the file holds bytes that are not UTF-8. `read_text` shows U+FFFD for them, so such
+    a text must never be written back: the letters would be gone for good."""
+    try:
+        (fs.read_bytes(path) or b"").decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def keep_letters(path: str, name: str) -> None:
+    if foreign(path):
+        raise Refused(
+            f"{name} is not UTF-8, and a write would lose its letters; save it as UTF-8 first",
+            FORMAT,
+        )
+
+
+def short_name(path: str) -> str:
+    """How a message names a vault file it only has the path of."""
+    return "/".join(path.split(os.sep)[-2:])
+
+
 def write_text(path: str, text: str) -> None:
+    """Write a vault file; refused over one that is not UTF-8."""
+    keep_letters(path, short_name(path))
     fs.atomic_write(path, text.encode("utf-8"))
 
 

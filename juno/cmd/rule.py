@@ -4,7 +4,7 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, staging, store, triggervet
+from juno.adapters import gate, knowledgetriggers, ledgerio, queues, staging, store, triggervet
 from juno.adapters import status as status_io
 from juno.cmd import rulegate, write
 from juno.cmd.write import Refused
@@ -82,7 +82,7 @@ def vault_path(cfg: config.Config, relpath: str) -> str:
 def write_text(cfg: config.Config, relpath: str, text: str) -> None:
     path = vault_path(cfg, relpath)
     store.backup(cfg, path)
-    fs.atomic_write(path, text.encode("utf-8"))
+    store.write_text(path, text)
 
 
 def read(cfg: config.Config, relpath: str) -> str:

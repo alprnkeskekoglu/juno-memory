@@ -238,6 +238,7 @@ def commit(
     rel = store.spelled(cfg, rel)
     path = vault_file(cfg, rel)
     existed = os.path.isfile(path)
+    store.keep_letters(path, rel)
     old = store.read_text(path)
     if not delete and verb != "undo" and model_check:
         new_text = exact_links(cfg, rel, new_text)

@@ -8,14 +8,20 @@ from juno.cmd.common import say
 from juno.core import notebody
 
 
-def archive_bodyless(cfg: config.Config, dry_run: bool) -> int:
-    """Archive each notes/*.md file that has a frontmatter and no body line."""
+def bodyless(cfg: config.Config) -> dict[str, str]:
+    """rel -> text of each notes/*.md file that has a frontmatter and no body line. One that is
+    not UTF-8 stays: the archive line would lose its letters."""
     view = DiskVault(cfg)
-    found = {
-        f"notes/{n}": text
-        for n in view.names("notes")
-        if notebody.bodyless(text := view.read(f"notes/{n}"))
+    return {
+        rel: text
+        for rel in (f"notes/{n}" for n in view.names("notes"))
+        if notebody.bodyless(text := view.read(rel)) and not store.foreign(view.path(rel))
     }
+
+
+def archive_bodyless(cfg: config.Config, dry_run: bool) -> int:
+    """Archive the notes `bodyless` finds."""
+    found = bodyless(cfg)
     if not found:
         say("notes: no body-less notes")
         return 0

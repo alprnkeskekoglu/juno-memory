@@ -31,7 +31,9 @@ def find(cfg: config.Config) -> dict[str, str]:
             if not name.endswith(".md") or os.path.islink(path) or not os.path.isfile(path):
                 continue
             text = view.readable(f"{folder}/{name}")
-            if text is not None and emptyfile.empty(f"{folder}/{name}", text):
+            if text is None or store.foreign(path):
+                continue  # its letters would not survive the archive line
+            if emptyfile.empty(f"{folder}/{name}", text):
                 found[f"{folder}/{name}"] = text
     return found
 
@@ -72,8 +74,9 @@ def archive(cfg: config.Config, say: Callable[[str], None], dry_run: bool = Fals
             say(f"empty: would archive {name}")
             continue
         old = DiskVault(cfg).readable(target)
-        if old is None:
-            say(f"empty: kept {name}: {target} cannot be read")
+        if old is None or store.foreign(path_of(cfg, target)):
+            why = "cannot be read" if old is None else "is not UTF-8"
+            say(f"empty: kept {name}: {target} {why}")
             continue
         if not emptyfile.archived(old, rel, text):
             history = target == rulehistory.HISTORY

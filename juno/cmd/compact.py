@@ -29,6 +29,7 @@ def names(cfg: config.Config, directory: str) -> list[str]:
 
 def put(cfg: config.Config, rel: str, text: str, mode: int | None = None) -> None:
     path = vault_file(cfg, rel)
+    store.keep_letters(path, rel)
     store.backup(cfg, path)
     fs.atomic_write(path, text.encode("utf-8"), mode)
 
