@@ -92,7 +92,7 @@ class Writes(IrisCase):
             "r2",
             [
                 self.add("Bold claim hooks worked on this channel"),
-                self.add("Bold claim hooks worked well on this channel"),
+                self.add("Bold claim hooks work on this channel"),
             ],
         )
         self.assertEqual(self.statuses(again), ["same", "refused"])

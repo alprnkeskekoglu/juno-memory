@@ -1,21 +1,19 @@
 """Near-duplicate detection and merging for pitfalls.md lines.
 
 A pitfall line is `- text · triggers: a, b · evidence; segment 1234abcd · 2026-01-01`.
-Two lines look like the same failure when their texts share most of their words, or when their
-evidence quotes the same error message; which of these may be merged unasked is `dupcand.find`.
+Two lines may be alike when their texts share most of their words (`near_text`, for lists that a
+person reads); which of them may be merged unasked is `sameline`'s to say.
 """
 
 import difflib
 import re
 
-from juno.core import fold, pitfallfmt, topics, writegate
+from juno.core import fold, pitfallfmt, sameline, topics, writegate
 
 WORD_RE = re.compile(r"[\w.=-]+")
 MIN_WORD = 4
 MIN_SHARED = 4
 OVERLAP = 0.6
-ERROR_MIN_CHARS = 20
-ERROR_MIN_WORDS = 3
 
 
 def words(text: str, preset: str = "none") -> set[str]:
@@ -32,16 +30,6 @@ def near_text(a: str, b: str, preset: str = "none") -> bool:
     wa, wb = words(a, preset), words(b, preset)
     shared = len(wa & wb)
     return shared >= MIN_SHARED and shared / min(len(wa), len(wb)) >= OVERLAP
-
-
-def error_pieces(evidence: str, preset: str = "none") -> list[str]:
-    pieces = [fold.fold(p, preset) for p in evidence.split("; ")]
-    return [p for p in pieces if len(p) >= ERROR_MIN_CHARS and len(p.split()) >= ERROR_MIN_WORDS]
-
-
-def same_error(a: str, b: str, preset: str = "none") -> bool:
-    pa, pb = error_pieces(a, preset), error_pieces(b, preset)
-    return any(x in y or y in x for x in pa for y in pb)
 
 
 def split(line: str) -> tuple[str, list[str], str] | None:
@@ -63,9 +51,9 @@ def merge(
     guard: str = "",
     keep_text: bool = False,
 ) -> str:
-    """Update `old` with a new sighting: longer text (and its evidence) wins, triggers unite, and
-    the line keeps the patterns it has (`guard` fills an empty place, an error pattern never comes
-    with a merge: it changes how the line is delivered).
+    """Update `old` with a new sighting: a text that also gives the reason wins, with its evidence,
+    triggers unite, and the line keeps the patterns it has (`guard` fills an empty place, an error
+    pattern never comes with a merge: it changes how the line is delivered).
 
     The old text and evidence stay with `keep_text`, when only a model said the two are one
     lesson, and whenever the line has a pattern: that was written for this text. A line that would
@@ -74,8 +62,8 @@ def merge(
     if have is None or kept is None:
         return old
     old_text, old_triggers, old_evidence = have
-    longer = len(old_text.rstrip(".")) >= len(text.rstrip("."))
-    keep_old = keep_text or bool(kept.guard or kept.error) or longer
+    more = sameline.compare(old_text, text, preset) == "new"
+    keep_old = keep_text or bool(kept.guard or kept.error) or not more
     chosen = old_text if keep_old else text
     proof = f"{old_evidence if keep_old else evidence}; segment {sid8}"
     for extra in (triggers, []):

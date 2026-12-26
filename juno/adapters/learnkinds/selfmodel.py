@@ -1,6 +1,6 @@
 from typing import Any
 
-from juno.adapters import dupack, gate, selfcount, selfio, store
+from juno.adapters import dupack, forgotten, gate, selfcount, selfio, store
 from juno.adapters.learnkinds.base import STATE_TAIL, Ctx, status_of, today
 from juno.core import dupcand, privacy, selfguard, selfmodel
 from juno.core.errors import Refused
@@ -82,9 +82,11 @@ def write(ctx: Ctx, found: dict[str, str]) -> str | None:
     new, status = selfcount.record(cfg, ctx.seg.sid, rel, old, line, today(), base)
     if status == "same":
         return "duplicate"
-    gate.commit(
-        cfg, ctx.seg, "self", rel, new, f"user {found['pid']}", engine=True, extra=ctx.extra()
-    )
+    proof = f"user {found['pid']}"
+    res = gate.commit(cfg, ctx.seg, "self", rel, new, proof, engine=True, extra=ctx.extra())
+    gone = forgotten.replaced(cfg, ctx.seg, res, old, new, proof, ctx.extra(), engine=True)
+    if gone:
+        ctx.result.setdefault("replaced", []).extend(gone)
     return None
 
 

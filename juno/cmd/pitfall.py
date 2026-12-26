@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import dupack, gate, triggervet
+from juno.adapters import dupack, forgotten, gate, triggervet
 from juno.cmd import dupnotice, gateio, write
 from juno.core import commandmask, dupcand, patterns, pitfalldup, pitfallfmt, topics, writegate
 from juno.core.errors import FORMAT, LENGTH, Refused
@@ -70,14 +70,14 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         current = gate.read(cfg, REL)
         rows, preset, acked = current.splitlines(), write.preset(cfg), dupack.read(cfg, REL)
         apart = dupcand.apart(rows, text, acked)
-        near = dupcand.find(rows, text, found, evidence, preset, skip=apart)
+        near = dupcand.find(rows, text, preset, skip=apart)
         if near is not None:
             merged = pitfalldup.merge(
                 rows[near], text, found, evidence, seg.seg8, write.today(), write.preset(cfg)
             )
             line = rows[near] = with_patterns(merged, guard, error)
             new = writegate.join(rows)
-        elif apart:  # a line said to be another lesson is not replaced by its look-alike
+        elif any(row.startswith("- ") for row in rows):  # no line says it; one may look alike
             near = max(i for i, row in enumerate(rows) if row.startswith("- ")) + 1
             rows.insert(near, line)
             new = writegate.join(rows)
@@ -91,8 +91,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                 LENGTH,
             )
         res = gate.commit(cfg, seg, "pitfall", REL, new, evidence)
+        gone = forgotten.replaced(cfg, seg, res, current, new, evidence)
     triggervet.report(vetted)
-    code = gateio.report(res, "pitfall written to")
+    code = gateio.report(res, "pitfall written to", gone)
     notice = dupnotice.line(REL, gate.read(cfg, REL).splitlines(), written, acked, preset)
     if notice:
         print(notice)

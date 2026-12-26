@@ -76,6 +76,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
         dupack.read(ctx.cfg, "pitfalls.md"),
         patternrun.quietly,
         lambda raw: guardreplay.proposed(raw, [c for c, _ in ctx.failures], patternrun.quietly),
+        preset_of(ctx.cfg),
     )
     if text is None:
         return [], dropped
@@ -84,7 +85,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
 
 def write(ctx: Ctx, placed: list[Placed]) -> None:
     for item in placed:
-        commit(ctx, item)
+        commit(ctx, item, replaces=True)
 
 
 def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:

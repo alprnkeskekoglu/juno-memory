@@ -130,7 +130,7 @@ class Pitfall(Base):
             "apply",
             "--evidence",
             QUOTE,
-            "Always run terraform plan before apply on shared remote state files",
+            "Always run terraform plan before apply on shared states, because the lock stays",
         )
         rows = [x for x in self.get("pitfalls.md").splitlines() if x.startswith("- ")]
         self.assertEqual(len(rows), 1)

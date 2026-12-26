@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import gate, store
+from juno.adapters import forgotten, gate, store
 from juno.core.glossarylearn import Search
 from juno.core.ledger import Segment
 from juno.core.ownruns import Ran
@@ -48,8 +48,13 @@ class Placed:
     notes: tuple[Any, ...] = ()
 
 
-def commit(ctx: Ctx, placed: Placed, evidence: str = EVIDENCE) -> gate.Result:
-    return gate.commit(
+def commit(
+    ctx: Ctx, placed: Placed, evidence: str = EVIDENCE, replaces: bool = False
+) -> gate.Result:
+    """`replaces`: the write may put a line in the place of another; the archive keeps what the
+    old one said and the run row names it."""
+    before = gate.read(ctx.cfg, placed.rel) if replaces else ""
+    res = gate.commit(
         ctx.cfg,
         ctx.seg,
         placed.verb,
@@ -60,6 +65,12 @@ def commit(ctx: Ctx, placed: Placed, evidence: str = EVIDENCE) -> gate.Result:
         engine=True,
         run_cap=False,
     )
+    if replaces:
+        after = gate.read(ctx.cfg, placed.rel)
+        gone = forgotten.replaced(ctx.cfg, ctx.seg, res, before, after, evidence, ctx.extra(), True)
+        if gone:
+            ctx.result.setdefault("replaced", []).extend(gone)
+    return res
 
 
 def today() -> str:

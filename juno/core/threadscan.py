@@ -2,7 +2,7 @@ import re
 import time
 from collections.abc import Callable
 
-from juno.core import fold, vaultfmt
+from juno.core import sameline, vaultfmt
 
 REF_RE = re.compile(r"(?<![\w/-])(?:([A-Za-z0-9][A-Za-z0-9._-]{0,79})#|PR\s*#?)(\d{1,7})\b")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -27,22 +27,8 @@ def parse(line: str) -> tuple[list[str], str, str | None]:
     return tags, match.group(2), since.group(1) if since else None
 
 
-NEAR_OVERLAP = 0.7
-NEAR_MIN_WORDS = 6
 OLDEST = 3
 FULL_SIGNAL = "threads.md is full"
-TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b")
-CHECK_RE = re.compile(r"\bAC\s?(\d{1,3})\b")
-
-
-def same_check(old: str, new: str, tags: list[str] | None = None) -> bool:
-    """Both name the same ticket key (in the text, or a ticket-shaped shared `tags`) and the same
-    acceptance check (`AC5`): one question about one check, however it is worded (#75). A shared
-    ticket alone is not enough: `reword` would replace a different question on that ticket."""
-    keys = {t for t in tags or [] if TICKET_RE.fullmatch(t)}
-    tickets = (set(TICKET_RE.findall(old)) | keys) & (set(TICKET_RE.findall(new)) | keys)
-    checks = set(CHECK_RE.findall(old)) & set(CHECK_RE.findall(new))
-    return bool(tickets and checks)
 
 
 def oldest(lines: list[str], count: int = OLDEST) -> list[str]:
@@ -53,16 +39,8 @@ def oldest(lines: list[str], count: int = OLDEST) -> list[str]:
     return [x for _, _, x in sorted(dated)[:count]]
 
 
-def near(old: str, new: str, preset: str = "none") -> bool:
-    a, b = fold.meaningful_words(old, preset, ()), fold.meaningful_words(new, preset, ())
-    if min(len(a), len(b)) < NEAR_MIN_WORDS:
-        return False
-    return len(a & b) / min(len(a), len(b)) >= NEAR_OVERLAP
-
-
 def near_index(lines: list[str], tags: list[str], text: str, preset: str = "none") -> int | None:
-    """Index of the open thread line sharing a tag whose text is a near-duplicate of `text`, or
-    asks about the same ticket's same acceptance check."""
+    """Index of the open thread line sharing a tag whose text says the same (`sameline`)."""
     wanted = {t.casefold() for t in tags}
     for index, line in enumerate(lines):
         match = vaultfmt.THREAD_RE.match(line.rstrip())
@@ -70,12 +48,16 @@ def near_index(lines: list[str], tags: list[str], text: str, preset: str = "none
             continue
         have = {t.strip().casefold() for t in match.group(1).split(",")}
         body = SINCE_RE.sub("", match.group(2)).rstrip()
-        shared = [t for t in match.group(1).split(",") if t.strip().casefold() in wanted]
-        if have & wanted and (
-            near(body, text, preset) or same_check(body, text, [t.strip() for t in shared])
-        ):
+        if have & wanted and sameline.compare(body, text, preset):
             return index
     return None
+
+
+def open_already(line: str, text: str, preset: str = "none") -> bool:
+    """Whether the thread line asks all that `text` asks, so a reword would take words away."""
+    match = vaultfmt.THREAD_RE.match(line.rstrip())
+    body = SINCE_RE.sub("", match.group(2)).rstrip() if match else ""
+    return sameline.covers(body, text, preset)
 
 
 def reword(line: str, text: str) -> str:

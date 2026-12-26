@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate, repos
+from juno.adapters import forgotten, gate, repos
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import gateio, linkargs, write
 from juno.core import linkline, owners, taskfile, vaultfmt, writegate
@@ -112,6 +112,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         if specs:
             new = linkline.with_links(new, specs, canon)
         res = gate.commit(cfg, seg, "decision", owner.rel, new, f"user {pid}")
+        replaced = forgotten.replaced(cfg, seg, res, current, new, f"user {pid}")
         if gone is not None and res.id:
             archive = owners.archive_rel(owner.topic)
             kept = owners.superseded_line(gone, day, owner.rel, res.id)
@@ -125,7 +126,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                 extra={"link": res.id},
                 run_cap=False,
             )
-    return gateio.report(res, "decision written to")
+    return gateio.report(res, "decision written to", replaced)
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:

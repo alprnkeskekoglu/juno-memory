@@ -20,7 +20,8 @@ from tests.support.write import WriteCase
 INFO = ("INFO", "possible duplicates")
 ERROR = "no matches found: --include=*.py"
 OTHER = "Always run the deploy script with elevated rights and skip the review step before grep"
-LONGER = "In zsh, always quote a glob that may match nothing in the folder, or the command stops"
+LONGER = "In zsh, always quote a glob that may match nothing, because the command stops"
+TWIN = "Always quote a glob that may match nothing in zsh"  # the words of TEXT
 
 
 def live(text: str, cfg: config.Config) -> list[str]:
@@ -65,8 +66,7 @@ class CardRun(CardCase):
         self.assertEqual(self.live(), [TEXT])
 
     def test_an_active_guard_keeps_its_text_through_every_merge(self) -> None:
-        self.assertTrue(pitfalldup.near_text(TEXT, LONGER))
-        for text, claim in ((LONGER, {}), (OTHER, {"same_as": dupcand.line_id("p", TEXT)})):
+        for text, claim in ((TWIN, {}), (OTHER, {"same_as": dupcand.line_id("p", TEXT)})):
             with self.subTest(text):
                 self.seed(self.active_line(triggers="zsh"))
                 name = activate(self.cfg())
@@ -75,6 +75,13 @@ class CardRun(CardCase):
                 self.assertEqual((line.text, line.guard), (TEXT, PATTERN))
                 self.assertEqual(topics.pitfall_name(line.text), name)
                 self.assertEqual(self.live(), [TEXT])
+
+    def test_a_text_that_says_more_than_a_guarded_line_is_a_line_of_its_own(self) -> None:
+        self.seed(self.active_line(triggers="zsh"))
+        activate(self.cfg())
+        self.merge(LONGER, triggers=["--include"])
+        self.assertEqual([f.text for f in self.fields()], [TEXT, LONGER])
+        self.assertEqual(self.live(), [TEXT])
 
     def test_another_lesson_with_the_same_pattern_is_only_a_candidate(self) -> None:
         self.seed(self.active_line(), pitfall(OTHER))
@@ -97,14 +104,13 @@ class CardRun(CardCase):
 
     def test_a_longer_text_of_the_same_failure_brings_its_own_guard(self) -> None:
         self.seed(self.active_line(guard="", triggers="--include"))
-        text = "A star that hits zero files ends the whole command line, so quote it"
-        self.merge(text, guard=PATTERN, triggers=["--include"])
+        self.merge(LONGER, guard=PATTERN, triggers=["--include"])
         (line,) = self.fields()
-        self.assertEqual((line.text, line.guard), (text, PATTERN))
+        self.assertEqual((line.text, line.guard), (LONGER, PATTERN))
         self.assertEqual(self.live(), [])
 
     def test_one_error_and_one_trigger_do_not_replace_another_lesson(self) -> None:
-        one = "Quote the value of --include in zsh, or the shell stops before grep starts"
+        one = "Quote the value of --include in zsh, because the shell stops before grep starts"
         two = (
             "Search the vendor folder with rg and its own ignore file, because grep --include "
             "skips the generated sources there and reports nothing"
@@ -151,7 +157,9 @@ class CardRun(CardCase):
         self.seed(self.active_line(guard=""))
         before = topicsio.general_block(self.cfg())
         self.assertIn(TEXT, before)
-        self.merge(TEXT + " at all", error="no matches found", triggers=["zsh glob"])
+        self.merge(
+            TEXT + ", because the command stops", error="no matches found", triggers=["zsh glob"]
+        )
         claim = {"same_as": dupcand.line_id("p", self.fields()[0].text)}
         self.merge("A star that hits no file ends it", triggers=["--include"], **claim)
         (line,) = self.fields()
@@ -282,7 +290,7 @@ class Advice(WriteCase):
     def printed(self, out: str, start: str) -> list[str]:
         """The arguments of the printed command, its placeholders filled in."""
         command = next(x for x in out.splitlines() if start in x).split(start + "juno ")[1]
-        for text in (LONGER, TEXT):  # line 1, line 2
+        for text in (TWIN, TEXT):  # line 1, line 2
             command = command.replace("<fragment>", f"'{text[:30]}'", 1)
         return shlex.split(command.replace("--evidence E", f"--evidence '{self.SAID}'"))
 
@@ -296,38 +304,41 @@ class Advice(WriteCase):
         self.assertIn("Possible duplicates", out)
 
     def test_doctor_names_the_line_without_the_pattern_for_removal(self) -> None:
-        self.seed(pitfall(LONGER, guard=""), pitfall())
+        self.seed(pitfall(TWIN, guard=""), pitfall())
         ((level, _, text),) = doctor_pitfalls.checks(self.get("pitfalls.md"))
         self.assertEqual(level, "WARN")
         self.assertIn("keep 2, it has a pattern: juno forget pitfalls.md:1 ", text)
         self.assertNotIn("<line>", text)
-        plain = [pitfall(f"The export job {w} stops above ten thousand rows", "") for w in "ab"]
-        self.seed(pitfall(LONGER, guard=""), pitfall(), *plain)
+        plain = [
+            pitfall(f"{w} above ten thousand rows", "")
+            for w in ("Export jobs stop", "An export job stops")
+        ]
+        self.seed(pitfall(TWIN, guard=""), pitfall(), *plain)
         text = doctor_pitfalls.checks(self.get("pitfalls.md"))[0][2]
         self.assertIn("juno forget pitfalls.md:1 ", text)
         self.assertIn("keep the better one and remove the other", text)
 
     def test_the_merge_that_consolidate_prints_keeps_the_guard_active(self) -> None:
-        self.seed(pitfall(LONGER, guard=""), pitfall())
+        self.seed(pitfall(TWIN, guard=""), pitfall())
         before = self.get("pitfalls.md").splitlines()[1]
         self.ok(*self.printed(self.ok("consolidate", "pitfalls.md"), "merge: "))
         self.assertEqual(self.get("pitfalls.md"), before + "\n")
         self.assertEqual(live(self.get("pitfalls.md"), self.cfg), [TEXT])
         (name,) = [n for n in os.listdir(self.vp("archive/decayed")) if n.endswith(".md")]
-        self.assertIn(f"- {LONGER}", self.get(f"archive/decayed/{name}"))
+        self.assertIn(f"- {TWIN}", self.get(f"archive/decayed/{name}"))
         self.assertNotIn(f"- {TEXT} ", self.get(f"archive/decayed/{name}"))
 
-    def test_the_notice_of_a_new_line_keeps_the_guard_too(self) -> None:
+    def test_the_notice_of_a_new_line_offers_no_text_that_loses_a_word(self) -> None:
         self.seed(pitfall(triggers="--include"))
         text = "A star that hits no file ends the whole command line"
         out = self.ok("pitfall", "--triggers=--include", "--evidence", self.SAID, text)
         merge = out.split("One lesson: juno ")[1].split("; two lessons")[0]
-        self.ok(*shlex.split(merge.replace("--evidence E", f"--evidence '{self.SAID}'")))
+        self.assertIn('"<line 1 of these with its pattern, and what the others add>"', merge)
         self.assertEqual(live(self.get("pitfalls.md"), self.cfg), [TEXT])
-        self.assertEqual(len(self.get("pitfalls.md").splitlines()), 1)
+        self.assertEqual(len(self.get("pitfalls.md").splitlines()), 2)
 
     def test_with_two_guards_no_command_removes_one(self) -> None:
-        self.seed(pitfall(LONGER, guard="--exclude="), pitfall())
+        self.seed(pitfall(TWIN, guard="--exclude="), pitfall())
         text = doctor_pitfalls.checks(self.get("pitfalls.md"))[0][2]
         out = self.ok("consolidate", "pitfalls.md")
         for shown in (text, out):
@@ -344,9 +355,10 @@ class Advice(WriteCase):
         self.assertEqual(dupcand.keeper([plain, pitfall(guard="(broken")]), (None, False))
 
     def test_a_group_never_joins_two_lines_that_are_kept_apart(self) -> None:
-        a = pitfall("alpha bravo charlie delta echo foxtrot", guard="")
-        b = pitfall("alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo", guard="")
-        c = pitfall("golf hotel india juliet kilo", guard="")
+        b, a, c = (
+            pitfall(f"The export job stops above ten rows{more}", guard="")
+            for more in ("", ", because the disk fills", ", because the queue stops")
+        )
         items = list(enumerate((a, b, c), 1))
         self.assertTrue(dupcand.same_lines(b, c))
         self.assertFalse(dupcand.same_lines(a, c))

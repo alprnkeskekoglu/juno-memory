@@ -21,6 +21,8 @@ ZSH_B = (
     "An unquoted echo == separator in zsh fails with equals expansion; quote the separator "
     "or use printf instead."
 )
+ZSH_TWIN = ZSH_A.replace("expands an unquoted", "always expands unquoted").rstrip(".")
+ZSH_LONG = f"{ZSH_TWIN}, because the shell stops."
 ZSH_ERR = "(eval):1: == not found"
 
 # The five distinct lines that were in the real pitfalls.md next to the pairs.
@@ -47,43 +49,27 @@ class Near(unittest.TestCase):
     def test_paraphrase_with_shared_words_is_near(self) -> None:
         self.assertTrue(pitfalldup.near_text(ZSH_A, ZSH_B))
 
-    def test_same_error_evidence_is_a_signal(self) -> None:
-        self.assertFalse(pitfalldup.near_text(CLAUDE_A, ZSH_A))
-        self.assertTrue(pitfalldup.same_error(f"{CLAUDE_ERR}; foo", f"x; {CLAUDE_ERR}"))
-        self.assertTrue(pitfalldup.same_error(ZSH_ERR, f"zsh said {ZSH_ERR}"))
-
-    def test_short_or_unrelated_evidence_is_not_error_evidence(self) -> None:
-        self.assertFalse(pitfalldup.same_error("src/money.py", "src/money.py"))
-        self.assertFalse(pitfalldup.same_error("Ran 1047 tests OK", "Ran 1047 tests OK"))
-        self.assertFalse(pitfalldup.same_error(ZSH_ERR, CLAUDE_ERR))
-
     def test_distinct_real_pitfalls_stay_separate(self) -> None:
         for a, b in itertools.combinations([*REAL_OTHERS, CLAUDE_A, ZSH_A], 2):
             self.assertFalse(pitfalldup.near_text(a, b), (a, b))
 
-    def test_find_by_text_or_evidence(self) -> None:
+    def test_find_by_the_words_never_by_the_evidence(self) -> None:
         lines = ["# Pitfalls", "", line(REAL_OTHERS[0]), line(ZSH_A, evidence=ZSH_ERR)]
-        self.assertEqual(dupcand.find(lines, ZSH_B, [], "other ev"), 3)
-        reworded = "An unquoted separator is expanded to a command path"
-        self.assertFalse(pitfalldup.near_text(ZSH_A, reworded))
-        self.assertEqual(dupcand.find(lines, reworded, [], ZSH_ERR), 3)
-        self.assertIsNone(dupcand.find(lines, reworded, [], "other ev"))
-
-    def test_the_same_evidence_does_not_join_lessons_with_nothing_in_common(self) -> None:
-        other = "Run the deploy script with elevated rights"
-        self.assertIsNone(dupcand.find([line(ZSH_A, evidence=ZSH_ERR)], other, [], ZSH_ERR))
-        said = "this is the first typed prompt"  # one prompt, or one result, can prove two lessons
-        rows = [line("Name the namespace of a pod", "pods", said)]
-        self.assertIsNone(dupcand.find(rows, "Print the pod after the start", ["pods"], said))
+        self.assertEqual(dupcand.find(lines, ZSH_TWIN), 3)
+        self.assertEqual(dupcand.find(lines, ZSH_LONG), 3)
+        self.assertIsNone(dupcand.find(lines, ZSH_TWIN, skip=(3,)))
+        self.assertIsNone(dupcand.find(lines, ZSH_B))  # reworded: somebody's to judge
 
 
 class Merge(unittest.TestCase):
     def test_longer_text_wins_triggers_union_date_and_segment_updated(self) -> None:
         old = line(ZSH_A, "zsh, echo", ZSH_ERR)
-        new = pitfalldup.merge(old, ZSH_B, ["echo", "printf"], "other ev", "ffff0000", "2026-11-11")
+        new = pitfalldup.merge(
+            old, ZSH_LONG, ["echo", "printf"], "other ev", "ffff0000", "2026-11-11"
+        )
         found = topics.pitfall_line(new)
         assert found is not None
-        self.assertEqual(found["text"], ZSH_B)
+        self.assertEqual(found["text"], ZSH_LONG)
         self.assertEqual(found["triggers"], ["zsh", "echo", "printf"])
         self.assertEqual(found["date"], "2026-11-11")
         self.assertIn("segment ffff0000", new)
@@ -117,11 +103,11 @@ class Pairs(unittest.TestCase):
                 line(ZSH_A, evidence=ZSH_ERR),
                 line(REAL_OTHERS[1]),
                 line(CLAUDE_A, evidence=CLAUDE_ERR),
-                line(ZSH_B, evidence="other"),
+                line(ZSH_TWIN, evidence="other"),
                 line(CLAUDE_B, evidence=CLAUDE_ERR),
             ]
         )
-        self.assertEqual(dupcand.pairs(text), [(4, 7), (6, 8)])
+        self.assertEqual(dupcand.pairs(text), [(4, 7)])
 
     def test_real_distinct_lines_have_no_pairs(self) -> None:
         text = "\n".join(

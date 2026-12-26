@@ -249,7 +249,8 @@ def gotchas_cuts(
             continue
         items = [(n, x) for n, x in enumerate(body.splitlines(), 1) if x.startswith("- ")]
         cut = packfit.cut_lines(view, caps, name, "Gotchas")
-        found[name] = (len(cut), bool(consolidate.near_groups(items, preset)), ranked)
+        near = (consolidate.near_groups(items, preset, listed=x) for x in (False, True))
+        found[name] = (len(cut), any(near), ranked)
     return found
 
 

@@ -14,7 +14,7 @@ The counts over labelled lines are in tests/test_doubt.py."""
 
 import re
 from collections import Counter
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable
 
 from juno.core import cmdseq, correctioncue, fold
 
@@ -48,32 +48,6 @@ OPPOSITES = frozenset(
         "acik/kapali aktif/pasif zorunlu/opsiyonel dogru/yanlis senkron/asenkron"
     ).split()
 )
-# Words that say when or where a line holds. Two lines that differ in one can both be true, so they
-# are no dispute, but they are two lines (`differ`). Each group: its sides, `/` between them.
-QUALIFIERS = {
-    "none": (
-        "before/after",
-        "production prod live/staging stage/development dev/local/sandbox/canary",
-        "local/remote",
-        "first/last",
-        "minimum min/maximum max",
-        "only/unless except",
-    ),
-    "tr": (
-        "once oncesi oncesinde onceden/sonra sonrasi sonrasinda sonradan",
-        "canli canlida canliya canlidan/test testte teste testten/yerel yerelde",
-        "ilk/son",
-    ),
-}
-SIDES = {
-    language: [
-        {word: n for n, side in enumerate(group.split("/")) for word in side.split()}
-        for group in groups
-    ]
-    for language, groups in QUALIFIERS.items()
-}
-SIDES["none"] += [{word: n for n, word in enumerate(sorted(pair))} for pair in OPPOSITES]
-VERSION_RE = re.compile(r"v?\d[\w.:%-]*$")
 # Folded Turkish verbs: gerekmez, calisamaz, gerekmiyor and their positive forms to one stem.
 TR_NOT_RE = re.compile(r"(?<=\w\w)(?:y?[ae])?(?:m[ae]z|m[iu]yor)(?:l[ae]r)?$")
 TR_IS_RE = re.compile(r"(?<=\w\w\w)(?:y?[ae]bil)?(?:[iuae]?r|[iu]yor)(?:l[ae]r)?$")
@@ -146,66 +120,6 @@ def disputes(new: str, old: str, preset: str, stopwords: Collection[str] = ()) -
     if value(x) and value(y):
         return not (names_subject(new, x, preset) or names_subject(old, y, preset))
     return frozenset((x, y)) in OPPOSITES
-
-
-def differ(a: str, b: str, preset: str) -> bool:
-    """Whether two lines, however alike, are about different cases: other numbers or versions, the
-    other of two opposites, another place or time (`QUALIFIERS`), a word that only one of
-    them negates ("X, not Y" and "Y, not X"). What one line only adds is no difference."""
-    language = "tr" if "tr" in (fold.stem_preset(a, preset), fold.stem_preset(b, preset)) else ""
-    one, two = ([w for w in words(t, preset) if w not in FILLER] for t in (a, b))
-    no_one, no_two = (Counter(negated_words(t, language)) for t in (one, two))
-    if says(two, no_one - no_two) or says(one, no_two - no_one):
-        return True
-    if language and forbids_other(a, b):
-        return True
-    sides = SIDES["none"] + (SIDES["tr"] if language else [])
-    if any(
-        not in_order([g[w] for w in one if w in g], [g[w] for w in two if w in g]) for g in sides
-    ):
-        return True
-    numbers = NUMBERS if language else NUMBERS - {"on"}
-    x, y = ([w for w in t if VERSION_RE.match(w) or w in numbers] for t in (one, two))
-    return not in_order(x, y)
-
-
-def forbids_other(a: str, b: str) -> bool:
-    """Whether a Turkish verb of one text stands negated in the other: calistir and calistirma,
-    yapilmali and yapilmamali, kullanacak and kullanmayacak. Alone, `calistirma` may be a noun."""
-    one, two = (set(fold.WORD_RE.findall(fold.fold(text, "tr"))) for text in (a, b))
-    return bool(without_ma(one - two) & {w.replace("t", "d") for w in two - one}) or bool(
-        without_ma(two - one) & {w.replace("t", "d") for w in one - two}
-    )
-
-
-def without_ma(found: Iterable[str]) -> set[str]:
-    """Each word with one `ma` or `me` taken out, `t` written `d` (calisti, calismadi)."""
-    return {
-        (w[: at.start()] + w[at.end() - cut :]).replace("t", "d")
-        for w in found
-        for at in re.finditer("m[ae]y?", w)
-        if at.start() > 1
-        for cut in ((0, 1) if at[0].endswith("y") else (0,))
-    }
-
-
-def negated_words(found: list[str], language: str) -> list[str]:
-    """The word each negation belongs to: the next one, in Turkish the one before."""
-    step = -1 if language else 1
-    padded = ["", *found, ""]
-    return [padded[i + step] for i, w in enumerate(padded) if w == NOT and padded[i + step]]
-
-
-def says(found: list[str], negated: Iterable[str]) -> bool:
-    """Whether a text has one of the words the other one negates; endings may differ."""
-    return any(w.startswith(n) or (len(w) > 2 and n.startswith(w)) for n in negated for w in found)
-
-
-def in_order(a: Sequence[object], b: Sequence[object]) -> bool:
-    """Whether the shorter sequence is a part of the longer one, in its order."""
-    short, long = sorted((a, b), key=len)
-    rest = iter(long)
-    return all(any(x == y for y in rest) for x in short)
 
 
 def pieces(text: str) -> list[list[str]]:

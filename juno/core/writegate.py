@@ -48,23 +48,19 @@ def check_line(text: str, label: str, limit: int = LINE_MAX) -> None:
 
 
 def duplicate(lines: list[str], text: str, preset: str) -> tuple[int, bool] | None:
-    """(index, exact) of the line that says the same. A near one is no duplicate when it negates
-    what the other says or names the opposite: replacing it would turn the fact around."""
-    import difflib
-
-    from juno.core import doubt  # late: only a write pays for it
+    """(index, exact) of the line that says the same (`sameline`); the first equal one, else the
+    first that differs only by a reason."""
+    from juno.core import sameline  # late: only a write pays for it
 
     wanted = fold.fold(text, preset)
-    best: tuple[int, bool] | None = None
-    top = 0.0
+    longer: int | None = None
     for index, line in enumerate(lines):
-        have = fold.fold(line, preset)
-        if have == wanted:
-            return index, True
-        ratio = difflib.SequenceMatcher(None, have, wanted, autojunk=False).ratio()
-        if ratio >= NEAR_RATIO and ratio > top and not doubt.differ(line, text, preset):
-            best, top = (index, False), ratio
-    return best
+        found = sameline.compare(line, text, preset)
+        if found == "equal":
+            return index, fold.fold(line, preset) == wanted
+        if found and longer is None:
+            longer = index
+    return None if longer is None else (longer, False)
 
 
 def hunks(old: str, new: str) -> list[Hunk]:
@@ -155,6 +151,22 @@ def core_text(line: str) -> str:
     return re.sub(r"\s*\([^()]*\)$", "", first).strip()
 
 
+SOURCE_RE = re.compile(r"(?:; segment [0-9a-f]{8}|\(user [^()]*, \d{4}-\d{2}-\d{2})\)(?=\.?$)")
+
+
+def claim(line: str) -> str:
+    """What the line says, without the fields and the source in brackets that Juno put after it; the
+    source may hold brackets itself. `(on staging)` is part of the claim."""
+    text = line.removeprefix("- ").split(" · ")[0].strip()
+    end = SOURCE_RE.search(text)
+    depth = 0
+    for at in range(end.end() - 1 if end else -1, -1, -1):
+        depth += (text[at] == ")") - (text[at] == "(")
+        if not depth:
+            return text[:at].rstrip()
+    return text
+
+
 def join(lines: list[str]) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
@@ -180,10 +192,13 @@ def add_item(
             len(lines),
         )
     items = [i for i in range(start, end) if lines[i].startswith("- ") and not mask[i]]
-    found = duplicate([core_text(lines[i]) for i in items], core_text(line), preset)
+    found = duplicate([claim(lines[i]) for i in items], claim(line), preset)
     if found:
+        from juno.core import sameline
+
         index, exact = found
-        if exact:
+        have = sameline.compare(claim(lines[items[index]]), claim(line), preset)
+        if exact or have == "old":  # the line there says all of it, and the reason too
             return text, "same"
         lines[items[index]] = line
         return join(lines), "updated"

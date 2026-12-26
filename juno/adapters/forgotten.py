@@ -4,6 +4,7 @@ it, `--archive` included."""
 
 import os
 import time
+from collections import Counter
 
 from juno import config
 from juno.adapters import fs, gate
@@ -72,3 +73,28 @@ def keep(
         refresh=refresh,
         model_check=False,
     )
+
+
+def replaced(
+    cfg: config.Config,
+    seg: Segment,
+    res: gate.Result,
+    old: str,
+    new: str,
+    evidence: str,
+    extra: dict[str, object] | None = None,
+    engine: bool = False,
+) -> list[str]:
+    """The bullets of `old` whose text the write `res` took out of the file, put in the archive as
+    `juno forget` does and undone with it. A line that only got another date or trigger is still
+    there."""
+    if not res.changed:
+        return []
+    before, after = ([x for x in text.splitlines() if x.startswith("- ")] for text in (old, new))
+    said = {writegate.claim(line) for line in after}
+    gone = [x for x in (Counter(before) - Counter(after)) if writegate.claim(x) not in said]
+    if gone:
+        tail = f" · replaced {time.strftime('%Y-%m-%d')} · from {res.rel} · {res.id}"
+        kept, hidden = [line + tail for line in gone], private(old)
+        keep(cfg, seg, "replace-archive", kept, evidence, res.id, extra, engine, not engine, hidden)
+    return gone

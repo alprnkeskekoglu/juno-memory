@@ -201,12 +201,8 @@ PITFALL = "- {} · triggers: {} · evidence · 2026-11-01\n"
 
 
 def twin_pitfalls(case: WriteCase) -> None:
-    from tests import test_pitfalldup as twins
-
-    case.put(
-        "pitfalls.md",
-        PITFALL.format(twins.CLAUDE_A, "claude, flags") + PITFALL.format(twins.CLAUDE_B, "claude"),
-    )
+    texts = ("Run claude -p with the prompt first", "Running claude -p with the prompt first")
+    case.put("pitfalls.md", "".join(PITFALL.format(text, "claude, flags") for text in texts))
 
 
 def synthetic_prompt(case: WriteCase) -> None:

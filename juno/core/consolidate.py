@@ -3,7 +3,7 @@
 import re
 from collections.abc import Collection
 
-from juno.core import dupcand, pitfalldup, writegate
+from juno.core import dupcand, pitfalldup, sameline, writegate
 from juno.core.errors import Refused
 
 MERGE_RE = re.compile(r"^(?P<rel>[^:\n]+\.md):(?P<nums>[1-9][0-9]{0,5}(?:,[1-9][0-9]{0,5})+)$")
@@ -29,36 +29,47 @@ def section_of(lines: list[str], index: int) -> str:
 
 
 def same_fact(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
-    """Whether two lines count as one: pitfall lines by the engine's own rule
-    (`dupcand.same_failure`), others by their words."""
+    """Whether two lines say the same, by the rule the engine merges by (`sameline`)."""
     if acked and dupcand.pair_key(dupcand.text_of(x), dupcand.text_of(y)) in acked:
         return False
     if pitfalldup.split(x) and pitfalldup.split(y):
         return dupcand.same_lines(x, y, preset)
+    return bool(sameline.compare(writegate.claim(x), writegate.claim(y), preset))
+
+
+def alike(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
+    """Whether two lines share most of their words, for a list a person reads. Pitfalls have their
+    own (`dupcand.groups`)."""
+    if kept_apart(x, y, preset, acked) or pitfalldup.split(x) or pitfalldup.split(y):
+        return False
     return pitfalldup.near_text(writegate.core_text(x), writegate.core_text(y), preset)
 
 
 def kept_apart(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
-    """Whether two lines may not share a group through a third one: said to be different, or two
-    pitfalls the engine does not call one."""
-    if acked and dupcand.pair_key(dupcand.text_of(x), dupcand.text_of(y)) in acked:
-        return True
-    both = pitfalldup.split(x) and pitfalldup.split(y)
-    return bool(both) and not dupcand.same_lines(x, y, preset)
+    """Whether a person said that the two are different lines."""
+    return bool(acked) and dupcand.pair_key(dupcand.text_of(x), dupcand.text_of(y)) in acked
 
 
 def near_groups(
-    items: list[tuple[int, str]], preset: str, acked: Collection[dupcand.Pair] = ()
+    items: list[tuple[int, str]],
+    preset: str,
+    acked: Collection[dupcand.Pair] = (),
+    listed: bool = False,
 ) -> list[list[int]]:
-    """Groups (size 2+) of line numbers whose texts count as the same fact."""
+    """Groups (size 2+) of line numbers: lines that all say the same, or, `listed`, lines joined by
+    likeness (`alike`) for a person to read."""
     group = {n: [n] for n, _ in items}
     lines = dict(items)
+    near = alike if listed else same_fact
     for i, (a, x) in enumerate(items):
         for b, y in items[i + 1 :]:
             one, two = group[a], group[b]
-            if one is two or not same_fact(x, y, preset, acked):
+            if one is two or not near(x, y, preset, acked):
                 continue
-            if any(kept_apart(lines[m], lines[n], preset, acked) for m in one for n in two):
+            rest = [(lines[m], lines[n]) for m in one for n in two]
+            if any(kept_apart(*p, preset, acked) for p in rest) or not (
+                listed or all(same_fact(*p, preset, acked) for p in rest)
+            ):
                 continue
             joined = sorted([*one, *two])
             for n in joined:

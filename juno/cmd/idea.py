@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import forgotten, gate
 from juno.cmd import gateio, write
 from juno.core import writegate
 from juno.core.errors import CONFLICT, USAGE, Refused
@@ -61,7 +61,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         old = gate.read(cfg, rel)
         new = update(cfg, old, args, day) if old else create(cfg, seg.seg8, args, day)
         res = gate.commit(cfg, seg, "idea", rel, new, f"segment {seg.seg8}")
-    return gateio.report(res, "idea written to")
+        gone = forgotten.replaced(cfg, seg, res, old, new, f"segment {seg.seg8}")
+    return gateio.report(res, "idea written to", gone)
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
