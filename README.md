@@ -183,7 +183,7 @@ flowchart LR
     C -->|missing| R
     C --> D{privacy and injection scan:<br>secrets, ids, instructions<br>to the model}
     D -->|hit| R
-    D --> E{near-duplicate?}
+    D --> E{says the same?}
     E -->|yes| F[update the existing line]
     E -->|no| G{under the<br>session cap?}
     G -->|no| R
