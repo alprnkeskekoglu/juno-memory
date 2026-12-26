@@ -1,9 +1,10 @@
-from typing import Any
+from typing import Any, TypeGuard
 
-from juno.adapters import gate, procpool, store, vaultview
+from juno.adapters import gate, procpool, procrunio, store, triggervet, vaultview
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today
 from juno.core import (
     privacy,
+    procasks,
     procfmt,
     procids,
     procmatch,
@@ -24,6 +25,7 @@ MIN_STEPS, MAX_STEPS = 2, 12
 STEP_CHARS = (5, 200)
 TITLE_CHARS = (5, 80)
 MAX_TRIGGERS = 5
+MAX_ASKED = 3  # items that only bring phrases to a procedure that ran, per card
 
 
 def instructions(ctx: Ctx) -> list[str]:
@@ -49,13 +51,74 @@ def instructions(ctx: Ctx) -> list[str]:
         'Optional: "when" (one line, 20-200 chars: when the flow applies), "pitfalls" (0-5 '
         "lines: a failure this segment hit and the fix that worked), "
         '"verification" (0-3 lines: how to tell the flow worked). A flow under "Repeated flows" '
-        "ran in other sessions too: write it when it worked here, unless a procedure covers it."
+        "ran in other sessions too: write it when it worked here, unless a procedure covers it. "
+        '"asks" (optional, 0-4): how the user asked for this flow, 2-6 words each, copied word '
+        "for word from a typed user prompt in the language they typed; only words they would "
+        "use again to start it: no person names, ticket keys, paths or numbers. "
+        'For a procedure listed under "Ran clean in this segment" that the user started in words '
+        'its phrases lack, add an item with only {"slug", "asks"}, on top of the 1 above: nothing '
+        "else of it changes."
     ]
 
 
 def state(ctx: Ctx) -> str:
     names = [n[:-3] for n in list_md(ctx.cfg, "procedures")]
-    return "Procedure files: " + (", ".join(names) or "-")
+    found = "Procedure files: " + (", ".join(names) or "-")
+    clean = [slug for slug in procrunio.ran_clean(ctx.cfg, ctx.seg.sid) if slug in names]
+    if not clean:
+        return found
+    asks = {s: procfmt.asks_of(live_fields(ctx, s)) for s in clean}
+    shown = [s + (f" (phrases: {'; '.join(asks[s])})" if asks[s] else "") for s in clean]
+    return found + "\nRan clean in this segment: " + ", ".join(shown)
+
+
+def live_text(ctx: Ctx, slug: str) -> str:
+    """The procedure's text, `""` when it is missing, hidden, private or archived."""
+    rel = f"procedures/{slug}.md"
+    text = store.read_text(gate.vault_file(ctx.cfg, rel))
+    hidden = vaultfmt.hidden_reason(rel, text, vaultview.read_retired(ctx.cfg.state))
+    return "" if hidden else text
+
+
+def live_fields(ctx: Ctx, slug: str) -> vaultfmt.Fields:
+    return vaultfmt.parse_frontmatter(live_text(ctx, slug))[0]
+
+
+def phrases(ctx: Ctx, raw: object, old: list[str], slug: str) -> list[str]:
+    """`old` with the phrases the user typed in this segment (`procasks`, #132)."""
+    cfg = ctx.cfg
+    limits = procasks.Limits(
+        cfg.get_str("language", "preset"),
+        cfg.language_list("stopwords"),
+        triggervet.stoplist(cfg),
+        cfg.get_list("privacy", "names"),
+        cfg.privacy_prefixes(),
+    )
+    new = procasks.accepted(raw, list(ctx.seg.prompts.values()), limits)
+    return procasks.merged(old, new, procrunio.ask_counts(cfg, slug), limits.preset)
+
+
+def asks_only(item: object) -> TypeGuard[dict[str, Any]]:
+    return isinstance(item, dict) and "asks" in item and not item.get("steps")
+
+
+def place_asks(ctx: Ctx, item: dict[str, Any]) -> tuple[Placed | None, str | None]:
+    """New phrases for a procedure that ran clean in this segment; its steps, `updated` day and
+    earned state stay."""
+    slug = text_field(item.get("slug"))
+    if slug not in procrunio.ran_clean(ctx.cfg, ctx.seg.sid):
+        return None, "asks"
+    text = live_text(ctx, slug)
+    old = procfmt.asks_of(vaultfmt.parse_frontmatter(text)[0])
+    asks = phrases(ctx, item.get("asks"), old, slug)
+    if not text or asks == old:
+        return None, "asks"
+    new = writegate.with_field(text, "asks", procfmt.asks_value(asks))
+    try:
+        writegate.check_length(new, "procedure")
+    except Refused:
+        return None, "asks"
+    return Placed(f"procedures/{slug}.md", new, "procedure", notes=(slug,)), None
 
 
 def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
@@ -121,6 +184,7 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
         "when": when,
         "pitfalls": pitfalls,
         "checks": checks,
+        "asks": item.get("asks"),
         "ids": ids,
     }
 
@@ -161,14 +225,16 @@ def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
         when = gate.scan_line(cfg, found["when"], "when", 200) if found["when"] else ""
         pitfalls = [gate.scan_line(cfg, v, "pitfall", 200) for v in found["pitfalls"]]
         checks = [gate.scan_line(cfg, v, "verify", 200) for v in found["checks"]]
-        origin, was, pinned = procfmt.kept(vaultfmt.parse_frontmatter(old)[0] if old else {})
+        fields = vaultfmt.parse_frontmatter(old)[0] if old else {}
+        origin, was, pinned = procfmt.kept(fields)
+        asks = phrases(ctx, found.get("asks"), procfmt.asks_of(fields), found["slug"])
         ids = found.get("ids") or {}
         ran = [procids.restore(v, ids) for v in steps], [procids.restore(v, ids) for v in checks]
         now = "test" if procverify.tested(*ran, ctx.commands) else "none"
         text = procfmt.procedure_text(
             title, today(), ctx.seg.seg8, steps, found["triggers"], found["repos"],
             origin=origin, verified=procfmt.rewritten(was, now),
-            when=when, pitfalls=pitfalls, checks=checks, pinned=pinned,
+            when=when, pitfalls=pitfalls, checks=checks, pinned=pinned, asks=asks,
         )  # fmt: skip
         writegate.check_length(text, "procedure")
     except Refused:
@@ -180,11 +246,22 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
     items = as_list(data.get(KEY))
     if not items:
         return [], {}
-    problem, found = check(ctx, items[0])
-    placed = None
-    if not problem:
-        placed, problem = place(ctx, found)
-    return [placed] if placed else [], {problem: 1} if problem else {}
+    out: list[Placed] = []
+    dropped: dict[str, int] = {}
+    whole = [item for item in items if not asks_only(item)][:1]
+    for item in [*whole, *[item for item in items if asks_only(item)][:MAX_ASKED]]:
+        placed: Placed | None = None
+        if asks_only(item):
+            placed, problem = place_asks(ctx, item)
+        else:
+            problem, found = check(ctx, item)
+            if not problem:
+                placed, problem = place(ctx, found)
+        if placed and placed.rel not in {p.rel for p in out}:
+            out.append(placed)
+        if problem:
+            dropped[problem] = dropped.get(problem, 0) + 1
+    return out, dropped
 
 
 def write(ctx: Ctx, placed: list[Placed]) -> None:

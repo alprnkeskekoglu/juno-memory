@@ -102,7 +102,12 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
         ledgerio.record(cfg, seg, {"ev": "learn_cmd", "pid": payload.get("prompt_id")})
     if prompts.invoked_skill(prompt):
         ledgerio.record(cfg, seg, {"ev": "proc_used", "slug": prompts.invoked_skill(prompt)})
-    if prompts.is_synthetic(prompt):
+    command = prompts.typed_command(prompt)
+    synthetic = prompts.is_synthetic(prompt)
+    if command:
+        turn = seg.turns + (not synthetic)  # a typed one is part of the turn recorded below
+        ledgerio.record(cfg, seg, {"ev": "skill", "name": command, "by": "user", "turn": turn})
+    if synthetic:
         status.update(cfg, seg)
         head = "\n\n".join(t for t in (pins, drift) if t)
         return output(cfg, "UserPromptSubmit", head) if head else None

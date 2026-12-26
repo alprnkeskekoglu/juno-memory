@@ -480,12 +480,14 @@ def runs_checks(cfg: config.Config) -> list[Check]:
 
 
 def review_checks(cfg: config.Config) -> list[Check]:
-    from juno.adapters import procrunio
+    from juno.adapters import proccurator, procrunio
 
     missing = procrunio.meta(cfg).get("missing") or {}
-    return doctor_learning.review_checks(
-        sorted(procrunio.reviewing(cfg))
-    ) + doctor_learning.missing_checks({str(k): list(v) for k, v in missing.items()})
+    return [
+        *doctor_learning.review_checks(sorted(procrunio.reviewing(cfg))),
+        *doctor_learning.propose_checks(proccurator.current(cfg).propose),
+        *doctor_learning.missing_checks({str(k): list(v) for k, v in missing.items()}),
+    ]
 
 
 def literal_id_checks(cfg: config.Config) -> list[Check]:

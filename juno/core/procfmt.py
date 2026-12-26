@@ -3,16 +3,19 @@
 `origin` says where it was learned (`session`, `notes`, `web <url>`, `folder <path>`) and
 `verified` how sure Juno is that it works (`test`, `user`, `none`). `origin` stays out of a file
 the card run writes; the card run always writes `verified` (`test` when a check passed, else
-`none`). Exported skills key off `verified`.
+`none`). Exported skills key off `verified`. `asks` holds up to four phrases the user typed to
+start the flow (`core/procasks.py`, #132).
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 ORIGINS = ("session", "notes", "web", "folder")
 VERIFIED = ("test", "user", "none")
 WHEN_CHARS = (20, 200)
 MAX_PITFALLS, MAX_CHECKS = 5, 3
+MAX_ASKS, ASK_CHARS = 4, 60
+ASK_DROP_RE = re.compile('["`\\\\\\x00-\\x1f\\x7f-\\x9f\u201c\u201d\u2028\u2029]')
 HEADING_RE = re.compile(r"^##\s+(\w+)", re.M)
 
 
@@ -29,12 +32,15 @@ def procedure_text(
     pitfalls: list[str] | None = None,
     checks: list[str] | None = None,
     pinned: bool = False,
+    asks: list[str] | None = None,
 ) -> str:
     """A legacy file (no `when`, pitfalls or checks) keeps its bare numbered list, so a card run
     that rewrites one changes nothing else."""
     fields = {"title": title, "updated": day, "source": sid8}
     if when:
         fields["when"] = when
+    if asks:
+        fields["asks"] = asks_value(asks)
     if origin:
         fields["origin"] = origin
     if verified:
@@ -55,6 +61,19 @@ def procedure_text(
     if checks:
         parts.append("## Verification\n\n" + "".join(f"- {c}\n" for c in checks))
     return "\n".join(parts)
+
+
+def asks_value(asks: Sequence[str]) -> str:
+    return f"[{', '.join(asks)}]"
+
+
+def asks_of(fields: Mapping[str, object]) -> list[str]:
+    """The phrases of the front matter. A hand-written one is held to what may stand in a quoted
+    description: one line, no quote marks or backslashes, at most `ASK_CHARS`."""
+    raw = fields.get("asks")
+    items = raw if isinstance(raw, list) else str(raw or "").strip("[]").split(",")
+    found = [" ".join(ASK_DROP_RE.sub(" ", str(v)).split()) for v in items]
+    return [f for f in found if f and len(f) <= ASK_CHARS][:MAX_ASKS]
 
 
 def section(body: str, name: str) -> list[str]:

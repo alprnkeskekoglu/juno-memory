@@ -8,8 +8,9 @@ so `juno undo --run <id>` restores all of it. Archiving is the only vault write;
 [nosave] or private segment), and runs under the vault lock.
 
 Signals that keep a procedure alive besides its `updated` day and tracked runs: its last trigger
-fire (`firesio`), the curator's first pass (so an old vault is not archived on day one), and a
-restore, by `juno undo --run` or `juno procedures restore` (so it is not archived again).
+fire (`firesio`; not one in a segment whose run another skill led), the curator's first pass (so
+an old vault is not archived on day one), and a restore, by `juno undo --run` or
+`juno procedures restore` (so it is not archived again).
 """
 
 import datetime
@@ -20,7 +21,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import firesio, fs, gate, procrunio, store, vaultview
-from juno.core import autonomy, proccurate, skillfmt, topics, vaultfmt, writegate
+from juno.core import autonomy, proccurate, procrun, skillfmt, topics, vaultfmt, writegate
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -38,6 +39,7 @@ def limits(cfg: config.Config) -> proccurate.Limits:
         max_active=get("procedures", "max_active"),
         retire_runs=get("procedures", "retire_runs"),
         review_fails=get("procedures", "review_fails"),
+        led_runs=get("procedures", "led_archive_runs"),
     )
 
 
@@ -63,11 +65,19 @@ def active(cfg: config.Config) -> list[tuple[proccurate.Proc, str]]:
 def floors(cfg: config.Config, info: dict[str, Any], slugs: list[str]) -> dict[str, float]:
     first = float(info.get("first") or 0)
     restored = info.get("restored") or {}
+    led = {
+        (slug, str(run.get("sid")))
+        for slug, runs in procrunio.load(cfg).items()
+        for run in runs
+        if run.get("outcome") == procrun.LED
+    }
     fired: dict[str, float] = {}
     for row in firesio.rows(cfg):
         name = str(row["name"])
         if name.startswith(topics.PROCEDURE_PREFIX) and not row.get("weak"):
             slug = name[len(topics.PROCEDURE_PREFIX) :]
+            if (slug, str(row.get("sid"))) in led:
+                continue  # another skill ran the steps there: the fire is no use of it either
             fired[slug] = max(fired.get(slug, 0.0), float(row["t"]))
     return {s: max(first, float(restored.get(s) or 0), fired.get(s, 0.0)) for s in slugs}
 
@@ -78,7 +88,8 @@ def current(cfg: config.Config, now: float | None = None) -> proccurate.Plan:
     since = {str(k): float(v) for k, v in (info.get("review_since") or {}).items()}
     lows = floors(cfg, info, [p.slug for p in found])
     stamp = now or time.time()
-    return proccurate.plan(found, procrunio.load(cfg), since, stamp, limits(cfg), lows)
+    clean = procrunio.last_ok(cfg)
+    return proccurate.plan(found, procrunio.load(cfg), since, stamp, limits(cfg), lows, clean)
 
 
 def stale(cfg: config.Config) -> frozenset[str]:

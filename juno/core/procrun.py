@@ -9,7 +9,9 @@ not Juno's own verbs), with the grounding a new procedure gets (`procverify`):
   something else, so the run says nothing about the procedure (#73). Like `unused` it neither
   earns nor counts for review, and it is the first row dropped and never a sign of use;
 - `repaired`: a step broke and a different command fixed it, so the text is wrong; the run
-  neither earns nor counts for review, and the card run is told the fix.
+  neither earns nor counts for review, and the card run is told the fix;
+- `led`: another skill ran the steps (`core/proccredit.py`, #130). It neither earns nor counts
+  as use, and the row names the skill.
 A run counts once per segment; a later card of the segment never turns ok or failed into unused.
 """
 
@@ -25,6 +27,9 @@ STEP_RE = re.compile(r"^\d+\.\s+(.+)$", re.M)
 STEPS_RE = re.compile(r"^##\s+Steps\s*$(.*?)(?=^##\s|\Z)", re.M | re.S | re.I)
 JUDGED = ("ok", "failed")
 IRRELEVANT = "irrelevant"
+LED = "led"
+NOISE = (IRRELEVANT, "unused", LED)  # what a full window drops first, in this order
+NO_USE = (IRRELEVANT, LED)  # rows that are no sign of use for the curator
 KEEP = 10
 
 
@@ -75,6 +80,15 @@ def last_run(step: str, commands: Sequence[Run]) -> Command | None:
     return None
 
 
+def followed(
+    steps: Sequence[str], commands: Sequence[Run], min_grounded: int = 2, share: float = 0.5
+) -> bool:
+    """The steps that ran meet the same bar as a new procedure."""
+    counted = ran(commands)
+    hit = sum(1 for s in steps if last_run(s, counted))
+    return bool(hit) and hit >= min(min_grounded, len(steps)) and hit >= share * len(steps)
+
+
 def outcome(
     steps: Sequence[str],
     checks: Sequence[str],
@@ -85,14 +99,10 @@ def outcome(
     """`failed` when a step or check that ran last failed; `ok` when the steps that ran meet the
     same bar as a new procedure; else `unused`."""
     counted = ran(commands)
-    step_runs = [last_run(s, counted) for s in steps]
-    runs = [r for r in [*step_runs, *(last_run(c, counted) for c in checks)] if r]
+    runs = [r for r in (last_run(s, counted) for s in [*steps, *checks]) if r]
     if any(failed for _, failed in runs):
         return "failed"
-    hit = sum(1 for r in step_runs if r)
-    if hit and hit >= min(min_grounded, len(steps)) and hit >= share * len(steps):
-        return "ok"
-    return "unused"
+    return "ok" if followed(steps, commands, min_grounded, share) else "unused"
 
 
 def touched(steps: Sequence[str], checks: Sequence[str], commands: Sequence[Run]) -> bool:
@@ -119,18 +129,21 @@ def repairs(steps: Sequence[str], commands: Sequence[Run]) -> list[tuple[int, st
 
 
 def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
-    """Add or replace this segment's run, newest last, at most KEEP; past KEEP the oldest
-    `irrelevant` rows go first, so noise never pushes out a judged run (and the earned state)."""
+    """Add or replace this segment's run, newest last, at most KEEP. Past KEEP the oldest
+    `irrelevant` row goes first, then the oldest `unused` and `led` one (even the new one), then
+    the oldest of the rest: a trigger nobody followed never pushes out a run that says something
+    (#72)."""
     old = next((r for r in runs if r.get("sid") == row["sid"]), None)
     if old and (
-        (old.get("outcome") in JUDGED and row["outcome"] == "unused")
+        (old.get("outcome") in JUDGED and row["outcome"] in ("unused", LED))
+        or (old.get("outcome") == LED and row["outcome"] == "unused")
         or row["outcome"] == IRRELEVANT
     ):
-        row = {**row, "outcome": old["outcome"], "sha": old.get("sha")}
+        row = {**old, **({"t": row["t"]} if "t" in row else {})}
     out = [*(r for r in runs if r.get("sid") != row["sid"]), row]
     while len(out) > KEEP:
-        noise = next((i for i, r in enumerate(out) if r.get("outcome") == IRRELEVANT), 0)
-        del out[noise]
+        spots = [i for kind in NOISE for i, r in enumerate(out) if r.get("outcome") == kind]
+        del out[spots[0] if spots else 0]
     return out
 
 
@@ -145,8 +158,20 @@ def review(runs: Sequence[Mapping[str, Any]], fails: int = 2, sha: str | None = 
 
 
 def earned(runs: Sequence[Mapping[str, Any]], sha: str) -> bool:
-    """A clean run of the current text: what lets an unverified procedure be model-invoked."""
-    return any(r.get("outcome") == "ok" and r.get("sha") == sha for r in runs)
+    """A clean run of the current text in the window. `procearn.standing` has the whole answer:
+    what the last clean run is worth after an edit, or once the window has dropped it."""
+    return any(
+        r.get("outcome") == "ok" and r.get("sha") == sha and not lapsed(r, runs[i + 1 :])
+        for i, r in enumerate(runs)
+    )
+
+
+def lapsed(ok: Mapping[str, Any], later: Sequence[Mapping[str, Any]]) -> bool:
+    """A clean run from before runs named their source (`src`, #130) counts until the next run
+    that has one and says something: who led the old one is unknown."""
+    if "src" in ok:
+        return False
+    return any("src" in r and r.get("outcome") in (*JUDGED, LED) for r in later)
 
 
 def checks_of(body: str) -> list[str]:

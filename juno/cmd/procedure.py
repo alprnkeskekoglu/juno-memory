@@ -11,6 +11,7 @@ from juno.core import (
     procids,
     procmatch,
     procverify,
+    skillfmt,
     topics,
     trigshape,
     vaultfmt,
@@ -20,8 +21,6 @@ from juno.core.errors import CAP, CONFLICT, FORMAT, LENGTH, Refused
 from juno.core.ledger import Segment
 
 MIN_STEPS, MAX_STEPS = 2, 12
-# the plugin's own skill names: an exported `juno-<slug>` skill must not read like one of them
-RESERVED = frozenset({"juno", "learn", "audit", "backlog", "research", "voice-import"})
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -83,7 +82,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     repos = [r.strip() for r in (args.repos or "").split(",") if r.strip()]
     if not all(topics.KNOWLEDGE_RE.match(r + ".md") for r in repos):
         raise Refused("--repos takes repo names, comma-separated", FORMAT)
-    if slug in RESERVED:
+    if slug in skillfmt.OWN_SKILLS:
         raise Refused(f"slug {slug} is reserved for one of Juno's own skills", FORMAT)
     origin, verified, warning = "", "", ""
     if args.learn:
@@ -108,12 +107,13 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     )
     rel = f"procedures/{slug}.md"
     old = store.read_text(gate.vault_file(cfg, rel))
-    was_origin, was, pinned = procfmt.kept(vaultfmt.parse_frontmatter(old)[0] if old else {})
+    had = vaultfmt.parse_frontmatter(old)[0] if old else {}
+    was_origin, was, pinned = procfmt.kept(had)
     if not args.learn:  # a plain update proves nothing new and takes nothing away
         origin, verified = was_origin, procfmt.rewritten(was, "")
     text = procfmt.procedure_text(
         title, write.today(), seg.seg8, steps, triggers, repos, origin, verified,
-        when, pitfalls, checks, pinned,
+        when, pitfalls, checks, pinned, procfmt.asks_of(had),
     )  # fmt: skip
     writegate.check_length(text, "procedure")
     with write.locked(cfg):
