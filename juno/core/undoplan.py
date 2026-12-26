@@ -117,6 +117,10 @@ def plan(rows: Sequence[Row], at: int, raw: str) -> str:
         if not isinstance(head, str):
             raise Conflict("left the vault with a later write", first_id(later[-1]))
         current = head
+    left = max((i for i, r in enumerate(later) if deletes(r)), default=len(later))
+    if raw and left + 1 < len(later) and later[left + 1].get("verb") != "undo":
+        # Its lines would go into another file of that name, under lines they never belonged to.
+        raise Conflict("left the vault and was made anew since", first_id(later[left + 1]))
     places = undotrace.Trace(rows).places(at, len(rows))
     again = later[0] if row.get("created") and later else None
     if stop := again or undotrace.blocker(mine, places, later):

@@ -70,6 +70,21 @@ class Order(Base):
             self.ok("undo", wid)
         self.assertEqual(self.raw(KNOW), data)
 
+    def test_a_line_does_not_come_back_into_a_file_made_anew(self) -> None:
+        text = f"{HEAD}{FACTS[0]}\n  but never on the replica\n"
+        self.put(KNOW, text)
+        was = ("--was", "but never on", "--evidence", QUOTE)
+        first = self.wid(self.ok("forget", f"{KNOW}:11", *was))
+        second = self.wid(self.forget())
+        fact = ("--topic", "app-batch", "--evidence", QUOTE, "A new fact here")
+        third = self.wid(self.ok("knowledge", "add", *fact))
+        code, out = self.juno("undo", first)
+        self.assertEqual((code, f"`juno undo {third}` first" in out), (2, True), out)
+        self.assertNotIn("replica", self.get(KNOW))
+        for wid in (third, first, second):
+            self.ok("undo", wid)
+        self.assertEqual(self.get(KNOW), text)
+
     def test_a_fact_added_between_two_undos_stays(self) -> None:
         self.put(KNOW, HEAD + "\n".join(FACTS[:2]) + "\n")
         first, second = self.forget_all(KNOW, FACTS[:2])
