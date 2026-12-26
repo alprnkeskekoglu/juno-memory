@@ -1,13 +1,11 @@
 import os
 
 from juno import config
-from juno.adapters import store
+from juno.adapters import emptyio, forgotten, store
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import write
 from juno.cmd.common import say
-from juno.core import notebody, writegate
-
-ARCHIVE = "archive/decayed/forgotten-{month}.md"
+from juno.core import notebody
 
 
 def archive_bodyless(cfg: config.Config, dry_run: bool) -> int:
@@ -22,18 +20,24 @@ def archive_bodyless(cfg: config.Config, dry_run: bool) -> int:
         say("notes: no body-less notes")
         return 0
     day = write.today()
-    archive = ARCHIVE.format(month=day[:7])
+    archive = forgotten.path_now()
     path = os.path.join(cfg.vault, *archive.split("/"))
     for rel, text in found.items():
         if dry_run:
             say(f"notes: would archive {rel}")
             continue
         note = os.path.join(cfg.vault, *rel.split("/"))
-        old = store.read_text(path) or "# Forgotten lines\n\n"
         line = notebody.archive_line("(no body line)", "archived", day, rel, None, text)
         store.backup(cfg, path)
-        store.write_text(path, writegate.join([*old.splitlines(), line]))
+        store.write_text(path, forgotten.appended(store.read_text(path), [line]))
         store.backup(cfg, note)
         os.unlink(note)
         say(f"notes: archived {rel} to {archive} (backup under {cfg.state}/backups)")
+    return 0
+
+
+def archive_empty(cfg: config.Config, dry_run: bool) -> int:
+    """`juno migrate --empty`: the schema 14 clean-up again, for a file emptied by hand since."""
+    if not emptyio.archive(cfg, say, dry_run):
+        say("empty: no empty knowledge or rule files")
     return 0

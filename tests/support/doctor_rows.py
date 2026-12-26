@@ -112,6 +112,35 @@ def noisy_pitfall(case: WriteCase) -> None:
     fires(case, topics.pitfall_name(PITFALL_TEXT), "dev-pipeline")
 
 
+def noisy_topic(case: WriteCase) -> None:
+    case.put(
+        "rules/topics/typed.md",
+        "# Rules: topic:typed\ntriggers: deploy, release-train\n\n"
+        "- 2026-01-01 · Keep the output short · src: unquoted\n",
+    )
+    fires(case, "topic-typed", "deploy", 600)
+
+
+def noisy_procedure(case: WriteCase) -> None:
+    case.put(
+        "procedures/ship.md",
+        "---\ntitle: Ship it\nupdated: 2026-01-01\nsource: abcd1234\n"
+        "triggers: [deploy, make release-train]\n---\n\n1. Run make\n2. Check it\n",
+    )
+    fires(case, "procedure-ship", "deploy")
+
+
+def full_threads(case: WriteCase) -> None:
+    lines = "".join(f"- [t{n}] question {n} · since 2026-12-01\n" for n in range(30))
+    case.put("threads.md", "# Threads\n\n" + lines)
+    case.juno("thread", "add", "--tag", "app", "some new open question here")
+
+
+def empty_files(case: WriteCase) -> None:
+    case.put("knowledge/app-old.md", "---\ntitle: x\ntriggers: [batch-run]\n---\n\n# app-old\n")
+    case.put("rules/topics/old.md", "# Rules: topic:old\ntriggers: alpha-x\n\n")
+
+
 def empty_handoff(case: WriteCase) -> None:
     case.put("handoffs/old-demo.md", "# Handoffs · old-demo\n")
 
@@ -292,7 +321,7 @@ EXTRA_ROWS = (
     ),
     Row(
         "noisy pitfall",
-        "juno fix pitfalls.md",
+        "juno fix {}",
         "topics",
         "narrow it: juno fix pitfalls.md",
         (
@@ -305,6 +334,44 @@ EXTRA_ROWS = (
             f"{PITFALL_TEXT} · triggers: --force-with-lease · {PITFALL_TAIL}",
         ),
         noisy_pitfall,
+    ),
+    Row(
+        "noisy rule topic",
+        "juno rule triggers",
+        "topics",
+        "narrow it: juno rule triggers",
+        (
+            *("rule", "triggers", "--scope", "topic:typed", "--set", "release-train"),
+            *("--quote", QUOTE),
+        ),
+        noisy_topic,
+    ),
+    Row(
+        "noisy procedure",
+        "juno fix {}",
+        "topics",
+        "narrow it: juno fix procedures/ship.md:5",
+        (
+            *("fix", "procedures/ship.md:5", "--was", "triggers: [deploy", "--evidence", QUOTE),
+            "triggers: [make release-train]",
+        ),
+        noisy_procedure,
+    ),
+    Row(
+        "threads full",
+        "juno thread close",
+        "threads",
+        "threads.md is full",
+        ("thread", "close", "--line", "3", "--was", "question 0", "--evidence", QUOTE),
+        full_threads,
+    ),
+    Row(
+        "empty files",
+        "juno migrate --empty",
+        "empty files",
+        "juno migrate --empty",
+        ("migrate", "--empty"),
+        empty_files,
     ),
     Row(
         "empty handoff",

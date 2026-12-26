@@ -29,7 +29,8 @@ def do_remove(cfg: config.Config, args: argparse.Namespace) -> int:
         write.match_quote(cfg, seg, quote, entry.text or entry.line)
         # a scoped file left without rules goes
         res = drop_source(cfg, seg, "remove", scope, text, entry, quote)
-        rulegate.keep(cfg, seg, res, "removed", args.index, entry, quote)
+        more = rulegate.left_file(cfg, scope.relpath, text, res.id)
+        rulegate.keep(cfg, seg, res, "removed", args.index, entry, quote, more)
         gone = not os.path.exists(vault_path(cfg, scope.relpath))
     ledgerio.record(cfg, seg, {"ev": "rule_removed", "scope": scope.name})
     print(f"Juno: rule removed from {scope.relpath}{rulegate.note(res)}:\n{entry.line}")

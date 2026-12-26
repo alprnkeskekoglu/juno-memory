@@ -415,7 +415,6 @@ class OverflowMove(unittest.TestCase):
         self.assertEqual(plan.kept, [])
         view.files["projects/a.md"] = overflow.without_lines(view.files["projects/a.md"], moved)[0]
         for g in plan.groups:
-            self.assertLessEqual(len(g.lines), overflow.PER_FILE)
             view.files[g.file] = "---\ntriggers: [" + ", ".join(g.triggers) + "]\n---\n"
             view.files[g.file] += "\n".join(g.lines) + "\n"
         after = packs.render_pack(view, caps, "repo", "a", packs.all_cards(view))

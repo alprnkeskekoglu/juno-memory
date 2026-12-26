@@ -6,6 +6,7 @@ import json
 import os
 import time
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 from juno import config
@@ -92,16 +93,23 @@ def top(
 
 
 def noisy(
-    cfg: config.Config, threshold: int, now: float | None = None, days: int = DAYS
+    cfg: config.Config,
+    threshold: int,
+    now: float | None = None,
+    days: int = DAYS,
+    keep: Callable[[dict[str, Any]], bool] | None = None,
 ) -> list[tuple[str, int, str]]:
     """Names fired more than `threshold` times in the window, with their most frequent trigger
-    ('' for rows written before triggers were logged)."""
+    ('' for rows written before triggers were logged). `keep` drops the rows that no longer speak
+    about the item (`core/firelive.py`); it is asked only about names over the threshold."""
     cutoff = (time.time() if now is None else now) - days * DAY
+    recent = [r for r in rows(cfg) if r["t"] >= cutoff]
+    if keep is not None:
+        every = Counter(r["name"] for r in recent)
+        recent = [r for r in recent if every[r["name"]] > threshold and keep(r)]
     counts: Counter[str] = Counter()
     triggers: dict[str, Counter[str]] = {}
-    for row in rows(cfg):
-        if row["t"] < cutoff:
-            continue
+    for row in recent:
         counts[row["name"]] += 1
         raw = row.get("trigger")
         if isinstance(raw, str):
@@ -109,14 +117,10 @@ def noisy(
     found: list[tuple[str, int, str]] = []
     for name, count in sorted(counts.items(), key=lambda p: (-p[1], p[0])):
         if count > threshold:
-            seen = triggers.get(name)
-            found.append(
-                (
-                    name,
-                    count,
-                    sorted(seen.items(), key=lambda p: (-p[1], p[0]))[0][0] if seen else "",
-                )
-            )
+            seen: Counter[str] = triggers.get(name, Counter())
+            # On a tie the plain word is the one to blame, and to drop.
+            top = min(seen, key=lambda t: (-seen[t], not trigshape.plain(t), t), default="")
+            found.append((name, count, top))
     return found
 
 

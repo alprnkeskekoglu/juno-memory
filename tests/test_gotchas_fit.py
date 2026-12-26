@@ -113,7 +113,12 @@ class Move(Base):
         moved = ["- Released on 2025-12-24 to staging · 2026-01-05", "- Plain note · 2026-01-09"]
         found = moved_provenance(profile, moved, "user abcd1234", "2026-12-04")
         self.assertEqual(
-            found, ("2026-01-05", "2026-02-01", ["repo:demo@abc1234", "user abcd1234"])
+            found,
+            {
+                "sources": "[repo:demo@abc1234, user abcd1234]",
+                "valid_from": "2026-01-05",
+                "verified": "2026-02-01",
+            },
         )
 
     def test_stale_line_numbers_and_bad_arguments_are_refused(self) -> None:

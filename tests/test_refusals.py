@@ -52,9 +52,11 @@ class Logged(Rows):
         )
         (row,) = self.rows()
         self.assertEqual(
-            {k: v for k, v in row.items() if k not in ("t", "reason")},
+            {k: v for k, v in row.items() if k not in ("t", "reason", "vault", "schema")},
             {"sid": self.sid, "verb": "knowledge add", "code": "evidence"},
         )
+        self.assertRegex(str(row["vault"]), r"^[0-9a-f]{8}$")
+        self.assertIsInstance(row["schema"], int)
         self.assertTrue(str(row["reason"]).startswith("evidence is"))
         self.assertLessEqual(len(str(row["reason"])), refusallog.REASON_CHARS)
         self.assertIsInstance(row["t"], float)

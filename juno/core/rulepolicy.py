@@ -154,7 +154,3 @@ def entry_at(text: str, relpath: str, index: int) -> RuleEntry:
     if not 1 <= index <= len(entries):
         raise Refused(f"{relpath} has no rule number {index}")
     return entries[index - 1]
-
-
-def has_rules(text: str) -> bool:
-    return any(line.startswith("- ") for line in text.splitlines())
