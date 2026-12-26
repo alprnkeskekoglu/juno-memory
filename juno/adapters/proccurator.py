@@ -111,11 +111,11 @@ def stale(cfg: config.Config) -> frozenset[str]:
 
 def touch(cfg: config.Config, slug: str, now: float | None = None) -> None:
     """A restore: the procedure starts a fresh signal and leaves review."""
-    info = procrunio.meta(cfg)
-    info.setdefault("restored", {})[slug] = round(now or time.time(), 3)
-    (info.get("review_since") or {}).pop(slug, None)
-    (info.get("archived") or {}).pop(slug, None)
-    procrunio.save(cfg, extra=info)
+    with procrunio.changing(cfg) as data:
+        info = data["meta"] = procrunio.meta_in(data)
+        info.setdefault("restored", {})[slug] = round(now or time.time(), 3)
+        (info.get("review_since") or {}).pop(slug, None)
+        (info.get("archived") or {}).pop(slug, None)
 
 
 def evidence(slug: str) -> str:

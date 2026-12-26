@@ -3,10 +3,12 @@
 `last_ok` lives outside the window of ten runs, so noise never pushes it out. It keeps the text's
 sha, a hash of its steps and its command skeleton: per step each command as its script folder and
 its words (`words_of`: the program and every plain word after it, so `npm run build` is not
-`npm run clean`), both hashed, since the state file holds no command text. One hash per command,
-not one of the whole, tells one changed step from two. The current text is compared with it:
-- the same steps, or the same commands in order (wording, flags, paths, numbers, `X=1`,
-  placeholders, a pitfall, `when`, triggers, `asks` may differ): still earned;
+`npm run clean`), both hashed, since the state file holds no command text, and the kinds of its
+flags that make it only look or do more (`core/cmdflags.py`). One hash per command, not one of
+the whole, tells one changed step from two. The current text is compared with it:
+- the same steps, or the same commands in order (wording, other flags, paths, numbers, `X=1`,
+  placeholders, a pitfall, `when`, triggers, `asks` may differ, and a `--dry-run` may come or a
+  `--force` go): still earned;
 - one step changed, added or removed: `provisional`, until a clean run earns it or a failed one
   breaks it;
 - more than one, or nothing to compare: it must be earned again.
@@ -19,11 +21,10 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from juno.core import cmdseq, procmatch, procrun, skillfmt
+from juno.core import cmdflags, cmdseq, procmatch, procrun, skillfmt
 
 Entry = dict[str, Any]  # t, sid, sha, src, steps, v, skeleton, bad, lapsed, was
-Unit = list[procmatch.Step]
-VERSION = 2  # of the skeleton; one hashed another way compares to nothing
+VERSION = 3  # of the skeleton; one hashed another way compares to nothing
 
 EARNED = "earned"
 PROVISIONAL = "provisional"
@@ -35,6 +36,15 @@ NEST = frozenset({"run", "exec", "compose"})  # the word that says what runs com
 FILE_RE = re.compile(r"[\w.~<>-]*/[\w./<>-]*\w|\b[\w-]{2,}\.[A-Za-z]\w{0,5}\b")
 NOT_PATHS = frozenset({"and/or", "either/or", "yes/no", "on/off", "his/her"})
 BAD_KEEP = 10
+
+
+class Command(NamedTuple):
+    folder: str  # hashed, "" when the command names none
+    words: str  # hashed
+    flags: cmdflags.Flags = cmdflags.Flags()
+
+
+Unit = list[Command]
 
 
 class Change(NamedTuple):
@@ -78,18 +88,30 @@ def words_of(tokens: Sequence[str], shape: str, prose: bool = False) -> str:
     return " ".join(found)
 
 
-def command_unit(tokens: list[str], shape: str, prose: bool = False) -> procmatch.Step:
-    return mark(procmatch.located(tokens, shape)[0]), mark(words_of(tokens, shape, prose))
+def command_unit(tokens: list[str], shape: str, prose: bool = False) -> Command:
+    folder = mark(procmatch.located(tokens, shape)[0])
+    return Command(folder, mark(words_of(tokens, shape, prose)), cmdflags.of(tokens))
+
+
+def removals(step: str) -> Unit:
+    """`rm` has no shape, since it says nothing about a flow, but what it removes does."""
+    parts = [t for code in procmatch.CODE_RE.findall(step) for t in cmdseq.parts(code)]
+    return [
+        Command("", mark("rm " + " ".join(a for a in t[1:] if a[0] != "-")), cmdflags.of(t))
+        for t in parts
+        if cmdseq.name_of(t[0]) == "rm"
+    ]
 
 
 def unit(step: str) -> Unit:
     """What one step runs, or the files a step without a command names."""
     prose = not procmatch.CODE_RE.search(step)
-    found = procmatch.step_tokens(procmatch.PLACEHOLDER_RE.sub("<p>", step))
-    if found:
-        return [command_unit(tokens, shape, prose) for tokens, shape in found]
+    step = procmatch.PLACEHOLDER_RE.sub("<p>", step)
+    units = [command_unit(tokens, shape, prose) for tokens, shape in procmatch.step_tokens(step)]
+    if units := units + removals(step):
+        return units
     files = {f.casefold() for f in FILE_RE.findall(step)} - NOT_PATHS
-    return [("", mark("files " + " ".join(sorted(files))))] if files else []
+    return [Command("", mark("files " + " ".join(sorted(files))))] if files else []
 
 
 def skeleton(steps: Sequence[str]) -> list[Unit]:
@@ -101,7 +123,10 @@ def entry(row: Mapping[str, Any], steps: Sequence[str] | None = None) -> Entry:
     out: Entry = {k: row[k] for k in ("t", "sid", "sha", "src") if k in row}
     if steps is not None:
         out |= {"steps": steps_sha(steps), "v": VERSION}
-        out["skeleton"] = [[list(s) for s in u] for u in skeleton(steps)]
+        out["skeleton"] = [
+            [[c.folder, c.words, c.flags.dry, sorted(c.flags.force)] for c in u]
+            for u in skeleton(steps)
+        ]
     return out
 
 
@@ -122,7 +147,13 @@ def stored(last: Mapping[str, Any]) -> list[Unit]:
     if not isinstance(raw, list) or last.get("v") != VERSION:
         return []
     try:
-        return [[(str(folder), str(shape)) for folder, shape in u] for u in raw]
+        return [
+            [
+                Command(str(folder), str(words), cmdflags.Flags(dry is True, frozenset(force)))
+                for folder, words, dry, force in u
+            ]
+            for u in raw
+        ]
     except TypeError, ValueError:
         return []
 
@@ -152,8 +183,13 @@ def edits[T](old: Sequence[T], new: Sequence[T], same: Callable[[T, T], bool]) -
     return out
 
 
-def same_unit(a: Unit, b: Unit) -> bool:
-    return len(a) == len(b) and all(map(procmatch.same_step, a, b, strict=True))
+def same_command(old: Command, new: Command) -> bool:
+    """The same words, and not riskier than it was."""
+    return procmatch.same_step(old[:2], new[:2]) and not cmdflags.riskier(old.flags, new.flags)
+
+
+def same_unit(old: Unit, new: Unit) -> bool:
+    return len(old) == len(new) and all(map(same_command, old, new, strict=True))
 
 
 def compare(last: Mapping[str, Any], steps: Sequence[str]) -> Change | None:
@@ -167,7 +203,7 @@ def compare(last: Mapping[str, Any], steps: Sequence[str]) -> Change | None:
     by_step = edits(old, [u for _, u in new], same_unit)
     # One step split in two, or two joined, runs the same commands: count those as well.
     flat = [(n, s) for n, u in new for s in u]
-    by_command = edits([s for u in old for s in u], [s for _, s in flat], procmatch.same_step)
+    by_command = edits([s for u in old for s in u], [s for _, s in flat], same_command)
     if len(by_command) < len(by_step):
         found, numbers = by_command, [n for n, _ in flat]
     else:
