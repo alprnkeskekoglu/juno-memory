@@ -1,0 +1,568 @@
+{
+ "notes": [
+  {
+   "path": "decisions/api-versions.md",
+   "text": "---\ntopic: api-versions\nupdated: 2026-02-18\nvalid_from: 2026-02-18\n---\n## Current\n\n- The version of the public interface is part of the path, one old version is served for a year (user pid00001, 2026-02-18)\n- Adding a field is not a new version (user pid00001, 2026-02-18)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/artifact-retention.md",
+   "text": "---\ntopic: artifact-retention\nupdated: 2026-07-10\nvalid_from: 2026-07-10\n---\n## Current\n\n- Build artifacts of a branch are deleted after 14 days, those of a release are kept for two years (user pid00001, 2026-07-10)\n\n## History\n- Keep everything for 90 days (user pid00001, 2026-02-02; superseded 2026-07-10)\n"
+  },
+  {
+   "path": "decisions/backup-retention.md",
+   "text": "---\ntopic: backup-retention\nupdated: 2026-09-15\nvalid_from: 2026-09-15\n---\n## Current\n\n- Nightly copies stay for ninety days, the first one of each month for a year; \"yedekler doksan gün dursun, sonra silinsin\" (user pid00001, 2026-09-15)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/database-choice.md",
+   "text": "---\ntopic: database-choice\nupdated: 2026-01-26\nvalid_from: 2026-01-26\n---\n## Current\n\n- PostgreSQL for services, SQLite for tools that run on one machine; no third database without a written reason (user pid00001, 2026-01-26)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/design-tokens.md",
+   "text": "---\ntopic: design-tokens\nupdated: 2026-03-16\nvalid_from: 2026-03-16\n---\n## Current\n\n- Colours, spacing and type sizes come from one token file; a raw colour value in a style sheet fails the check (user pid00001, 2026-03-16)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/error-message-tone.md",
+   "text": "---\ntopic: error-message-tone\nupdated: 2026-05-18\nvalid_from: 2026-05-18\n---\n## Current\n\n- An error message says what happened and what to do next, without 'please' and without codes (user pid00001, 2026-05-18)\n- It is written for the reader; \"hata metni hangi dilde olursa olsun kısa olsun\" (user pid00001, 2026-05-18)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/feature-flags.md",
+   "text": "---\ntopic: feature-flags\nupdated: 2026-06-30\nvalid_from: 2026-06-30\n---\n## Current\n\n- A feature flag gets an end date when it is created, at most one quarter ahead; the build warns after that date (user pid00001, 2026-06-30)\n- Old flags are removed, not switched on forever; \"bu anahtar sonsuza kadar açık kalmasın\" (user pid00001, 2026-06-30)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/focus-day.md",
+   "text": "---\ntopic: focus-day\nupdated: 2026-09-01\nvalid_from: 2026-09-01\n---\n## Current\n\n- Thursday has no internal meetings; customer calls are allowed (user pid00001, 2026-09-01)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/one-repository-per-service.md",
+   "text": "---\ntopic: one-repository-per-service\nupdated: 2026-01-19\nvalid_from: 2026-01-19\n---\n## Current\n\n- Each service keeps its own repository; shared code goes into a package with its own version (user pid00001, 2026-01-19)\n\n## History\n- Try a single repository for everything (user pid00001, 2025-11-03; superseded 2026-01-19)\n"
+  },
+  {
+   "path": "decisions/quiet-hours.md",
+   "text": "---\ntopic: quiet-hours\nupdated: 2026-03-20\nvalid_from: 2026-03-20\n---\n## Current\n\n- No push between 22:00 and 07:00 in the local time of the receiver; people switched all messages off after being woken up (user pid00001, 2026-03-20)\n- Login codes and outage alerts are exempt (user pid00001, 2026-03-20)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/release-tagging.md",
+   "text": "---\ntopic: release-tagging\nupdated: 2026-04-07\nvalid_from: 2026-04-07\n---\n## Current\n\n- Claude never creates a release tag; \"etiketi ben atarım, sen sadece hazırla\" (user pid00001, 2026-04-07)\n- Versions follow year.month.count (user pid00001, 2026-04-07)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/support-languages.md",
+   "text": "---\ntopic: support-languages\nupdated: 2026-08-03\nvalid_from: 2026-08-03\n---\n## Current\n\n- Support answers in the language of the customer for four languages, in English for the rest (user pid00001, 2026-08-03)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/test-data.md",
+   "text": "---\ntopic: test-data\nupdated: 2026-06-16\nvalid_from: 2026-06-16\n---\n## Current\n\n- Production data is never copied to a test system; test sets are generated (user pid00001, 2026-06-16)\n\n## History\n\n"
+  },
+  {
+   "path": "decisions/written-standup.md",
+   "text": "---\ntopic: written-standup\nupdated: 2026-05-04\nvalid_from: 2026-05-04\n---\n## Current\n\n- The daily standup is replaced by a written update before 10:00, because half of the team sat through things that did not touch them (user pid00001, 2026-05-04)\n- One live meeting a week remains, on Wednesday (user pid00001, 2026-05-04)\n\n## History\n\n"
+  },
+  {
+   "path": "handoffs/HLK-203.md",
+   "text": "## 2026-10-13 11:20 · HLK-203 · Attachment vanished · cfaa3fb7\nRepos: deskbell\nTickets: HLK-203\nA customer sent a 24 MB file and the agent saw no trace of it.\nThe queue now keeps the ticket and shows a line that a file was too big.\nNext: raise the limit to 50 MB after the storage change.\nLinks: [[deskbell]] (the gotcha about attachments)\nLearned: a silent drop costs more than a refusal\n"
+  },
+  {
+   "path": "handoffs/VNP-77.md",
+   "text": "## 2026-06-12 18:30 · VNP-77 · Blank map after network change · bf124f60\nRepos: lanternfish\nTickets: VNP-77\nFound the stuck request queue and rebuilt it on network change; tiles load again within a second.\nNext: release with the June version and watch the crash rate.\nLinks: [[lanternfish]] (the repo of the work)\nLearned: a dead connection does not report itself, it only stops answering\n"
+  },
+  {
+   "path": "handoffs/ZQT-418.md",
+   "text": "## 2026-05-22 17:40 · ZQT-418 · Limits per client group · c19d08ba\nRepos: tidegate\nTickets: ZQT-418\nMoved the limits out of the code into a file that is reloaded while running.\nStopped at the admin page: it still shows the compiled-in numbers. Next: read them from the running config.\nLinks: [[tidegate]] (the repo of the work)\nLearned: a broken limits file must never empty the running limits\n\n## 2026-05-25 12:05 · ZQT-418 · Admin page reads live limits · c3be6679\nRepos: tidegate\nTickets: ZQT-418\nThe admin page now asks the running process. Pull request is open, two reviews done.\nNext: merge after the freeze ends.\nLinks: [[tidegate]] (the repo of the work)\nLearned: none\n"
+  },
+  {
+   "path": "handoffs/ZQT-562.md",
+   "text": "## 2026-09-02 16:15 · ZQT-562 · Large headers refused · cffde15a\nRepos: tidegate, brasskey\nTickets: ZQT-562\nUsers in many groups got error 431 since the session header grew above 8 KB.\nRaised the header size limit to 16 KB as a stopgap and moved the group list out of the token.\nNext: put the limit back once all old tokens are gone.\nLinks: [[tidegate]] (where the limit is set)\n**Decision:** Keep the group list out of the token\nLearned: a token that grows with the user breaks at the proxy first\n"
+  },
+  {
+   "path": "handoffs/cogwheel.md",
+   "text": "## 2026-07-07 15:10 · - · Archive format compared · dbe537b1\nRepos: cogwheel\nTickets: -\nMeasured three packers on last week's output and settled on the new one; the reader handles both.\nNext: switch the release jobs in a separate change.\nLinks: [[cogwheel-archive-format]] (numbers)\nLearned: packing time matters more than size for branch builds\n\n## 2026-08-21 10:45 · - · Secrets in the log · d5b594a5\nRepos: cogwheel\nTickets: -\nA value read at run time was printed in clear. Declared it in the job file and replaced the value.\nNext: warn when a job reads an undeclared one.\nLinks: [[cogwheel-secret-masking]] (the rule)\nLearned: masking works on declared names only\n"
+  },
+  {
+   "path": "handoffs/coppermill.md",
+   "text": "## 2026-07-15 14:00 · - · Reminder schedule · f465281c\nRepos: coppermill\nTickets: -\nBuilt the three reminder steps and the pause for disputes.\nStopped before the suspension step; it needs a word from finance.\nNext: ask for the suspension text. User: \"askıya alınca müşteriye hangi mesaj gidiyor\".\nLinks: [[coppermill-payment-reminders]] (the days)\nLearned: none\n"
+  },
+  {
+   "path": "handoffs/lanternfish.md",
+   "text": "## 2026-09-17 09:50 · - · Links after login · a44a00c9\nRepos: lanternfish\nTickets: -\nThe remembered link survives the login and an app restart.\nNext: the same for links from a push message.\nLinks: [[lanternfish-deep-links]] (behaviour)\nLearned: keep the target until it was shown, not until it was read\n"
+  },
+  {
+   "path": "handoffs/larkpost.md",
+   "text": "## 2026-08-13 16:25 · - · Unsubscribe per category · dc278a84\nRepos: larkpost\nTickets: -\nOne link now covers one category. Kept a page where all categories can be changed at once.\nNext: tell support what the page looks like. User: \"bu ayar nereye yazılıyor, profile mı\".\nLinks: [[larkpost-unsubscribe]] (rules)\nLearned: none\n"
+  },
+  {
+   "path": "handoffs/misc.md",
+   "text": "## 2026-03-16 10:20 · - · Token file for colours · fb713a24\nRepos: -\nTickets: -\nCollected 43 different greys from three style sheets and reduced them to six.\nNext: replace the raw values, one screen at a time.\nLinks: [[design-tokens]] (the decision)\nLearned: nobody can tell greys apart below four percent\n\n## 2026-10-22 15:45 · - · Weekly report by script · f84708d0\nRepos: -\nTickets: -\nThe weekly report is put together by a script from closed tickets and merged work.\nNext: add the open risks by hand. User: \"rapor hangi klasöre yazılıyor\".\nLinks: [[weekly-report]] (the steps)\nLearned: a report nobody has to write gets sent\n"
+  },
+  {
+   "path": "handoffs/mossbank.md",
+   "text": "## 2026-08-26 13:35 · - · Partitions for the event table · db1e66f7\nRepos: mossbank\nTickets: -\nMoved the event table to daily partitions; the monthly report dropped from 9 minutes to 50 seconds.\nNext: refuse queries without a day filter for everyone, today only a warning.\nLinks: [[mossbank-partitions]] (threshold)\nLearned: analysts read the warning only when the query is refused\n"
+  },
+  {
+   "path": "handoffs/quillpress.md",
+   "text": "## 2026-06-29 17:05 · - · Watermark strength · f68dc669\nRepos: quillpress\nTickets: -\nTried four strengths on paper with the oldest office printer.\nNext: make the word on the watermark translatable.\nLinks: [[quillpress-watermark]] (chosen value)\nLearned: screen and paper need different values\n"
+  },
+  {
+   "path": "handoffs/reedpane.md",
+   "text": "## 2026-07-22 11:55 · - · Language tags in the sitemap · dc03d3be\nRepos: reedpane\nTickets: -\nThe sitemap step writes the tags for each translated page. Two pages pointed at a translation that did not exist; the step now fails on that.\nNext: the blog pages.\nLinks: [[reedpane-alternate-languages]] (rules)\nLearned: a tag must be mutual, one-sided ones are ignored\n"
+  },
+  {
+   "path": "knowledge/brasskey-key-rotation.md",
+   "text": "---\ntopic: brasskey-key-rotation\nrepos: [brasskey]\ntriggers: [rekey, key rotation]\nsources: [repo:brasskey]\nvalid_from: 2026-07-29\nverified: 2026-07-29\n---\n# Rotating the token keys\n\n- `scripts/rekey.sh` creates the next signing pair, publishes both public halves and drops the old one after 48 hours · src: repo:brasskey · 2026-07-29\n- Run it from the operations host only; it refuses to start when a previous run is unfinished · src: repo:brasskey · 2026-07-29\n\nLinks: [[brasskey]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/brasskey-lockout.md",
+   "text": "---\ntopic: brasskey-lockout\nrepos: [brasskey]\ntriggers: [lockout, failed login]\nsources: [repo:brasskey]\nvalid_from: 2026-06-24\nverified: 2026-06-24\n---\n# Account lockout\n\n- Five failed logins slow the next attempt down by 30 seconds; the account is never fully locked · src: repo:brasskey · 2026-06-24\n- A full lock let anyone shut out a known user on purpose · src: repo:brasskey · 2026-06-24\n\nLinks: [[brasskey]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/brasskey-service-accounts.md",
+   "text": "---\ntopic: brasskey-service-accounts\nrepos: [brasskey]\ntriggers: [service account]\nsources: [repo:brasskey]\nvalid_from: 2026-05-19\nverified: 2026-05-19\n---\n# Service accounts\n\n- A service account belongs to a team, never to a person, and holds one scope per consumer · src: repo:brasskey · 2026-05-19\n- Unused accounts are disabled after 60 days without a login · src: repo:brasskey · 2026-05-19\n\nLinks: [[brasskey]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/brasskey-token-lifetime.md",
+   "text": "---\ntopic: brasskey-token-lifetime\nrepos: [brasskey]\ntriggers: [access token, refresh token]\nsources: [repo:brasskey]\nvalid_from: 2026-03-25\nverified: 2026-03-25\n---\n# Token lifetimes\n\n- An access token lives 15 minutes, a refresh token 30 days · src: repo:brasskey · 2026-03-25\n- A refresh token is replaced on every use; using an old one ends the whole session family · src: repo:brasskey · 2026-03-25\n\nLinks: [[brasskey]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/cogwheel-archive-format.md",
+   "text": "---\ntopic: cogwheel-archive-format\nrepos: [cogwheel]\ntriggers: [zstd, archive]\nsources: [repo:cogwheel]\nvalid_from: 2026-07-07\nverified: 2026-07-07\n---\n# Archive format of build output\n\n- Output archives use zstd at level 9; level 19 saved four percent and tripled the packing time · src: repo:cogwheel · 2026-07-07\n- Old gzip archives stay readable, the reader looks at the first bytes · src: repo:cogwheel · 2026-07-07\n\nLinks: [[cogwheel]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/cogwheel-cache-key.md",
+   "text": "---\ntopic: cogwheel-cache-key\nrepos: [cogwheel]\ntriggers: [cache key, cogwheel cache]\nsources: [repo:cogwheel]\nvalid_from: 2026-02-14\nverified: 2026-02-14\n---\n# Cache key of a build\n\n- The cache key is a hash of the lockfile, `toolchain.txt` and `cogwheel.toml`; the branch name is not part of it · src: repo:cogwheel · 2026-02-14\n- Bump `cache_epoch` in `cogwheel.toml` to throw every cache away · src: repo:cogwheel · 2026-02-14\n\nLinks: [[cogwheel]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/cogwheel-flaky-quarantine.md",
+   "text": "---\ntopic: cogwheel-flaky-quarantine\nrepos: [cogwheel]\ntriggers: [flaky, quarantine]\nsources: [repo:cogwheel]\nvalid_from: 2026-06-18\nverified: 2026-06-18\n---\n# Flaky tests go to quarantine\n\n- A test that fails twice in seven days without a code change is flaky and moves to the quarantine list · src: repo:cogwheel · 2026-06-18\n- Its owner has fourteen days to repair or delete it; quarantine still runs it, but a red result does not block a merge · src: repo:cogwheel · 2026-06-18\n\nLinks: [[cogwheel]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/cogwheel-nightly.md",
+   "text": "---\ntopic: cogwheel-nightly\nrepos: [cogwheel]\ntriggers: [nightly]\nsources: [repo:cogwheel]\nvalid_from: 2026-03-19\nverified: 2026-03-19\n---\n# Nightly run\n\n- The nightly run starts at 02:30 and builds every supported platform; daytime builds cover only one · src: repo:cogwheel · 2026-03-19\n- The user asked: \"gece çalışan işin sonucu nereye yazılıyor\"; it goes to the `nightly` branch of the reports folder · src: repo:cogwheel · 2026-03-19\n\nLinks: [[cogwheel]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/cogwheel-secret-masking.md",
+   "text": "---\ntopic: cogwheel-secret-masking\nrepos: [cogwheel]\ntriggers: [secret, mask]\nsources: [repo:cogwheel]\nvalid_from: 2026-08-21\nverified: 2026-08-21\n---\n# Masking secrets in build logs\n\n- A secret is masked only when it is declared in the job file; a value read from a script at run time is printed as it is · src: repo:cogwheel · 2026-08-21\n- Values shorter than eight characters are never masked · src: repo:cogwheel · 2026-08-21\n\nLinks: [[cogwheel]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/cogwheel-shards.md",
+   "text": "---\ntopic: cogwheel-shards\nrepos: [cogwheel]\ntriggers: [shard, parallel tests]\nsources: [repo:cogwheel]\nvalid_from: 2026-05-30\nverified: 2026-05-30\n---\n# Splitting the suite into shards\n\n- The suite is cut into eight shards by the recorded duration of each file, not by file count · src: repo:cogwheel · 2026-05-30\n- A new file has no duration yet and always lands in shard one · src: repo:cogwheel · 2026-05-30\n\nLinks: [[cogwheel]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/coppermill-exchange-rate.md",
+   "text": "---\ntopic: coppermill-exchange-rate\nrepos: [coppermill]\ntriggers: [exchange rate, currency]\nsources: [user pid00001]\nvalid_from: 2026-06-02\nverified: 2026-06-02\n---\n# Exchange rate of an invoice\n\n- Foreign currency invoices use the central bank rate of the issue date, not of the payment date · src: user pid00001 · 2026-06-02\n- On a weekend the last published rate before it applies · src: user pid00001 · 2026-06-02\n- The gain or loss at payment is booked by accounting, coppermill does not compute it · src: user pid00001 · 2026-06-02\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/coppermill-invoice-rounding.md",
+   "text": "---\ntopic: coppermill-invoice-rounding\nrepos: [coppermill]\ntriggers: [rounding, invoice total]\nsources: [repo:coppermill]\nvalid_from: 2026-02-27\nverified: 2026-02-27\n---\n# Rounding on invoices\n\n- Every invoice line is rounded half to even at two decimals, and the total is the sum of the rounded lines · src: repo:coppermill · 2026-02-27\n- Rounding the total alone gave a one cent gap against the accounting export · src: repo:coppermill · 2026-02-27\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/coppermill-ledger-check.md",
+   "text": "---\ntopic: coppermill-ledger-check\nrepos: [coppermill]\ntriggers: [ledger]\nsources: [repo:coppermill]\nvalid_from: 2026-08-04\nverified: 2026-08-04\n---\n# Daily ledger check\n\n- A job compares the ledger with the bank file every morning and opens a ticket for each unmatched row · src: repo:coppermill · 2026-08-04\n- Rows below one unit are grouped into a single ticket · src: repo:coppermill · 2026-08-04\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/coppermill-payment-reminders.md",
+   "text": "---\ntopic: coppermill-payment-reminders\nrepos: [coppermill]\ntriggers: [overdue, reminder]\nsources: [repo:coppermill]\nvalid_from: 2026-07-15\nverified: 2026-07-15\n---\n# Reminders for unpaid invoices\n\n- Reminders go out on day 3, 10 and 21 after the due date; the account is suspended on day 30 · src: repo:coppermill · 2026-07-15\n- A disputed invoice gets no reminder until the dispute is closed · src: repo:coppermill · 2026-07-15\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/coppermill-refund-approval.md",
+   "text": "---\ntopic: coppermill-refund-approval\nrepos: [coppermill]\ntriggers: [refund]\nsources: [user pid00001]\nvalid_from: 2026-05-08\nverified: 2026-05-08\n---\n# Who approves a refund\n\n- A support agent may refund up to 200 on their own; above that the finance lead has to approve · src: user pid00001 · 2026-05-08\n- A second refund to the same account within a month always needs the finance lead · src: user pid00001 · 2026-05-08\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/coppermill-tax-table.md",
+   "text": "---\ntopic: coppermill-tax-table\nrepos: [coppermill]\ntriggers: [tax rate]\nsources: [repo:coppermill]\nvalid_from: 2026-01-20\nverified: 2026-01-20\n---\n# Tax table updates\n\n- Tax rates live in `data/tax_rates.csv` with a start date per row; never edit an old row, add a new one · src: repo:coppermill · 2026-01-20\n- An invoice keeps the rate that was valid when it was issued · src: repo:coppermill · 2026-01-20\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/coppermill-webhook-idempotency.md",
+   "text": "---\ntopic: coppermill-webhook-idempotency\nrepos: [coppermill]\ntriggers: [webhook, idempotency]\nsources: [repo:coppermill]\nvalid_from: 2026-04-22\nverified: 2026-04-22\n---\n# Webhook idempotency\n\n- Each incoming webhook is checked for idempotency by its event id; ids are kept for 72 hours · src: repo:coppermill · 2026-04-22\n- A repeated event answers 200 and does nothing, so the sender stops retrying · src: repo:coppermill · 2026-04-22\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/deskbell-escalation.md",
+   "text": "---\ntopic: deskbell-escalation\nrepos: [deskbell]\ntriggers: [escalation]\nsources: [user pid00001]\nvalid_from: 2026-02-03\nverified: 2026-02-03\n---\n# Escalating to engineering\n\n- Support escalates to engineering when a customer cannot work at all or when three customers report the same thing · src: user pid00001 · 2026-02-03\n- The user: \"hangi kaydın bize geldiğini listede görmek istiyorum\"; escalated tickets carry a red dot · src: user pid00001 · 2026-02-03\n\nLinks: [[deskbell]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/deskbell-saved-replies.md",
+   "text": "---\ntopic: deskbell-saved-replies\nrepos: [deskbell]\ntriggers: [saved reply]\nsources: [repo:deskbell]\nvalid_from: 2026-08-18\nverified: 2026-08-18\n---\n# Saved replies\n\n- Saved replies are plain text files under `replies/`, one per subject, reviewed every quarter · src: repo:deskbell · 2026-08-18\n- An agent edits the greeting before sending; an untouched saved reply is flagged · src: repo:deskbell · 2026-08-18\n\nLinks: [[deskbell]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/deskbell-spam.md",
+   "text": "---\ntopic: deskbell-spam\nrepos: [deskbell]\ntriggers: [spam, inbox]\nsources: [repo:deskbell]\nvalid_from: 2026-06-08\nverified: 2026-06-08\n---\n# Spam in the support inbox\n\n- Spam that reaches the support inbox is marked, not deleted; the filter learns from the mark overnight · src: repo:deskbell · 2026-06-08\n- Marked mail is removed for good after thirty days · src: repo:deskbell · 2026-06-08\n\nLinks: [[deskbell]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/deskbell-weekend-cover.md",
+   "text": "---\ntopic: deskbell-weekend-cover\nrepos: [deskbell]\ntriggers: [weekend, on duty]\nsources: [user pid00001]\nvalid_from: 2026-04-11\nverified: 2026-04-11\n---\n# Weekend cover in support\n\n- On weekends one person from the product team picks up support tickets, in a rota that changes monthly · src: user pid00001 · 2026-04-11\n- Only outages and payment problems are answered on Sunday, the rest waits for Monday · src: user pid00001 · 2026-04-11\n\nLinks: [[deskbell]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/interview-loop.md",
+   "text": "---\ntopic: interview-loop\ntriggers: [interview, candidate]\nsources: [user pid00001]\nvalid_from: 2026-05-05\nverified: 2026-05-05\n---\n# Hiring conversations\n\n- A candidate meets three people: a code reading hour, a talk about a past project, and a team conversation · src: user pid00001 · 2026-05-05\n- The questions are the same for everyone: explain a bug you caused, change this function, say what you would not build · src: user pid00001 · 2026-05-05\n- No puzzles and no homework · src: user pid00001 · 2026-05-05\n\nLinks: -\n"
+  },
+  {
+   "path": "knowledge/lanternfish-deep-links.md",
+   "text": "---\ntopic: lanternfish-deep-links\nrepos: [lanternfish]\ntriggers: [deep link]\nsources: [repo:lanternfish]\nvalid_from: 2026-09-17\nverified: 2026-09-17\n---\n# Deep links\n\n- A deep link opened while logged out is remembered and followed after the login · src: repo:lanternfish · 2026-09-17\n- Unknown paths open the home screen, not an error · src: repo:lanternfish · 2026-09-17\n\nLinks: [[lanternfish]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/lanternfish-map-tiles.md",
+   "text": "---\ntopic: lanternfish-map-tiles\nrepos: [lanternfish]\ntriggers: [map tile]\nsources: [repo:lanternfish]\nvalid_from: 2026-06-11\nverified: 2026-06-11\n---\n# Map tile storage\n\n- Map tiles are kept on the device for 21 days, up to 300 MB, oldest first out · src: repo:lanternfish · 2026-06-11\n- Tiles of a saved area are pinned and do not count against the limit · src: repo:lanternfish · 2026-06-11\n\nLinks: [[lanternfish]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/lanternfish-sync-conflicts.md",
+   "text": "---\ntopic: lanternfish-sync-conflicts\nrepos: [lanternfish]\ntriggers: [offline, sync conflict]\nsources: [repo:lanternfish]\nvalid_from: 2026-03-06\nverified: 2026-03-06\n---\n# Offline edits that collide\n\n- When two devices edit the same record offline, the later write wins field by field · src: repo:lanternfish · 2026-03-06\n- The free text field is the exception: both versions are kept and the user picks one · src: repo:lanternfish · 2026-03-06\n\nLinks: [[lanternfish]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/lanternfish-text-size.md",
+   "text": "---\ntopic: lanternfish-text-size\nrepos: [lanternfish]\ntriggers: [text size, layout]\nsources: [repo:lanternfish]\nvalid_from: 2026-07-02\nverified: 2026-07-02\n---\n# System text size\n\n- Screens must survive the largest system text size; the list screen switches to one column there · src: repo:lanternfish · 2026-07-02\n- Fixed heights are banned in the layout files · src: repo:lanternfish · 2026-07-02\n\nLinks: [[lanternfish]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/larkpost-push-batches.md",
+   "text": "---\ntopic: larkpost-push-batches\nrepos: [larkpost]\ntriggers: [push batch]\nsources: [repo:larkpost]\nvalid_from: 2026-02-09\nverified: 2026-02-09\n---\n# Push batches\n\n- Pushes leave in batches of 500; a rejected batch is halved and tried again · src: repo:larkpost · 2026-02-09\n- One bad device token rejects its whole batch · src: repo:larkpost · 2026-02-09\n\nLinks: [[larkpost]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/larkpost-template-language.md",
+   "text": "---\ntopic: larkpost-template-language\nrepos: [larkpost]\ntriggers: [template, locale]\nsources: [repo:larkpost]\nvalid_from: 2026-04-29\nverified: 2026-04-29\n---\n# Which translation of a template is sent\n\n- The locale of the user profile wins, then the locale of the account, then English · src: repo:larkpost · 2026-04-29\n- A template with a missing translation is sent in English and logged, it is never dropped · src: repo:larkpost · 2026-04-29\n\nLinks: [[larkpost]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/larkpost-unsubscribe.md",
+   "text": "---\ntopic: larkpost-unsubscribe\nrepos: [larkpost]\ntriggers: [unsubscribe]\nsources: [repo:larkpost]\nvalid_from: 2026-08-13\nverified: 2026-08-13\n---\n# Unsubscribe links\n\n- The unsubscribe link works without a login and covers one message category · src: repo:larkpost · 2026-08-13\n- Security and billing messages have no unsubscribe link · src: repo:larkpost · 2026-08-13\n\nLinks: [[larkpost]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/log-retention.md",
+   "text": "---\ntopic: log-retention\ntriggers: [log retention]\nsources: [user pid00001]\nvalid_from: 2026-04-26\nverified: 2026-04-26\n---\n# How long logs are kept\n\n- Service logs are kept for 30 days, access logs for 90; both are rotated every night · src: user pid00001 · 2026-04-26\n- Logs never hold a request body · src: user pid00001 · 2026-04-26\n\nLinks: -\n"
+  },
+  {
+   "path": "knowledge/mossbank-dashboard-refresh.md",
+   "text": "---\ntopic: mossbank-dashboard-refresh\nrepos: [mossbank]\ntriggers: [dashboard refresh]\nsources: [repo:mossbank]\nvalid_from: 2026-03-31\nverified: 2026-03-31\n---\n# When dashboards refresh\n\n- The mossbank dashboards refresh at 06:10 and 13:10; a number between the two is from the last refresh · src: repo:mossbank · 2026-03-31\n- The clock at the top of a dashboard shows the load time, not the viewing time · src: repo:mossbank · 2026-03-31\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/mossbank-duplicate-customers.md",
+   "text": "---\ntopic: mossbank-duplicate-customers\nrepos: [mossbank]\ntriggers: [duplicate customer]\nsources: [repo:mossbank]\nvalid_from: 2026-05-27\nverified: 2026-05-27\n---\n# Merging duplicate customers\n\n- Two customer rows are the same person when tax number or verified address match; a name alone is never enough · src: repo:mossbank · 2026-05-27\n- The older row survives, the newer id is written to `customer_alias` so old reports still resolve · src: repo:mossbank · 2026-05-27\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/mossbank-late-events.md",
+   "text": "---\ntopic: mossbank-late-events\nrepos: [mossbank]\ntriggers: [late event]\nsources: [repo:mossbank]\nvalid_from: 2026-04-16\nverified: 2026-04-16\n---\n# Late events\n\n- Events may arrive up to three days late and are put into the day they happened, not the day they came · src: repo:mossbank · 2026-04-16\n- Anything later goes to `late_events` and is looked at by hand once a month · src: repo:mossbank · 2026-04-16\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/mossbank-partitions.md",
+   "text": "---\ntopic: mossbank-partitions\nrepos: [mossbank]\ntriggers: [partition]\nsources: [repo:mossbank]\nvalid_from: 2026-08-26\nverified: 2026-08-26\n---\n# Partitioning of large tables\n\n- Tables above fifty million rows are partitioned by event day; smaller ones are not worth it · src: repo:mossbank · 2026-08-26\n- A query without a day filter is refused on a partitioned table · src: repo:mossbank · 2026-08-26\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/mossbank-table-columns.md",
+   "text": "---\ntopic: mossbank-table-columns\nrepos: [mossbank]\ntriggers: [table columns]\nsources: [repo:mossbank]\nvalid_from: 2026-01-28\nverified: 2026-01-28\n---\n# Columns every table carries\n\n- Every warehouse table has `loaded_at`, `source_system` and `row_hash`; the build fails without them · src: repo:mossbank · 2026-01-28\n- Money columns end in `_minor` and hold whole cents · src: repo:mossbank · 2026-01-28\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/package-signing.md",
+   "text": "---\ntopic: package-signing\ntriggers: [signing key]\nsources: [user pid00001]\nvalid_from: 2026-09-03\nverified: 2026-09-03\n---\n# Where the package signing key lives\n\n- The user calls the sealed storage host \"depo\"; in English notes it is the vault room host · src: user pid00001 · 2026-09-03\n- The package signing key sits there under `/sealed/pkg-2026.asc` and is mounted read-only during a release · src: user pid00001 · 2026-09-03\n- No copy is kept on a laptop or in a repository · src: user pid00001 · 2026-09-03\n\nLinks: -\n"
+  },
+  {
+   "path": "knowledge/quillpress-long-tables.md",
+   "text": "---\ntopic: quillpress-long-tables\nrepos: [quillpress]\ntriggers: [paginate, page break]\nsources: [repo:quillpress]\nvalid_from: 2026-04-08\nverified: 2026-04-08\n---\n# Splitting long tables over pages\n\n- `src/render/paginate.py` splits a long table between rows, never inside one, and repeats the header row on each page · src: repo:quillpress · 2026-04-08\n- At least two rows stay together at the bottom of a page · src: repo:quillpress · 2026-04-08\n\nLinks: [[quillpress]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/quillpress-missing-fonts.md",
+   "text": "---\ntopic: quillpress-missing-fonts\nrepos: [quillpress]\ntriggers: [font, glyph]\nsources: [repo:quillpress]\nvalid_from: 2026-02-20\nverified: 2026-02-20\n---\n# Missing fonts in a rendered document\n\n- A font that is not embedded shows as empty boxes on the render host although it looks right locally · src: repo:quillpress · 2026-02-20\n- Fix: add the file under `assets/fonts` and list it in `fonts.toml`; the renderer falls back to the bundled sans face otherwise · src: repo:quillpress · 2026-02-20\n\nLinks: [[quillpress]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/quillpress-right-to-left.md",
+   "text": "---\ntopic: quillpress-right-to-left\nrepos: [quillpress]\ntriggers: [rtl, right to left]\nsources: [repo:quillpress]\nvalid_from: 2026-09-10\nverified: 2026-09-10\n---\n# Right to left documents\n\n- Right to left text needs the paragraph direction set in the template; the renderer does not guess it · src: repo:quillpress · 2026-09-10\n- Numbers inside such a paragraph keep their own direction · src: repo:quillpress · 2026-09-10\n\nLinks: [[quillpress]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/quillpress-watermark.md",
+   "text": "---\ntopic: quillpress-watermark\nrepos: [quillpress]\ntriggers: [watermark]\nsources: [repo:quillpress]\nvalid_from: 2026-06-29\nverified: 2026-06-29\n---\n# Draft watermark\n\n- The draft watermark is drawn under the text and disappears when the document status is final · src: repo:quillpress · 2026-06-29\n- Printing in grey made it unreadable below 12 percent opacity · src: repo:quillpress · 2026-06-29\n\nLinks: [[quillpress]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/reedpane-alternate-languages.md",
+   "text": "---\ntopic: reedpane-alternate-languages\nrepos: [reedpane]\ntriggers: [hreflang, sitemap]\nsources: [repo:reedpane]\nvalid_from: 2026-07-22\nverified: 2026-07-22\n---\n# Alternate language tags\n\n- Each public page lists its translations with hreflang tags, itself included; the tags are written by the sitemap step · src: repo:reedpane · 2026-07-22\n- A page without a translation gets no tag at all · src: repo:reedpane · 2026-07-22\n\nLinks: [[reedpane]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/reedpane-images.md",
+   "text": "---\ntopic: reedpane-images\nrepos: [reedpane]\ntriggers: [image, lazy loading]\nsources: [repo:reedpane]\nvalid_from: 2026-03-04\nverified: 2026-03-04\n---\n# Loading images\n\n- Images below the fold load when they come within one screen of the view; the hero image never waits · src: repo:reedpane · 2026-03-04\n- Every image tag carries width and height so the page does not jump · src: repo:reedpane · 2026-03-04\n\nLinks: [[reedpane]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/reedpane-signup-accessibility.md",
+   "text": "---\ntopic: reedpane-signup-accessibility\nrepos: [reedpane]\ntriggers: [accessibility, keyboard]\nsources: [repo:reedpane]\nvalid_from: 2026-05-14\nverified: 2026-05-14\n---\n# Accessibility of the signup form\n\n- The signup form can be completed with the keyboard alone; focus moves to the first wrong field after a failed submit · src: repo:reedpane · 2026-05-14\n- The date picker was replaced by three plain fields because the keyboard got trapped in it · src: repo:reedpane · 2026-05-14\n\nLinks: [[reedpane]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/release-notes-style.md",
+   "text": "---\ntopic: release-notes-style\ntriggers: [release notes]\nsources: [user pid00001]\nvalid_from: 2026-06-15\nverified: 2026-06-15\n---\n# How release notes are written\n\n- Release notes say what changed for the reader, one sentence per change, no ticket keys · src: user pid00001 · 2026-06-15\n- The user: \"sürüm notları nereye yazılıyor belli olsun\"; they go to `CHANGES.md` of the repo · src: user pid00001 · 2026-06-15\n\nLinks: -\n"
+  },
+  {
+   "path": "knowledge/security-review-checklist.md",
+   "text": "---\ntopic: security-review-checklist\ntriggers: [security review]\nsources: [user pid00001]\nvalid_from: 2026-04-05\nverified: 2026-04-05\n---\n# Security review checklist\n\n- Check input limits, permission checks on every new route, and what an error message gives away · src: user pid00001 · 2026-04-05\n- The reviewer signs the pull request with the word 'reviewed' and the commit it was read at · src: user pid00001 · 2026-04-05\n- A review older than ten days is repeated when the branch moved · src: user pid00001 · 2026-04-05\n\nLinks: -\n"
+  },
+  {
+   "path": "knowledge/security-task-type.md",
+   "text": "---\ntopic: security-task-type\ntriggers: [security task, implementation notes]\nsources: [user pid00001]\nvalid_from: 2026-04-02\nverified: 2026-04-02\n---\n# Security Task type\n\n- A Security Task is its own work item type beside Bug and Story; open one only for a confirmed weakness · src: user pid00001 · 2026-04-02\n- The technical section (affected component, attack path, proposed change) goes into the Implementation Notes field, never into the description · src: user pid00001 · 2026-04-02\n- The description stays readable for people outside the team and names no exploit detail · src: user pid00001 · 2026-04-02\n\nLinks: [[security-review-checklist]] (what the reviewer reads next)\n"
+  },
+  {
+   "path": "knowledge/tidegate-canary.md",
+   "text": "---\ntopic: tidegate-canary\nrepos: [tidegate]\ntriggers: [canary, rollout]\nsources: [repo:tidegate]\nvalid_from: 2026-05-21\nverified: 2026-05-21\n---\n# Canary steps\n\n- A canary starts at 2 percent of the traffic, then 10, 50 and 100, each step at least twenty minutes · src: repo:tidegate · 2026-05-21\n- The step goes back on its own when the error share doubles · src: repo:tidegate · 2026-05-21\n\nLinks: [[tidegate]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/tidegate-health-checks.md",
+   "text": "---\ntopic: tidegate-health-checks\nrepos: [tidegate]\ntriggers: [health check]\nsources: [repo:tidegate]\nvalid_from: 2026-09-24\nverified: 2026-09-24\n---\n# Health checks\n\n- `/ready` checks the config and the upstream list, `/alive` only answers; the balancer must use `/ready` · src: repo:tidegate · 2026-09-24\n- Three failed checks take an instance out, one good check brings it back · src: repo:tidegate · 2026-09-24\n\nLinks: [[tidegate]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/tidegate-rate-limits.md",
+   "text": "---\ntopic: tidegate-rate-limits\nrepos: [tidegate]\ntriggers: [rate limit, limits.toml]\nsources: [repo:tidegate]\nvalid_from: 2026-03-14\nverified: 2026-03-14\n---\n# Rate limits\n\n- `config/limits.toml` holds the rate limit per client group: 60 calls a minute for free, 600 for paid, 50 at once for both · src: repo:tidegate · 2026-03-14\n- The file is reloaded without a restart; a broken file keeps the old limits · src: repo:tidegate · 2026-03-14\n\nLinks: [[tidegate]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/tidegate-timeouts.md",
+   "text": "---\ntopic: tidegate-timeouts\nrepos: [tidegate]\ntriggers: [timeout, upstream]\nsources: [repo:tidegate]\nvalid_from: 2026-07-11\nverified: 2026-07-11\n---\n# Timeouts at the gateway\n\n- The gateway waits 8 seconds for an upstream answer; upload routes get 60 · src: repo:tidegate · 2026-07-11\n- A timeout is reported as 504 with the upstream name in the log, not in the answer · src: repo:tidegate · 2026-07-11\n\nLinks: [[tidegate]] (repo profile)\n"
+  },
+  {
+   "path": "knowledge/work-item-types.md",
+   "text": "---\ntopic: work-item-types\ntriggers: [bug, story, chore]\nsources: [user pid00001]\nvalid_from: 2026-03-11\nverified: 2026-03-11\n---\n# Work item types\n\n- Bug is a broken promise, Story is new behaviour, Chore is upkeep nobody outside notices · src: user pid00001 · 2026-03-11\n- The user: \"hangi tipi açacağımı her seferinde soruyorum, bir yere yaz\" · src: user pid00001 · 2026-03-11\n- A Chore needs no acceptance criteria; the other two do · src: user pid00001 · 2026-03-11\n\nLinks: [[security-task-type]] (the fourth type)\n"
+  },
+  {
+   "path": "notes/2026-01-09-laptop-setup.md",
+   "text": "---\ndate: 2026-01-09\nrepos: []\ntickets: []\nsource: cbbceefc\n---\n\nSetting up a new laptop took a day, mostly waiting for access. The access list is now requested a week ahead and the setup script installs the rest in 25 minutes.\n\nLinks: [[first-week]] (what comes after the laptop)\n"
+  },
+  {
+   "path": "notes/2026-01-15-quarter-planning.md",
+   "text": "---\ndate: 2026-01-15\nrepos: []\ntickets: []\nsource: ab9fd9b3\n---\n\nPlanning for the first quarter: the billing rewrite and the offline mode are in, the partner portal is out. Every team kept a fifth of its time for upkeep. The plan is looked at again in the sixth week.\n\nLinks: -\n"
+  },
+  {
+   "path": "notes/2026-01-22-tax-total-mismatch.md",
+   "text": "---\ndate: 2026-01-22\nrepos: [coppermill]\ntickets: []\nsource: ccaa99f3\n---\n\nThe tax total on the summary page differed from the invoice by a few cents. The page summed raw values, the invoice summed rounded ones. The page now reads the stored totals. User: \"bu fark nereden geliyor, kuruş kuruş bakalım\".\n\nLinks: [[coppermill-invoice-rounding]] (the rule the page broke)\n"
+  },
+  {
+   "path": "notes/2026-02-10-stale-device-tokens.md",
+   "text": "---\ndate: 2026-02-10\nrepos: [larkpost]\ntickets: []\nsource: d9d27af9\n---\n\nA third of the push batches were rejected because of device tokens from removed installs. A token is dropped after its first permanent rejection and after 120 days of silence.\n\nLinks: [[larkpost-push-batches]] (why one token matters)\n"
+  },
+  {
+   "path": "notes/2026-02-11-runner-disk-full.md",
+   "text": "---\ndate: 2026-02-11\nrepos: [cogwheel]\ntickets: []\nsource: a49db32a\n---\n\nThe nightly build ran out of disk on two runners. Old container layers were never pruned, because the prune step ran only after a green build and the last nine nights were red. The prune step now runs first, whatever the last result was.\n\nLinks: [[cogwheel]] (the runners belong to it)\n"
+  },
+  {
+   "path": "notes/2026-02-24-contract-empty-boxes.md",
+   "text": "---\ndate: 2026-02-24\nrepos: [quillpress]\ntickets: [HLK-119]\nsource: e3cae2c4\n---\n\nA customer got a contract full of empty boxes where letters should be. The font with the needed glyphs was only installed on the developer laptop. Resolved by shipping it with the renderer.\n\nLinks: [[quillpress-missing-fonts]] (the general rule)\n"
+  },
+  {
+   "path": "notes/2026-03-02-search-box-typing.md",
+   "text": "---\ndate: 2026-03-02\nrepos: [reedpane]\ntickets: []\nsource: b8ac6648\n---\n\nThe search box sent a request for each key press. It now waits 250 milliseconds after the last one and cancels the request before it. Requests fell by four fifths.\n\nLinks: [[reedpane]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-03-27-reset-mail-delay.md",
+   "text": "---\ndate: 2026-03-27\nrepos: [brasskey, larkpost]\ntickets: [HLK-164]\nsource: aff215f9\n---\n\nPassword reset mails arrived up to 25 minutes late. They shared one queue with the weekly newsletter, which went out at the same hour. Account mails now have their own queue with two workers, and the delay is under ten seconds.\n\nLinks: [[larkpost]] (owns the queues)\n"
+  },
+  {
+   "path": "notes/2026-03-30-clock-change-gap.md",
+   "text": "---\ndate: 2026-03-30\nrepos: [mossbank]\ntickets: []\nsource: a249dce9\n---\n\nThe hourly report had an empty hour on the night the clocks moved. All bucketing is done in UTC now and only the label is local.\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-04-03-docs-site-layout.md",
+   "text": "---\ndate: 2026-04-03\nrepos: [reedpane]\ntickets: []\nsource: a34c51c3\n---\n\nThe docs site is grouped by task and no longer by component. Reading time went up, support questions about setup went down. User asked: \"bu açıklama nereye yazılıyor, koda mı belgeye mi\"; how-to goes to the docs, why goes next to the code.\n\nLinks: -\n"
+  },
+  {
+   "path": "notes/2026-04-14-csv-import-encoding.md",
+   "text": "---\ndate: 2026-04-14\nrepos: [mossbank]\ntickets: []\nsource: db259d4e\n---\n\nThe partner file came in an old single-byte encoding, so names lost their accents. The importer now tries UTF-8 strictly and falls back to the encoding set for that partner. Guessing from the content was wrong twice.\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-04-19-cold-start.md",
+   "text": "---\ndate: 2026-04-19\nrepos: [lanternfish]\ntickets: [VNP-58]\nsource: a592f37d\n---\n\nCold start went from 3.4 to 1.6 seconds on the reference phone. Two things helped: the settings store is read after the first frame, and the analytics module loads on demand. Shrinking the splash image changed nothing.\n\nLinks: [[lanternfish]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-04-24-spring-retrospective.md",
+   "text": "---\ndate: 2026-04-24\nrepos: []\ntickets: []\nsource: ea644ee4\n---\n\nOutcome of the spring retrospective: fewer things at once (two per person), reviews answered within a working day, and one owner for each incident follow-up. The complaint heard most was waiting for test data. User: \"kim neyi bekliyor, tabloda görelim\".\n\nLinks: -\n"
+  },
+  {
+   "path": "notes/2026-04-27-webhook-signature.md",
+   "text": "---\ndate: 2026-04-27\nrepos: [coppermill]\ntickets: []\nsource: b5a04375\n---\n\nWebhook signatures failed for payloads with non-ASCII letters. We signed the re-encoded text and not the raw bytes. The raw body is now kept until the check is done.\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-05-12-hakkinda-sayfasi.md",
+   "text": "---\ntitle: Hakkında sayfası\ndate: 2026-05-12\nrepos: [reedpane]\ntickets: []\nsource: a3ef9d4e\n---\n\n# Hakkında sayfası\n\nThe page behind the footer link was rewritten: short story of the product, the team by role, a contact form. The old address redirects. User: \"bu sayfada ekip fotoğrafı olmasın, metin yeter\".\n\nLinks: [[reedpane]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-05-13-help-page.md",
+   "text": "---\ntitle: Yardım sayfası\ndate: 2026-05-13\nrepos: [reedpane]\ntickets: []\nsource: f24590b6\n---\n\n# Yardım sayfası\n\nThe help page got a search field and the ten most read answers on top. User: \"yardım sayfası hangi menüden açılıyor, bulamadım\"; it is now in the header too.\n\nLinks: [[reedpane]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-05-16-first-answer-time.md",
+   "text": "---\ndate: 2026-05-16\nrepos: [deskbell]\ntickets: []\nsource: bb3d0562\n---\n\nMedian time to the first answer fell from 5 hours to 70 minutes after sorting the queue by waiting time and not by priority alone. User: \"etiket renkleri karışık, sadeleştir\".\n\nLinks: [[deskbell]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-05-25-sms-cost.md",
+   "text": "---\ndate: 2026-05-25\nrepos: [larkpost]\ntickets: []\nsource: e6491eee\n---\n\nText messages cost more than everything else in larkpost together. Most were login codes that a push could carry. Push goes first now and the text message follows after 40 seconds without an answer; the bill fell by two thirds.\n\nLinks: [[larkpost]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-05-31-shard-one-overloaded.md",
+   "text": "---\ndate: 2026-05-31\nrepos: [cogwheel]\ntickets: []\nsource: e0e48afa\n---\n\nShard one took 19 minutes while the others took 6. Forty new test files had no recorded duration and all went there. Running the nightly once on main recorded them and evened it out.\n\nLinks: [[cogwheel-shards]] (how files are assigned)\n"
+  },
+  {
+   "path": "notes/2026-06-04-invoice-sent-twice.md",
+   "text": "---\ndate: 2026-06-04\nrepos: [coppermill, larkpost]\ntickets: [HLK-171]\nsource: c3ee7a36\n---\n\nEleven customers got the same invoice mail twice. The sender crashed between sending and marking. The mark is now written first with state 'sending', and a crashed send is checked by hand.\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-06-12-map-tiles-blank.md",
+   "text": "---\ndate: 2026-06-12\nrepos: [lanternfish]\ntickets: [VNP-77]\nsource: f2c96230\n---\n\nVNP-77: map tiles stayed blank after the phone changed networks. The request queue kept waiting on the dead connection. The queue is now rebuilt on every network change. User: \"ev ağından çıkınca harita boş kalıyor\".\n\nLinks: [[lanternfish-map-tiles]] (storage of the tiles)\n"
+  },
+  {
+   "path": "notes/2026-06-17-sample-data-names.md",
+   "text": "---\ndate: 2026-06-17\nrepos: [mossbank]\ntickets: []\nsource: ba3d5324\n---\n\nSample data looked real enough that a tester asked whether it was. All sample names now start with 'Sample' and the numbers are out of the valid range.\n\nLinks: [[test-data]] (the decision behind it)\n"
+  },
+  {
+   "path": "notes/2026-06-20-slow-order-list.md",
+   "text": "---\ndate: 2026-06-20\nrepos: [coppermill]\ntickets: []\nsource: f0809ea1\n---\n\nThe order list took 7 seconds for large accounts. The query sorted the whole table; an index on account and date brought it to 40 milliseconds. The index build took 11 minutes without blocking writes.\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-06-26-demo-day.md",
+   "text": "---\ndate: 2026-06-26\nrepos: [reedpane, lanternfish]\ntickets: []\nsource: ecaa962f\n---\n\nDemo day ran 20 minutes over. The live part failed on the meeting room network, the recorded fallback worked. Next time the recording comes first. User: \"arayüz yapımı bitti, sunuma onu koyalım\".\n\nLinks: -\n"
+  },
+  {
+   "path": "notes/2026-07-09-crash-on-older-devices.md",
+   "text": "---\ndate: 2026-07-09\nrepos: [lanternfish]\ntickets: [VNP-131]\nsource: af23c6dd\n---\n\nThe app crashed on devices with 2 GB of memory right after opening the photo list. Full-size pictures were decoded for the thumbnails. Decoding at the display size removed the crash; the oldest supported system version itself was not the cause.\n\nLinks: [[lanternfish]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-07-18-export-umask.md",
+   "text": "---\ndate: 2026-07-18\nrepos: [mossbank]\ntickets: [ZQT-507]\nsource: cccd73a0\n---\n\nThe export job wrote files other accounts on the host could read. It now sets umask 077 before it creates anything, and the transfer account is in the group that owns the folder.\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-07-24-consent-banner.md",
+   "text": "---\ndate: 2026-07-24\nrepos: [reedpane]\ntickets: []\nsource: e623d8fa\n---\n\nThe consent banner covered the login button on small screens. It is now part of the page flow on narrow widths. Refusing takes one click, the same as accepting.\n\nLinks: [[reedpane]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-07-31-duty-swap.md",
+   "text": "---\ndate: 2026-07-31\nrepos: [deskbell]\ntickets: []\nsource: f1d170fe\n---\n\nTwo people swapped duty by chat and the schedule still named the old one, so a page went unanswered for 30 minutes. A swap counts only once the schedule shows it. User: \"nöbet değişince hangi listeye bakacağız\".\n\nLinks: [[deskbell]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-08-07-retry-storm.md",
+   "text": "---\ndate: 2026-08-07\nrepos: [tidegate]\ntickets: [ZQT-540]\nsource: b87da8be\n---\n\nA short outage became a long one because every client retried at once. Three layers each retried three times, so one failed call turned into 27. Retries now happen only at the edge, with a random wait, and stop when more than a tenth of the calls fail.\n\nLinks: [[tidegate-timeouts]] (when a call counts as failed)\n"
+  },
+  {
+   "path": "notes/2026-08-08-status-page-wording.md",
+   "text": "---\ndate: 2026-08-08\nrepos: [tidegate]\ntickets: []\nsource: d57b31a5\n---\n\nThe status page said 'degraded performance' while nothing worked. New wording has three states: works, partly works, does not work. User: \"müşteri hangi durumda olduğumuzu tek bakışta anlasın\".\n\nLinks: [[error-message-tone]] (same plain style)\n"
+  },
+  {
+   "path": "notes/2026-08-11-customer-survey.md",
+   "text": "---\ndate: 2026-08-11\nrepos: [deskbell]\ntickets: []\nsource: f075c746\n---\n\nSurvey of 140 customers: speed of the first answer matters less than being told what happens next. The confirmation mail now names the next step and the expected day. User: \"müşteriler bu konu hakkında ne diyor, özetle\".\n\nLinks: [[deskbell]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-08-24-dependency-scan-noise.md",
+   "text": "---\ndate: 2026-08-24\nrepos: [cogwheel]\ntickets: []\nsource: f2708cc7\n---\n\nThe dependency scan opened 60 findings a week and nobody read them. It now reports only packages that are really shipped, about four a week. Accepted findings need a reason and an end date.\n\nLinks: [[security-review-checklist]] (where a finding is judged)\n"
+  },
+  {
+   "path": "notes/2026-08-29-large-document-memory.md",
+   "text": "---\ndate: 2026-08-29\nrepos: [quillpress]\ntickets: [ZQT-533]\nsource: f38e849f\n---\n\nRendering a 900-page report used 6 GB and was killed. The whole page tree was held until the end because the table of contents needs the page numbers. Pages are now written to disk as they finish and the contents list is filled in a second pass; the peak is 700 MB.\n\nLinks: [[quillpress]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-09-08-load-test-gateway.md",
+   "text": "---\ndate: 2026-09-08\nrepos: [tidegate]\ntickets: []\nsource: ba48df45\n---\n\nLoad test of the gateway: steady at 4,200 calls a second on two instances, the third one added little. The limit was the connection pool to brasskey, not the processor.\n\nLinks: [[tidegate]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-09-14-restore-drill.md",
+   "text": "---\ndate: 2026-09-14\nrepos: [mossbank]\ntickets: []\nsource: dad67d79\n---\n\nThe restore drill took 3 hours 20 minutes against a goal of 2 hours. Downloading was fast, rebuilding the indexes was not. Next drill in March with the index step in parallel.\n\nLinks: [[restore-backup]] (the steps used)\n"
+  },
+  {
+   "path": "notes/2026-09-21-certificate-expired.md",
+   "text": "---\ndate: 2026-09-21\nrepos: [tidegate]\ntickets: [HLK-188]\nsource: d0d65624\n---\n\nThe certificate of the partner route expired on a Sunday. The renewal had worked, the reload had not. The check now looks at the certificate being served and warns 21 days ahead.\n\nLinks: [[renew-certificate]] (manual way)\n"
+  },
+  {
+   "path": "notes/2026-09-29-dark-theme-contrast.md",
+   "text": "---\ndate: 2026-09-29\nrepos: [reedpane]\ntickets: []\nsource: d71ee097\n---\n\nThe dark theme failed the contrast check on links and disabled buttons. Links got a lighter blue; disabled buttons kept their colour and got a border. User: \"karanlık tema hangi ekranlarda bozuk, liste yap\".\n\nLinks: [[design-tokens]] (where the colours live)\n"
+  },
+  {
+   "path": "notes/2026-10-02-migration-lock.md",
+   "text": "---\ndate: 2026-10-02\nrepos: [coppermill]\ntickets: [ZQT-588]\nsource: edc60218\n---\n\nAdding a column with a default value locked the payments table for four minutes. Since then: add the column empty, fill it in slices, set the default last.\n\nLinks: [[database-migration]] (the steps written down afterwards)\n"
+  },
+  {
+   "path": "notes/2026-10-09-two-numbers-one-metric.md",
+   "text": "---\ndate: 2026-10-09\nrepos: [mossbank]\ntickets: []\nsource: a7b67289\n---\n\nTwo dashboards showed different numbers of active users. One counted logins, the other any event. The definition is now 'any event in 28 days' and both read the same view. User: \"hangisi doğru, toplantıda rezil olduk\".\n\nLinks: [[mossbank]] (repo profile)\n"
+  },
+  {
+   "path": "notes/2026-10-16-autumn-retrospective.md",
+   "text": "---\ndate: 2026-10-16\nrepos: []\ntickets: []\nsource: ef3984a0\n---\n\nOutcome of the autumn retrospective: the review promise held, the limit of two things at once did not. New action: the design check moves before the estimate, not after it. User: \"tasarım kontrolü ne zaman yapılacak, takvime koyalım\".\n\nLinks: -\n"
+  },
+  {
+   "path": "notes/2026-10-21-partner-call-notes.md",
+   "text": "---\ndate: 2026-10-21\nrepos: [coppermill]\ntickets: []\nsource: c1617094\n---\n\nCall with the payment partner: their test environment is reset every Monday, file delivery moves to 05:00, and they will send a notice 30 days before a format change. User: \"bunlar hangi dosyada duruyor, hep arıyorum\".\n\nLinks: [[coppermill]] (repo profile)\n"
+  },
+  {
+   "path": "pitfalls.md",
+   "text": "- Ran the tests of one shard and called the suite green; run `cog run --all` before saying so · triggers: shard, suite green · user correction; segment 5b1e09aa · 2026-05-30\n- Edited an old row of the tax table instead of adding one · triggers: tax_rates.csv · review comment; segment 77c02d1f · 2026-01-21\n- Assumed a header name keeps its capital letters behind the gateway · triggers: header, tidegate · failed test; segment 90ab3e42 · 2026-09-02\n- Asked a question that the user had answered one message before; \"bunu az önce yazdım, neden yine soruyorsun\" · triggers: question · user correction; segment c4d8810e · 2026-06-03\n- Used a sleep in a test to wait for a queue; wait for the state instead · triggers: sleep, queue · flaky test; segment 1f6a77b0 · 2026-06-18\n"
+  },
+  {
+   "path": "procedures/add-language.md",
+   "text": "---\ntitle: Add a language to the products\nupdated: 2026-08-05\nsource: c2cf2145\n---\n\n1. Create the text files with `reed texts new <locale>`.\n2. Have the texts read by a native speaker.\n3. Check the longest strings on a small screen.\n4. Switch the language on for the team, then for everyone.\n"
+  },
+  {
+   "path": "procedures/backfill-day.md",
+   "text": "---\ntitle: Backfill a missing day of events\nupdated: 2026-04-17\nsource: cd584ac9\n---\n\n1. Check the gap with `moss gaps --since <day>`.\n2. Copy the raw files of that day from the archive into `replay/`.\n3. Run `moss load --day <day> --replace` and compare the row count with the day before.\n4. Refresh the monthly tables that contain the day.\n"
+  },
+  {
+   "path": "procedures/customer-data-export.md",
+   "text": "---\ntitle: Answer a data export request\nupdated: 2026-07-20\nsource: e82e375f\n---\n\n1. Confirm the identity of the asker through the account, not by mail.\n2. Start the export from the admin page of brasskey.\n3. Read a sample of the file before it is sent.\n4. Send a link that ends after seven days.\n"
+  },
+  {
+   "path": "procedures/database-migration.md",
+   "text": "---\ntitle: Change a table without downtime\nupdated: 2026-10-05\nsource: ca4f9497\n---\n\n1. Add the new column empty and without a default.\n2. Release code that writes both the old and the new column.\n3. Fill old rows in slices of 5,000.\n4. Switch the reads, wait a release, then drop the old column.\n"
+  },
+  {
+   "path": "procedures/first-week.md",
+   "text": "---\ntitle: First week of a new team member\nupdated: 2026-01-30\nsource: a4cf6fe8\n---\n\n1. Day one: accounts, laptop, a walk through the products with a teammate.\n2. Day two: run every service locally and write down what was unclear.\n3. Day three: fix one small bug and take it all the way to production.\n4. Day four: sit with support for half a day.\n5. Day five: talk with the team lead about what was missing.\n"
+  },
+  {
+   "path": "procedures/incident-review.md",
+   "text": "---\ntitle: Review an incident\nupdated: 2026-08-10\nsource: f63daa05\n---\n\n1. Collect the timeline from the chat and the logs within two days.\n2. Write what made it worse and what helped, without names.\n3. Agree on at most three follow-ups, each with an owner.\n4. Read the open follow-ups at the next review.\n"
+  },
+  {
+   "path": "procedures/publish-package.md",
+   "text": "---\ntitle: Publish a shared package\nupdated: 2026-03-10\nsource: f0be02c0\n---\n\n1. Update `CHANGES.md` and the version in the same commit.\n2. Wait for a green build on main.\n3. Run `cog publish <package>`; it asks for the version again.\n4. Raise the version in one consumer and run its tests.\n"
+  },
+  {
+   "path": "procedures/renew-certificate.md",
+   "text": "---\ntitle: Renew a certificate by hand\nupdated: 2026-09-22\nsource: b4d54fb5\n---\n\n1. Request the new certificate on the operations host.\n2. Place it beside the old one and reload the gateway.\n3. Look at the certificate that is served, not at the file.\n4. Note the next end date in the calendar of the team.\n"
+  },
+  {
+   "path": "procedures/restore-backup.md",
+   "text": "---\ntitle: Restore a database from a backup\nupdated: 2026-09-14\nsource: e5659037\n---\n\n1. Start an empty instance of the same version.\n2. Download the copy and check its checksum.\n3. Restore the tables, then build the indexes.\n4. Compare row counts of the five biggest tables with the source.\n"
+  },
+  {
+   "path": "procedures/roll-back-release.md",
+   "text": "---\ntitle: Roll back a bad release\nupdated: 2026-05-29\nsource: b7a5da46\n---\n\n1. Say in the incident channel that you are rolling back.\n2. Run `cog release revert <service>`; it puts the previous version back within two minutes.\n3. Leave the database as it is, migrations are written to work with the previous version.\n4. Block the bad version with `cog release block`.\n"
+  },
+  {
+   "path": "procedures/store-submission.md",
+   "text": "---\ntitle: Submit the app to the stores\nupdated: 2026-06-23\nsource: ac8bb7db\n---\n\n1. Raise the build number and freeze the texts.\n2. Try the login, the offline mode and a purchase on two real phones.\n3. Renew the screenshots when a screen changed.\n4. Check that the test account of the reviewers still works.\n5. Upload, then release to five percent first.\n"
+  },
+  {
+   "path": "procedures/weekly-report.md",
+   "text": "---\ntitle: Write the weekly report\nupdated: 2026-10-22\nsource: d03d0c4f\n---\n\n1. Run `make report` in the tools folder on Friday.\n2. Add open risks by hand, at most three.\n3. Send it before 16:00 to the leads.\n"
+  },
+  {
+   "path": "projects/brasskey.md",
+   "text": "---\nrepo: brasskey\ncreated: 2026-01-08\nupdated: 2026-01-08\n---\n# brasskey\n\n## Purpose\n\nLogin, sessions and service accounts for all products.\n\n## How to run\n\n- `make up` then `make seed`; the seed creates three users with fixed passwords · cea4216a · 2026-01-08\n\n## Gotchas\n\n- Tests need the clock service, a frozen clock breaks the session tests · cea4216a · 2026-01-08\n- Error answers are the same for an unknown user and a wrong password · cea4216a · 2026-01-08\n\n## Links\n\n- [[brasskey-token-lifetime]] (numbers people ask for)\n"
+  },
+  {
+   "path": "projects/cogwheel.md",
+   "text": "---\nrepo: cogwheel\ncreated: 2026-01-06\nupdated: 2026-01-06\n---\n# cogwheel\n\n## Purpose\n\nBuild pipeline of all repositories: runs tests, packs the output, publishes it.\n\n## How to run\n\n- `cog run <job>` runs one job locally; `cog run --all` needs the runner image · c8cc9e1e · 2026-01-06\n\n## Gotchas\n\n- A job file with a tab in it is refused with an unhelpful message · c8cc9e1e · 2026-01-06\n- Local runs do not read the shared cache · c8cc9e1e · 2026-01-06\n\n## Links\n\n- [[cogwheel-cache-key]] (what invalidates a cache)\n"
+  },
+  {
+   "path": "projects/coppermill.md",
+   "text": "---\nrepo: coppermill\ncreated: 2026-01-07\nupdated: 2026-01-07\n---\n# coppermill\n\n## Purpose\n\nBilling service: invoices, payments, refunds and the accounting export.\n\n## How to run\n\n- `make dev` starts it with a fake payment partner on port 7400 · e1e4f109 · 2026-01-07\n\n## Gotchas\n\n- Amounts are whole cents everywhere, a float in a diff is a mistake · e1e4f109 · 2026-01-07\n- The fake partner approves every card ending in an even digit · e1e4f109 · 2026-01-07\n\n## Links\n\n- [[coppermill-webhook-idempotency]] (repeated events)\n"
+  },
+  {
+   "path": "projects/deskbell.md",
+   "text": "---\nrepo: deskbell\ncreated: 2026-01-13\nupdated: 2026-01-13\n---\n# deskbell\n\n## Purpose\n\nSupport inbox and ticket queue of the customer team.\n\n## How to run\n\n- `make demo` fills the queue with invented tickets · c82041ea · 2026-01-13\n\n## Gotchas\n\n- Merging two tickets cannot be undone from the screen · c82041ea · 2026-01-13\n- Attachments above 20 MB are dropped without a message · c82041ea · 2026-01-13\n\n## Links\n\n- [[deskbell-escalation]] (when engineering is called)\n"
+  },
+  {
+   "path": "projects/lanternfish.md",
+   "text": "---\nrepo: lanternfish\ncreated: 2026-01-09\nupdated: 2026-01-09\n---\n# lanternfish\n\n## Purpose\n\nMobile app for field teams, works offline.\n\n## How to run\n\n- `fish start --device sim` starts the simulator build · fd07b3db · 2026-01-09\n\n## Gotchas\n\n- The simulator hides memory problems, test lists on a real phone · fd07b3db · 2026-01-09\n- A changed database schema needs a new store version · fd07b3db · 2026-01-09\n\n## Links\n\n- [[lanternfish-sync-conflicts]] (offline edits)\n"
+  },
+  {
+   "path": "projects/larkpost.md",
+   "text": "---\nrepo: larkpost\ncreated: 2026-01-08\nupdated: 2026-01-08\n---\n# larkpost\n\n## Purpose\n\nSends push, mail and text messages for the other services.\n\n## How to run\n\n- `make up` opens a local outbox page that shows what would be sent · c4e9168a · 2026-01-08\n\n## Gotchas\n\n- Nothing leaves the machine unless `LARKPOST_LIVE=1` is set · c4e9168a · 2026-01-08\n\n## Links\n\n- [[larkpost-template-language]] (translations)\n"
+  },
+  {
+   "path": "projects/mossbank.md",
+   "text": "---\nrepo: mossbank\ncreated: 2026-01-12\nupdated: 2026-01-12\n---\n# mossbank\n\n## Purpose\n\nData warehouse: loads events and tables of the other services every night.\n\n## How to run\n\n- `moss load --day <day> --dry` prints the plan of a load · cf88c039 · 2026-01-12\n\n## Gotchas\n\n- The staging copy holds only one week of data · cf88c039 · 2026-01-12\n- Loads are safe to repeat, manual inserts are not · cf88c039 · 2026-01-12\n\n## Links\n\n- [[mossbank-table-columns]] (needed for each table)\n"
+  },
+  {
+   "path": "projects/quillpress.md",
+   "text": "---\nrepo: quillpress\ncreated: 2026-01-12\nupdated: 2026-01-12\n---\n# quillpress\n\n## Purpose\n\nRenders contracts, invoices and reports to print-ready documents.\n\n## How to run\n\n- `quill render sample.json --open` renders one file and shows it · e56f68cb · 2026-01-12\n\n## Gotchas\n\n- Picture comparison tests differ between systems, run them in the image · e56f68cb · 2026-01-12\n- Page numbers exist only after the second pass · e56f68cb · 2026-01-12\n\n## Links\n\n- [[quillpress-long-tables]] (page breaks)\n"
+  },
+  {
+   "path": "projects/reedpane.md",
+   "text": "---\nrepo: reedpane\ncreated: 2026-01-13\nupdated: 2026-01-13\n---\n# reedpane\n\n## Purpose\n\nPublic web site and customer area.\n\n## How to run\n\n- `make web` serves it on port 5200 with mocked services · c9e0108d · 2026-01-13\n\n## Gotchas\n\n- The mock answers faster than anything real, test loading states on staging · c9e0108d · 2026-01-13\n\n## Links\n\n- [[reedpane-signup-accessibility]] (form rules)\n"
+  },
+  {
+   "path": "projects/tidegate.md",
+   "text": "---\nrepo: tidegate\ncreated: 2026-01-14\nupdated: 2026-01-14\n---\n# tidegate\n\n## Purpose\n\nGateway in front of all services: routing, limits, login check.\n\n## How to run\n\n- `tide serve --config config/dev.toml` starts it on port 8088 · cd0c3c13 · 2026-01-14\n\n## Gotchas\n\n- Route order matters, the first match wins · cd0c3c13 · 2026-01-14\n- Header names are lower-cased before the rules see them · cd0c3c13 · 2026-01-14\n\n## Links\n\n- [[tidegate-rate-limits]] (numbers per client group)\n"
+  }
+ ]
+}
