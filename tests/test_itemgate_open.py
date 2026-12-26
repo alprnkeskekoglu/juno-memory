@@ -6,9 +6,13 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from juno.adapters import armseg, index, itemgate, store, topicsio
+from juno.adapters import armseg, guardio, index, itemgate, store, topicsio
+from juno.core import guards
+from tests.support.guardcase import WRONG, GuardCase, activate
+from tests.support.guardcase import pitfall as guarded
 from tests.support.hooks import OTHER_SID, SID
 from tests.test_effect_arms import Withheld
+from tests.test_pitfall_errors import GLOB, FailureCase
 
 ASK = "remind me what we decided about the push remote"
 
@@ -70,11 +74,41 @@ class Open(Withheld):
             self.assertIn("Push needs a remote", self.ask(SID))
 
 
+def errors(state: str) -> list[str]:
+    return store.read_text(os.path.join(state, "hook-errors.log")).splitlines()
+
+
+class FailedCall(FailureCase):
+    def test_a_failing_step_leaves_the_pitfall_of_a_failed_call(self) -> None:
+        self.pitfalls(GLOB)
+        plain = self.fail_call()
+        self.assertIn("quote a glob", plain)
+        for number, step in enumerate(("screen", "marks", "note_shown"), 1):
+            with mock.patch.object(itemgate, step, side_effect=KeyError("x")):
+                self.assertEqual(self.fail_call(session_id=f"{number}{SID[1:]}"), plain, step)
+            self.assertIn(f"itemgate.{step} KeyError", errors(self.sb.state)[-1])
+        self.assertEqual(len(errors(self.sb.state)), 3)
+
+
+class Reminder(GuardCase):
+    def test_a_failing_note_leaves_the_reminder_of_a_guard(self) -> None:
+        self.pitfalls(guarded())
+        activate(self.cfg())
+        for number in range(guards.DENIALS):
+            self.assertTrue(self.denied(f"{WRONG}/{number}"))
+        plain = guardio.check(self.cfg(), self.payload_for(f"{WRONG}/a")).context
+        self.assertTrue(plain)
+        with mock.patch.object(itemgate, "note_shown", side_effect=KeyError("x")):
+            found = guardio.check(self.cfg(), self.payload_for(f"{WRONG}/b"))
+        self.assertEqual((found.denied, found.context), ("", plain))
+
+
 def load_tests(
     loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None
 ) -> unittest.TestSuite:
-    """Only the cases of this module: the base class runs in tests/test_effect_arms.py."""
-    return unittest.TestSuite(Open(n) for n in vars(Open) if n.startswith("test_"))
+    """Only the cases of this module, not the ones its base classes bring."""
+    cases = (Open, FailedCall, Reminder)
+    return unittest.TestSuite(c(n) for c in cases for n in vars(c) if n.startswith("test_"))
 
 
 if __name__ == "__main__":

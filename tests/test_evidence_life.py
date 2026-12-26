@@ -4,10 +4,12 @@ import json
 import os
 import time
 import unittest
+from typing import Any
 from unittest import mock
 
 from juno.adapters import evidenceio, reportio, store
 from juno.core import evidence, linekey
+from tests import test_overflow_subjects as moves
 from tests.test_evidence import ERROR, Verbs
 
 LOCK = "Invoice worker needs the ledger lock"
@@ -221,6 +223,38 @@ def load_tests(
     """Only the cases of this module: the base class runs in tests/test_evidence.py."""
     names = [n for n in vars(Life) if n.startswith("test_")]
     return unittest.TestSuite(Life(n) for n in names)
+
+
+class Overflow(moves.Base):
+    def test_an_overflow_move_takes_excerpt_and_mark_along_and_undo_brings_them_back(self) -> None:
+        lines = moves.about_script()
+        self.put(moves.REL, moves.profile(*lines))
+        k = linekey.key(lines[0])
+        excerpt = {"id": "e1", "t": 1.0, "sid8": "abcd1234", "text": "said so", "transcript": ""}
+        row = {"text": "", "excerpts": [excerpt]}
+        entry = {"t": time.time(), "sid8": "abcd1234", "rel": moves.REL, "lines": {k: row}}
+        evidenceio.save(self.cfg, evidenceio.FILE, "writes", {"w-0000abcd": entry})
+        mark = {"id": "w-0000abcd", "rel": moves.REL, "reasons": [evidence.NEWER], "t": 1.0}
+        spot = evidenceio.spot(moves.REL, k)
+        evidenceio.save(self.cfg, evidenceio.DOUBTS_FILE, "lines", {spot: mark})
+        self.moved()
+        self.assertIn(lines[0], self.get(moves.SCRIPT))
+        rows = evidenceio.writes(self.cfg)
+        self.assertEqual(self.texts(rows, moves.SCRIPT, k), ["said so"])
+        self.assertEqual(self.texts(rows, moves.REL, k), [])
+        [live] = evidenceio.live_doubts(self.cfg).values()
+        self.assertEqual((live["rel"], live["reasons"]), (moves.SCRIPT, [evidence.NEWER]))
+        out = rows["w-0000abcd"]["lines"][k]["by"]
+        self.ok("undo", out)
+        self.assertIn(lines[0], self.get(moves.REL))
+        rows = evidenceio.writes(self.cfg)
+        self.assertEqual(self.texts(rows, moves.REL, k), ["said so"])
+        self.assertEqual(self.texts(rows, moves.SCRIPT, k), [])
+        [live] = evidenceio.live_doubts(self.cfg).values()
+        self.assertEqual(live["rel"], moves.REL)
+
+    def texts(self, rows: dict[str, Any], rel: str, k: str) -> list[str]:
+        return [x["text"] for found in evidenceio.held(rows, rel, k, "") for x in found]
 
 
 if __name__ == "__main__":

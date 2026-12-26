@@ -242,7 +242,7 @@ def check(cfg: config.Config, payload: dict[str, Any]) -> Outcome:
         os.unlink(told)  # it was not denied, so sending it again is no second try
     count(cfg, [row.key for row in hits], "passed")
     context = guards.reminder(lessons, limit)
-    itemgate.note_shown(cfg, sid, context)
+    topicsio.failing_open(cfg, "note_shown", lambda: itemgate.note_shown(cfg, sid, context), None)
     return Outcome(context=context)
 
 

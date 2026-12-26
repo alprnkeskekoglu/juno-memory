@@ -52,7 +52,12 @@ def deliver(cfg: config.Config, payload: dict[str, Any], kind: str) -> str:
     if not hits:
         return ""
     sid, agent = payload.get("session_id"), payload.get("agent_id")
-    hits = itemgate.screen(cfg, sid, agent, hits, {h[0]: [TRIGGER] for h in hits}, HOOK)
+    every, found = hits, {h[0]: [TRIGGER] for h in hits}
+    hits = topicsio.failing_open(
+        cfg, "screen", lambda: itemgate.screen(cfg, sid, agent, every, found, HOOK), every
+    )
+    none: dict[str, Any] = {}
+    marks = topicsio.failing_open(cfg, "marks", lambda: itemgate.marks(cfg, hits), none)
     cwd = payload.get("cwd")
     shown = 0
 
@@ -75,6 +80,6 @@ def deliver(cfg: config.Config, payload: dict[str, Any], kind: str) -> str:
         return True
 
     budget = cfg.get_int("caps", "hook_output_chars")
-    text = topics.render(DiskVault(cfg), hits, claim, budget, marks=itemgate.marks(cfg, hits))
-    itemgate.note_shown(cfg, sid, text)
+    text = topics.render(DiskVault(cfg), hits, claim, budget, marks=marks)
+    topicsio.failing_open(cfg, "note_shown", lambda: itemgate.note_shown(cfg, sid, text), None)
     return text

@@ -1,5 +1,5 @@
 {
- "note": "Synthetic labelled cases for the doubt marks (#129). `set`: `review` came from a review of the first rules, `own` was written before the rules of core/doubt.py, `fresh` after them and counted before any rule was changed for it. `mark`: whether the line should be marked.",
+ "note": "Synthetic labelled cases for the doubt marks (#129). `set`: `review` came from a review of the first rules, `own` was written before the rules of core/doubt.py, which were adjusted to it, `fresh` after them and counted before any rule was changed for it. `miss` is a pair the rules are known to pass over. `mark`: whether the line should be marked.",
  "newer": [
   {
    "set": "review",
@@ -456,6 +456,12 @@
    "mark": true,
    "old": "Eski api hala destekleniyor",
    "new": "Eski api artık desteklenmiyor"
+  },
+  {
+   "set": "miss",
+   "mark": true,
+   "old": "The staging database proxy listens on port 5432",
+   "new": "Since the move the staging proxy of the database listens on port 6543 instead"
   }
  ],
  "corrected": [

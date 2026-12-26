@@ -51,6 +51,7 @@ class Counted(unittest.TestCase):
             for name in ("review", "own", "fresh"):
                 self.assertEqual(found[(name, False)], 0, (preset, name))  # of 20, 20 and 13
             self.assertGreaterEqual(found[("review", True)], 4, preset)  # of 5
+            self.assertEqual(found[("miss", True)], 0, preset)  # reworded: not caught, on purpose
             self.assertGreaterEqual(found[("own", True)], own, preset)  # of 10
             self.assertGreaterEqual(found[("fresh", True)], fresh, preset)  # of 8
 
