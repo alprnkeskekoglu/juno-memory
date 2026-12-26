@@ -46,11 +46,12 @@ class Picks(HookCase):
         body = FILLER + "\n```\ndeploy.sh --now\n```\nis what broke production.\n"
         self.assertIn("is what broke production.", self.block(body))
 
-    def test_a_nested_bullet_comes_with_its_parents_and_without_its_siblings(self) -> None:
+    def test_a_nested_bullet_comes_with_the_whole_bullet_it_belongs_to(self) -> None:
         body = FILLER + (
             "- Forbidden:\n  - on Fridays:\n    - `deploy.sh` bare\n    - other\n- Allowed: ask\n"
         )
-        self.shows(body, ["- Forbidden:", "  - on Fridays:", "    - `deploy.sh` bare"])
+        whole = ["- Forbidden:", "  - on Fridays:", "    - `deploy.sh` bare", "    - other"]
+        self.shows(body, whole)
 
     def test_a_bullet_brings_what_is_nested_in_it(self) -> None:
         body = (
@@ -87,12 +88,14 @@ class Picks(HookCase):
                 self.shows(f"{top}\n{gap}{FILLER}{hit}", [top, knowblock.GAP, hit.strip()])
         self.shows("- Plain first fact\n" + FILLER + hit, [hit.strip()])
 
-    def test_a_long_top_line_is_cut_at_its_end_and_leaves_room(self) -> None:
-        top = "- Never " + "word " * 200
-        text = self.block(f"{top}\n{FILLER}- The deploy.sh log is in /tmp\n")
-        self.assertIn("\n- Never word", text)
-        self.assertIn(knowblock.CUT, text)
-        self.assertIn("The deploy.sh log is in /tmp", text)
+    def test_without_room_for_the_warning_at_the_top_no_line_is_shown(self) -> None:
+        top = "- Never " + "word " * 400 + "end"
+        body = f"{top}\n{FILLER}- The deploy.sh log is in /tmp\n"
+        text = self.block(body, budget=700)
+        self.assertNotIn("The deploy.sh log is in /tmp", text)
+        self.assertNotIn("word", text)
+        self.assertIn(f"read {REL}", text)
+        self.assertIn("word end\n", self.block(body.replace("word " * 300, "")))
 
     def test_a_label_stands_over_what_follows_it_as_a_heading_does(self) -> None:
         for one, two in (
@@ -147,17 +150,17 @@ class Picks(HookCase):
                 self.assertIn(REL, small)
                 self.assertLessEqual(len(small), budget)
 
-    def test_nothing_is_shown_under_a_line_that_is_cut(self) -> None:
+    def test_a_bullet_and_what_is_nested_in_it_is_shown_whole_or_not_at_all(self) -> None:
         said = "- The deploy.sh commands " + "word " * 140 + "must never be used:"
         body = f"{FILLER}{said}\n  - first child\n  - second child\n"
-        for budget in (400, 700, 900, 2400):
+        for budget in (300, 400, 700, 900, 2400):
             text = self.block(body, budget=budget)
-            self.assertIn("- The deploy.sh commands", text)
-            if "child" in text:
-                self.assertIn("must never be used:\n  - first child", text)
+            self.assertLessEqual(len(text), budget)
+            if budget < 900:
+                self.assertNotIn("The deploy.sh commands", text)
+                self.assertIn(f"read {REL}", text)
             else:
-                self.assertIn(knowblock.CUT, text)
-        self.assertIn("second child", text)
+                self.assertIn("must never be used:\n  - first child\n  - second child", text)
 
     def test_a_bold_line_or_a_warning_heading_at_the_top_speaks_for_the_file(self) -> None:
         for top in (
@@ -178,20 +181,15 @@ class Picks(HookCase):
             ["Ports", *head, knowblock.GAP, rows[41]],
         )
 
-    def test_a_block_with_no_room_is_cut_at_its_end_with_a_mark(self) -> None:
-        body = "- Never call deploy.sh " + "word " * 300 + "\n"
-        text = self.block(body, budget=300)
+    def test_a_block_with_no_room_names_the_file(self) -> None:
+        text = self.block("- Never call deploy.sh " + "word " * 300 + "\n", budget=300)
         self.assertLessEqual(len(text), 300)
-        self.assertIn("- Never call deploy.sh word", text)
-        self.assertIn(knowblock.CUT, text)
-        self.assertIn(REL, text.splitlines()[-1])
-        many = "- deploy.sh needs all of\n" + "".join(
-            f"  - step {n:03d} done\n" for n in range(200)
-        )
-        text = self.block(many)
-        self.assertLessEqual(len(text), knowblock.KNOWLEDGE_CHARS)
-        self.assertIn("- deploy.sh needs all of\n  - step 000", text)
-        self.assertTrue(text.splitlines()[-2].endswith(knowblock.CUT), text[-200:])
+        self.assertNotIn("deploy.sh word", text)
+        self.assertIn(f"read {REL}", text)
+        steps = "".join(f"  - step {n:03d} done\n" for n in range(200))
+        text = self.block("- deploy.sh needs all of\n" + steps)
+        self.assertNotIn("step", text)
+        self.assertIn(f"read {REL}", text)
 
     def test_a_comment_is_neither_matched_nor_shown_and_code_with_one_is(self) -> None:
         text = self.block("- a fact\n<!-- deploy.sh: a private\nremark -->\n- b fact\n- c fact\n")
@@ -202,12 +200,11 @@ class Picks(HookCase):
     def test_a_fence_never_closed_hides_nothing(self) -> None:
         self.shows("- one\n```\n- two\n- The deploy.sh log\n", ["- The deploy.sh log"])
 
-    def test_a_cut_line_keeps_its_doubtful_mark(self) -> None:
-        line = "- deploy.sh " + "word " * 300
+    def test_a_long_line_comes_with_its_doubtful_mark(self) -> None:
+        line = "- deploy.sh " + "word " * 100
         mark = linekey.suffix("w-1234abcd")
-        text = self.block(line + "\n", marks={linekey.key(line.strip()): mark}, budget=400)
+        text = self.block(line + "\n", marks={linekey.key(line.strip()): mark})
         self.assertRegex(text, linekey.SHOWN_RE)
-        self.assertLessEqual(len(text), 400)
 
     def test_the_block_names_the_vault_lines_it_shows(self) -> None:
         body = FILLER + "- Never run the\n  deploy.sh tool\n\n```\ndeploy.sh --now\n```\n"
@@ -303,7 +300,8 @@ class Together(HookCase):
             shown = set(re.findall(r"^\[Knowledge · knowledge/(f\d+\.md)\]", text, re.M))
             self.assertGreaterEqual(len(shown), 7)
             self.assertLessEqual(shown, left)
-            self.assertEqual(text.count("- Fact"), len(shown))
+            for name in shown:
+                self.assertIn(f"- Fact {name[1:-3]}-0 on deploy.sh {'word ' * 30}".rstrip(), text)
             left -= shown
             [line] = [x for x in text.splitlines() if x.startswith("[Knowledge] ")]
             self.assertIn(f"{len(left)} more matching files not shown: knowledge/f", line)

@@ -35,7 +35,11 @@ class Room:
         self.files -= 1
         if free >= FILE_CHARS:
             made = knowblock.block(view, relpath, found, marks, budget=min(budget, share))
-            if len(made.text) < free:
+            if made.missed and share < KNOWLEDGE_CHARS:
+                # A block that cannot say its lines even alone names the file for good.
+                alone = knowblock.block(view, relpath, found, marks)
+                made = made if alone.missed else knowblock.Block("", [])
+            if made.text and len(made.text) < free:
                 return made
         if not view.hidden(relpath, view.read(relpath)):
             self.named.append(relpath)

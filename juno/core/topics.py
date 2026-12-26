@@ -7,6 +7,7 @@ from juno.core import (
     fold,
     knowroom,
     linekey,
+    mdscan,
     patterns,
     pitfallfmt,
     procblock,
@@ -144,7 +145,7 @@ def triggers_problem(triggers: list[str], extra: Collection[str] = ()) -> str | 
 
 
 def file_triggers(text: str, preset: str = "none") -> list[str]:
-    for line in text.splitlines():
+    for line in mdscan.live_rows(text):
         if line.startswith("- "):
             break
         match = TRIGGERS_RE.match(line.strip())
@@ -155,7 +156,7 @@ def file_triggers(text: str, preset: str = "none") -> list[str]:
 
 def set_triggers(text: str, scope: str, triggers: list[str]) -> str:
     line = "triggers: " + ", ".join(triggers)
-    lines = text.splitlines() if text else [f"# Rules: {scope}", ""]
+    lines = mdscan.rows(text) if text else [f"# Rules: {scope}", ""]
     for i, current in enumerate(lines):
         if current.startswith("- "):
             break
@@ -198,7 +199,7 @@ def pitfall_line(line: str, preset: str = "none") -> dict[str, Any] | None:
 def pitfall_lines(text: str, preset: str = "none") -> list[dict[str, Any]]:
     found = [
         pitfall_line(line, preset)
-        for line in text.splitlines()
+        for line in mdscan.live_rows(text)
         if line.startswith("- ") and len(line) <= PITFALL_LINE_CHARS
     ]
     return [f for f in found if f]
@@ -305,7 +306,7 @@ def plain_pitfalls_warning(text: str, preset: str = "none") -> str | None:
     """Doctor warning naming the pitfalls.md lines whose only trigger is a plain word."""
     rows = [
         n
-        for n, x in enumerate(text.splitlines(), 1)
+        for n, x in enumerate(mdscan.live_rows(text), 1)
         if x.startswith("- ")
         and (f := pitfall_line(x, preset))
         and plain_triggers_problem(f["triggers"])
@@ -560,7 +561,7 @@ def render(
         else:
             fired = (found or {}).get(name, ())
             doubts = (marks or {}).get(name)
-            block, keys = room.block(view, relpath, fired, doubts, budget - used)
+            block, keys, _ = room.block(view, relpath, fired, doubts, budget - used)
             if lines is not None:
                 lines[name] = keys
         if block and len(hit) > 3 and (marks or {}).get(name):
