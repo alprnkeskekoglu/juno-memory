@@ -158,7 +158,7 @@ def applicable(cfg: config.Config, item: candidates.Item) -> bool:
         text = gate.read(cfg, rel)
         found = overflowtarget.groups_of(item, match.group(1))
         overflowtarget.bodies(cfg, match.group(1), text, found, "plan")
-        overflowtarget.check_drops(cfg, item)
+        overflowtarget.check_drops(cfg, item, match.group(1))
     except Refused, OSError:
         return False
     return not overflow.without_lines(text, overflowtarget.lines_of(item, found))[1]
@@ -194,7 +194,7 @@ def apply(
     drops = overflow.drops_in(item)
     if not found and not drops:
         raise Refused(f"candidate {item['id']} only adds to files the user made", CONFLICT)
-    overflowtarget.check_drops(cfg, item)
+    overflowtarget.check_drops(cfg, item, repo)
     new, missing = overflow.without_lines(text, overflowtarget.lines_of(item, found))
     if missing:
         raise Refused(

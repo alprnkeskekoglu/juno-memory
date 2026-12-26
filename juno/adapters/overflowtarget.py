@@ -9,6 +9,7 @@ from juno.adapters import gate, knowledgetriggers, triggervet
 from juno.adapters.vaultview import DiskVault
 from juno.core import (
     candidates,
+    knowunits,
     linkline,
     movedates,
     overflow,
@@ -54,11 +55,12 @@ def known_files(view: DiskVault, repo: str, preset: str) -> list[Known]:
             Known(
                 rel,
                 topics.field_list(fields.get("triggers"), preset),
-                body.splitlines(),
+                knowunits.without_comments(body.splitlines()),
                 len(text),
                 auto=bool(made),
                 # A `summary:` is shown in place of the lines: one added there would never be seen.
                 own=len(repos) == 1 and not vaultfmt.field_str(fields, "summary"),
+                open=not vaultfmt.field_str(fields, "summary"),
             )
         )
     return found
@@ -113,16 +115,17 @@ def check_target(cfg: config.Config, g: Group, known: dict[str, Known]) -> None:
         raise Refused(f"{g.file} is too full for this move now; wait for a new proposal", LENGTH)
 
 
-def check_drops(cfg: config.Config, item: candidates.Item) -> None:
-    """A repeated line leaves the profile only while the other copy is there."""
+def check_drops(cfg: config.Config, item: candidates.Item, repo: str) -> None:
+    """A repeated line leaves the profile only while the other copy is there and can be shown."""
+    drops = [(line, rel) for line, rel in overflow.drops_in(item) if rel]
+    if not drops:
+        return
     preset = cfg.get_str("language", "preset")
-    for line, rel in overflow.drops_in(item):
-        if not rel:
-            continue
-        rows = [(rel, x) for x in gate.read(cfg, rel).splitlines()]
-        have = overflowdup.Lines(rows, preset).find(line)
+    known = {k.file: k for k in known_files(DiskVault(cfg), repo, preset)}
+    for line, rel in drops:
+        have = overflowdup.Lines([known[rel]], preset).find(line) if rel in known else None
         if have is None or have[0] != overflowdup.SAME:
-            raise Refused(f"{rel} no longer holds a line this move calls a repeat", CONFLICT)
+            raise Refused(f"{rel} no longer shows a line this move calls a repeat", CONFLICT)
 
 
 def body_of(cfg: config.Config, repo: str, profile: list[str], g: Group, src: str) -> str:

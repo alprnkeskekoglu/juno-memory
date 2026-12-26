@@ -128,10 +128,10 @@ class Grouping(Base):
         self.put(f"knowledge/{'demo'}-script-py.md", knowledge(repos="other"))
         self.put(REL, profile(*about_script(3), fact("Set `python3` as"), fact("the PORT_8080 is")))
         names = [g["file"] for g in self.plan()["groups"]]
-        self.assertEqual(len(names), 3)
+        self.assertEqual(len(names), 2)
         for name in names:
             self.assertIsNone(re.search(r"\d\.md$", name), name)
-        self.assertIn("knowledge/demo-script-py-notes.md", names)
+        self.assertEqual(names, ["knowledge/demo-script-py-notes.md", "knowledge/demo-gotchas.md"])
 
     def test_a_line_with_only_common_words_stays_with_the_reason(self) -> None:
         plain = fact("The number is public")
@@ -147,7 +147,8 @@ class Grouping(Base):
 
     def test_a_line_that_names_two_scripts_goes_to_the_first(self) -> None:
         both = fact("Run `first.py` before `second.py` since")
-        self.put(REL, profile(fact("`second.py` needs"), both, fact("`first.py` needs")))
+        second = fact("`second.py` needs"), fact("`second.py` writes")
+        self.put(REL, profile(*second, both, fact("`first.py` needs")))
         groups = {g["file"]: g["lines"] for g in self.plan()["groups"]}
         self.assertIn(both, groups["knowledge/demo-first-py.md"])
         self.assertNotIn(both, groups["knowledge/demo-second-py.md"])
@@ -163,6 +164,40 @@ class Grouping(Base):
         self.accept(item)
         self.assertLessEqual(len(self.get(SCRIPT)), KNOWLEDGE_FILE_CHARS)
 
+    def test_subjects_with_one_line_share_a_file(self) -> None:
+        single = [fact(f"The `{words(str(n), 1)}.sh` job") for n in range(12)]
+        self.put(REL, profile(*single, *about_script(2)))
+        groups = {g["file"]: g for g in self.plan()["groups"]}
+        self.assertEqual(set(groups), {"knowledge/demo-gotchas.md", SCRIPT})
+        self.assertEqual(groups["knowledge/demo-gotchas.md"]["lines"], single)
+        self.assertEqual(self.accept(self.pending())[0], 0)
+        # The next move adds a single line there, and a subject with two has its own file.
+        names = [words(str(n), 1) for n in range(2)]
+        more = [fact(f"A `{n}.sh` side") for n in names for _ in range(1)] + [
+            fact(f"The `{names[0]}.sh` twin")
+        ]
+        self.put(REL, profile(*more))
+        got = {g["file"]: (g["into"], g["lines"]) for g in self.plan()["groups"]}
+        self.assertEqual(got["knowledge/demo-gotchas.md"], ("grow", [more[1]]))
+        self.assertEqual(got[f"knowledge/demo-{names[0]}-sh.md"], ("new", [more[0], more[2]]))
+
+    def test_more_single_lines_than_one_file_takes_go_to_the_next(self) -> None:
+        self.put("knowledge/demo-gotchas.md", knowledge(triggers="mine.sh"))  # made by hand
+        single = [fact(f"The `{words(str(n), 1)}.sh` job", count=8) for n in range(45)]
+        self.put(REL, profile(*single))
+        item = self.plan()
+        self.assertEqual(
+            [g["file"] for g in item["groups"]],
+            ["knowledge/demo-notes.md", "knowledge/demo-facts.md"],
+        )
+        for group in item["groups"]:
+            self.assertEqual(len(group["lines"]), topics.MAX_TRIGGERS)
+            self.assertEqual(len(group["triggers"]), topics.MAX_TRIGGERS)
+        moved = [x for g in item["groups"] for x in g["lines"]]
+        kept = {k["line"]: k["reason"] for k in item["kept"]}
+        for line in single:
+            self.assertTrue(line in moved or "are full" in kept[line])
+
     def test_every_moved_line_has_a_trigger_in_its_file(self) -> None:
         chain = [fact(f"`shared_key` with `item_{n:02d}_{words(str(n), 1)}` is") for n in range(12)]
         self.put(REL, profile(*chain))
@@ -176,7 +211,7 @@ class Repeats(Base):
     def test_a_repeated_line_is_archived_and_not_copied(self) -> None:
         lines = about_script(4)
         have = lines[1].replace("2026-01-02", "2025-11-11")
-        self.put("knowledge/demo-mine.md", knowledge(have))
+        self.put("knowledge/demo-mine.md", knowledge(have, triggers="quirk"))
         self.put(REL, profile(*lines))
         before = self.snapshot()
         item = self.plan()
@@ -189,6 +224,49 @@ class Repeats(Base):
         self.assertIn(f"{lines[1]} · repeated in knowledge/demo-mine.md", archive)
         self.ok("undo", out.split("(write ")[1].split(";")[0])
         self.assertEqual(self.snapshot(), before)
+
+    def test_a_copy_no_call_can_show_is_no_repeat(self) -> None:
+        lines = about_script(4)
+        hidden = {
+            "summary": knowledge(lines[0], extra="summary: short\n", triggers="quirk"),
+            "untold": knowledge(lines[1], triggers="zapper"),
+            "bare": knowledge(lines[2]).replace("triggers: [zapper]\n", ""),
+            "comment": knowledge(f"<!--\n{lines[3]}\n-->", triggers="quirk"),
+        }
+        for name, text in hidden.items():
+            self.put(f"knowledge/demo-{name}.md", text)
+        self.put(REL, profile(*lines))
+        item = self.plan()
+        self.assertEqual(item["drops"], [])
+        self.assertEqual([g["lines"] for g in item["groups"]], [lines])
+
+    def test_a_repeat_whose_file_lost_its_trigger_is_not_taken_out(self) -> None:
+        lines = about_script(4)
+        self.put("knowledge/demo-mine.md", knowledge(lines[0], triggers="quirk"))
+        self.put(REL, profile(*lines))
+        item = self.plan()
+        self.assertEqual(len(item["drops"]), 1)
+        self.put("knowledge/demo-mine.md", knowledge(lines[0], triggers="zapper"))
+        before = self.snapshot()
+        self.assertFalse(overflowio.applicable(self.cfg, item))
+        self.assertEqual(self.accept(item)[0], 2)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_the_sentence_inside_another_line_is_for_the_user_to_compare(self) -> None:
+        lines = about_script(3)
+        said = lines[0][2:].partition(" · ")[0]
+        self.put(
+            "knowledge/demo-mine.md",
+            knowledge(
+                f"- Until 2.0 this was believed, it is wrong. {said}. Not so today",
+                triggers="quirk",
+            ),
+        )
+        self.put(REL, profile(*lines))
+        item = self.plan()
+        self.assertEqual(item["drops"], [])
+        [reason] = [k["reason"] for k in item["kept"] if k["line"] == lines[0]]
+        self.assertIn("knowledge/demo-mine.md has nearly the same line", reason)
 
     def test_a_nearly_equal_line_stays_for_the_user_to_compare(self) -> None:
         line = fact("The tool `script.py` retries 3 times when")
@@ -209,7 +287,7 @@ class Repeats(Base):
 
     def test_a_repeat_whose_copy_is_gone_is_not_taken_out(self) -> None:
         lines = about_script(3)
-        self.put("knowledge/demo-mine.md", knowledge(lines[0]))
+        self.put("knowledge/demo-mine.md", knowledge(lines[0], triggers="quirk"))
         self.put(REL, profile(*lines))
         item = self.plan()
         self.put("knowledge/demo-mine.md", knowledge(fact("something else")))
@@ -426,7 +504,7 @@ class Automatic(HookCase):
         lines = about_script(4)
         grown = [fact("The `other.sh` job")]
         self.write(REL, profile(*lines, *grown))
-        self.write("knowledge/demo-mine.md", knowledge(lines[2]))
+        self.write("knowledge/demo-mine.md", knowledge(lines[2], triggers="quirk"))
         self.write(
             "knowledge/demo-other-sh.md",
             knowledge(fact("Old `other.sh` line"), extra=MADE, triggers="other.sh"),

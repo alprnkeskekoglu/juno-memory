@@ -9,7 +9,7 @@ from typing import Any
 from juno import cli, config
 from juno.adapters import ledgerio, writelog
 from juno.adapters.vaultview import DiskVault
-from juno.core import doctor_fit, packfit, packs, vaultfmt
+from juno.core import doctor_fit, packfit, packs, topics, vaultfmt
 from tests.support.hooks import SID, HookCase
 from tests.support.write import WriteCase
 from tests.test_packs import FakeVault, vault
@@ -241,7 +241,7 @@ class Overflow(Base):
         for g in groups:
             self.assertRegex(g["file"], r"^knowledge/demo-[a-z0-9-]+\.md$")
             self.assertTrue(g["triggers"])
-            self.assertLessEqual(len(g["lines"]), 2)
+            self.assertLessEqual(len(g["triggers"]), topics.MAX_TRIGGERS)
         self.assertIn("alpha01", groups[0]["triggers"])
         out = self.ok("rule", "pending")
         self.assertIn(f"{item['id']} · {REL} · move {len(cut)} Gotchas lines", out)

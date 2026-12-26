@@ -3,7 +3,8 @@
 Lines about one subject share one `knowledge/<repo>-<subject>.md`, whatever their number: the
 block a match injects shows the lines that match (`core/knowblock.py`), so a file needs no line
 cap, only the size limit of a knowledge file. A line that names a script goes to the file of the
-first script it names; any other line to the subject most of the moved lines share with it."""
+first script it names; any other line to the subject most of the moved lines share with it. One
+line makes no file: the subjects with a single line share `knowledge/<repo>-gotchas.md`."""
 
 import re
 from collections import Counter
@@ -17,6 +18,7 @@ from juno.core.extract_place import KNOWLEDGE_FILE_CHARS
 NEW, GROW, HAND = "new", "grow", "hand"
 HEAD_ROOM = 1500  # front matter and the triggers new lines add
 SLUG_CHARS = 40
+SHARED = ("gotchas", "notes", "facts")  # of the files single lines share, filled in turn
 SPARE = ("notes", "gotchas", "facts")  # a word, never a number, when the plain name cannot be used
 
 
@@ -30,6 +32,7 @@ class Known:
     size: int
     auto: bool = False
     own: bool = True  # lines may go into it: about this repo only, its lines not under a summary
+    open: bool = True  # its lines are shown, not a `summary:` in their place
 
     @property
     def stem(self) -> str:
@@ -98,9 +101,15 @@ class Builder:
         rest.sort(key=lambda t: (-self.share[t], keys.kind(t), own.index(t)))
         return files + rest
 
+    def shared(self, known: Known) -> bool:
+        return known.auto and known.stem in {f"{self.repo}-{word}" for word in SHARED}
+
     def about(self, known: Known, subject: str) -> bool:
         """A file about the subject: named after it, or led by it. A name that is no file
-        may stand anywhere in the triggers; a file name there only says that a line mentions it."""
+        may stand anywhere in the triggers; a file name there only says that a line mentions it.
+        The shared file is about none."""
+        if self.shared(known):
+            return False
         if known.stem == f"{self.repo}-{slug_of(subject)}":
             return True
         have = [self.name(t) for t in known.triggers]
@@ -130,6 +139,32 @@ class Builder:
         if made is not None:  # two subjects can lead to one file: one group per file
             made = next((g for g in self.groups.values() if g.file == made.file), made)
         return made
+
+    def together(self, lines: list[str]) -> tuple[list[Group], list[str]]:
+        """Groups for the lines that would each make a file, one file after the other as each is
+        full, and the lines none has room for."""
+        have = {k.file: k for k in self.known if self.shared(k)}
+        made: list[Group] = []
+        for word in SHARED:
+            rel = f"knowledge/{self.repo}-{word}.md"
+            known = have.get(rel)
+            if not lines or (known is None and self.taken(rel)):
+                continue
+            group = Group(rel, word, list(known.triggers) if known else [], [], NEW)
+            group.into = GROW if known else NEW
+            left: list[str] = []
+            triggers = set(group.triggers)
+            for line in lines:
+                wanted = triggers | {self.found[line][0]}  # what `shared_out` gives it first
+                size = known.size if known else 0
+                if len(wanted) > topics.MAX_TRIGGERS or too_long(size, [*group.lines, line]):
+                    left.append(line)
+                    continue
+                triggers = wanted
+                group.lines.append(line)
+            made += [group] if group.lines else []
+            lines = left
+        return made, lines
 
     def place(self, line: str) -> str:
         """File the line; returns "" or why no file takes it."""
@@ -178,6 +213,11 @@ def build(
     scripts = [x for x in order if any(keys.kind(t) == keys.FILE for t in found[x])]
     left = {x: builder.place(x) for x in [*scripts, *(x for x in order if x not in scripts)]}
     groups = list({g.file: g for g in builder.groups.values()}.values())
+    singles = [g for g in groups if g.into == NEW and len(g.lines) == 1]
+    alone = sorted((g.lines[0] for g in singles), key=order.index)
+    shared, over = builder.together(alone)
+    groups = [*(g for g in groups if g not in singles), *shared]
+    left |= dict.fromkeys(over, f"the files for single lines ({repo}-{SHARED[0]}.md, ..) are full")
     for group in groups:
         group.lines.sort(key=order.index)
         group.triggers = shared_out(group, found)

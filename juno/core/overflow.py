@@ -119,7 +119,7 @@ def plan(
     if size <= caps.pack_chars:
         return None
     order = [text.split("\n")[i] for i in gotchas_indices(text.split("\n"))]
-    said = overflowdup.Lines([(k.file, x) for k in known for x in k.lines], preset)
+    said = overflowdup.Lines(known, preset)
     verdicts: dict[str, tuple[list[str], str]] = {}
     repeated: dict[str, str] = {}
 
