@@ -56,6 +56,35 @@ class Allowed(unittest.TestCase):
         ):  # fmt: skip
             self.assertFalse(scripted(code), code)
 
+    def test_a_path_through_the_parent_folder_and_a_device_stay_a_step(self) -> None:
+        for code in (
+            "pytest tests/../evil.py", "pytest test_x/../../evil.py", "wc -c ../a", "cat a/..",
+            "ls ..", "python3 -m unittest tests/../evil.py", "diff a b/../c", "ruff check ..",
+            "git diff --stat ../x", "rg --glob=../x a", "cat /dev/zero", "head -c 5 /dev/random",
+        ):  # fmt: skip
+            self.assertFalse(scripted(code), code)
+        for code in ("git log main..HEAD", "git diff a...b", "wc -c a..b", "diff a /dev/null"):
+            self.assertTrue(scripted(code), code)
+
+    def test_a_test_is_named_so_as_a_whole(self) -> None:
+        for code in (
+            "python3 -m pytest x.test/evil.py", "pytest my.tests/a.py", "pytest latest/evil.py",
+            "pytest test_x/evil.py", "pytest discover", "pytest contest.py", "pytest x.test",
+            "python3 -m unittest x.test/evil.py", "python3 -m unittest discover evil",
+        ):  # fmt: skip
+            self.assertFalse(scripted(code), code)
+        for code in (
+            "pytest tests/unit/a.py", "pytest src/tests", "pytest src/test_a.py::T::test_b",
+            "pytest a_test.py", "pytest __tests__/a.py", "python3 -m unittest pkg.tests.test_a.T",
+            "python3 -m unittest discover", "python3 -m unittest discover tests",
+        ):  # fmt: skip
+            self.assertTrue(scripted(code), code)
+
+    def test_a_flag_of_tsc_is_not_turned_off(self) -> None:
+        for code in ("tsc --noEmit false", "tsc --noEmit --strict False", "tsc --noEmit a.ts true"):
+            self.assertFalse(scripted(code), code)
+        self.assertTrue(scripted("tsc --noEmit a.ts"))
+
 
 class Simple(unittest.TestCase):
     def test_a_command_that_needs_a_shell_has_no_arguments(self) -> None:

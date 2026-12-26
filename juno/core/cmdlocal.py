@@ -91,10 +91,16 @@ TARGETS = frozenset(
 )
 RUNS = frozenset({"npm", "pnpm", "yarn", "bun"})  # `npm run <target>`
 IMPORTS = frozenset({"pytest", "unittest"})  # they run the module they are given
-TEST_RE = re.compile(r"(?:^|[./_])tests?(?=[./_:]|$)")
+TEST_FOLDERS = frozenset({"test", "tests", "__tests__"})
+TEST_FILE_RE = re.compile(r"tests?|test_[\w.-]+|(?:[\w-]+_)?tests?\.py")
+TEST_MODULE_RE = re.compile(r"(?:\w+\.)*(?:tests?|test_\w+|\w+_tests?)(?:\.\w+)*")
 FOLDERS = (".venv/bin/", "venv/bin/", "node_modules/.bin/")  # where a project keeps its tools
-# `@opts.txt` is a file of options, `tcp:host:80` an address with or without `//`.
-OUTSIDE_RE = re.compile(r"^@|^[A-Za-z][A-Za-z0-9+.-]*:|://|^[\w.-]+@[\w.-]+:|^/dev/(?:tcp|udp)/")
+# `@opts.txt` is a file of options, `tcp:host:80` an address with or without `//`, `..` leaves the
+# folder a check was made for (`main..HEAD` does not), and `/dev/zero` never ends.
+OUTSIDE_RE = re.compile(
+    r"^@|^[A-Za-z][A-Za-z0-9+.-]*:|://|^[\w.-]+@[\w.-]+:|^/dev/(?!null$)"
+    r"|(?:^|[/\\=:,])\.\.(?:[/\\]|$)"
+)
 
 
 def program(token: str) -> str:
@@ -132,12 +138,27 @@ def allowed(argv: Sequence[str]) -> bool:
     if name == "make":  # `-E`, `--eval` and `SHELL=x` run anything
         return bool(words) and set(words) <= TARGETS
     if name in IMPORTS:
-        return all(TEST_RE.search(w) or w == "discover" for w in words)
+        if name == "unittest" and words[:1] == ["discover"]:
+            words = words[1:]
+        return all(is_test(w, name) for w in words)
+    if name == "tsc":  # `--noEmit false` writes after all
+        return not any(w.casefold() in ("true", "false") for w in words)
     return name != "json.tool" or len(words) == 1  # it writes to a second file
 
 
+def is_test(word: str, name: str) -> bool:
+    """A folder on the way is called `tests`, or the file is named as a test: whole names, since
+    `x.test/tool.py` is any module."""
+    path = word.partition("::")[0]
+    if "/" not in path and name == "unittest" and TEST_MODULE_RE.fullmatch(path):
+        return True
+    *folders, last = path.rstrip("/").split("/")
+    return bool(TEST_FOLDERS.intersection(folders) or TEST_FILE_RE.fullmatch(last))
+
+
 def outside(arg: str) -> bool:
-    """The argument, or the value of a `--name=value`, names a file of options or an address."""
+    """The argument, or the value of a `--name=value`, names a file of options, an address, a
+    device or a path through `..`."""
     return any(OUTSIDE_RE.search(a) for a in (arg, arg.partition("=")[2]))
 
 

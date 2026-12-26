@@ -36,6 +36,7 @@ LABEL_RE = re.compile(r"((?:[A-Za-z]+ ){0,4}[A-Za-z]+)(?::? )", re.A)
 STAND_IN = "\ue000{}\ue001"
 STAND_IN_RE = re.compile("\ue000(.*?)\ue001")
 RESERVED = frozenset({"h", "help"})
+LIMIT = 600  # seconds one command of a script may take
 
 
 class Fixed(NamedTuple):
@@ -82,17 +83,18 @@ def option_from_value(token: Token) -> bool:
 
 
 def steps_of(body: str) -> list[str]:
-    """The numbered steps, each with the lines that belong to it. A step with such lines is never
-    scripted: they may hold a condition, and the skill text would lose them."""
+    """The numbered steps, each with the lines that belong to it: all up to the next step, and
+    after the last one those that follow directly or are indented. A step with such lines is never
+    scripted: they may hold a condition ("over 2 MB, stop and ask") for the steps below it."""
     steps = procrun.steps_of(body)
     found = procrun.STEPS_RE.search(body)
     number, open_ = 0, False
     for line in (found.group(1) if found else body).split("\n"):
         if procrun.STEP_RE.match(line):
             number, open_ = number + 1, True
-        elif not line.strip() or line.startswith("#"):
+        elif not line.strip():
             open_ = False
-        elif number and (open_ or line[0] in " \t"):
+        elif number and (number < len(steps) or open_ or line[0].isspace()):
             steps[number - 1] += "\n" + line
     return steps
 
@@ -113,15 +115,15 @@ def held(step: str) -> str:
         return "it has more lines than its command"
     if found is None:
         return "it is not one backticked command that runs without a shell"
-    if not cmdlocal.allowed([sample(t) for t in found.tokens]):
+    if not all(cmdlocal.allowed([sample(t, x) for t in found.tokens]) for x in ("x", "x/x")):
         return "its command is not known to only look, check or build"
     if not bare(step):
         return "its text says more than a plain label before the command"
     return ""
 
 
-def sample(token: Token) -> str:
-    return "".join(text or "x" for text, _ in token)
+def sample(token: Token, value: str = "x") -> str:
+    return "".join(text or value for text, _ in token)
 
 
 def mark(fixed: Fixed) -> str:
@@ -288,7 +290,8 @@ import shutil
 import subprocess
 import sys
 
-OUTSIDE = re.compile(r"^@|^[A-Za-z][A-Za-z0-9+.-]*:|://")
+OUTSIDE = re.compile(r"PATTERN")
+LIMIT = SECONDS  # for one command
 TAIL = 2000  # characters of a command's output that are shown
 
 
@@ -308,16 +311,25 @@ class Parser(argparse.ArgumentParser):
         end(False, reason="bad arguments", detail=message)
 
 
+def outside(argument):
+    return OUTSIDE.search(argument) or OUTSIDE.search(argument.partition("=")[2])
+
+
 def main():
     parser = Parser(allow_abbrev=False)
     for name in ARGUMENTS:
         parser.add_argument("--" + name, required=True)
     value = {name.replace("_", "-"): given for name, given in vars(parser.parse_args()).items()}
     for name, given in value.items():
-        if not given or given[0] == "-" or "\\0" in given or OUTSIDE.search(given):
-            detail = "--" + name + " is empty, an option, a file of options or an address"
-            end(False, reason="bad arguments", detail=detail)
+        if not given or given[0] == "-" or "\\0" in given or outside(given):
+            detail = "--" + name + " is empty, an option, a file of options, an address, a device"
+            end(False, reason="bad arguments", detail=detail + " or a path through `..`")
     todo = commands(value)
+    for argv in todo:
+        words = ("true", "false") if argv[0].endswith("tsc") else ()
+        for argument in argv[1:]:
+            if outside(argument) or argument.lower() in words:
+                end(False, reason="bad arguments", detail="not taken: " + argument)
     for argv in todo:
         if shutil.which(argv[0]) is None:
             end(False, reason="missing tool: " + argv[0])
@@ -325,8 +337,15 @@ def main():
     for number, argv in enumerate(todo, 1):
         try:
             done = subprocess.run(
-                argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                argv,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=LIMIT,
             )
+        except subprocess.TimeoutExpired:
+            reason = "command {} ran longer than {} seconds".format(number, LIMIT)
+            end(False, reason=reason, command=number, argv=argv)
         except OSError as error:
             reason = "command {} could not start".format(number)
             end(False, reason=reason, command=number, argv=argv, detail=str(error))
@@ -349,7 +368,8 @@ def literal(token: Token) -> str:
 
 def text_of(span: Span) -> str:
     rows = [f"        [{', '.join(map(literal, f.tokens))}],\n" for f in span.commands]
-    return HEAD + "".join(rows) + BODY.replace("ARGUMENTS", repr(names_of(span)))
+    head = HEAD.replace("PATTERN", cmdlocal.OUTSIDE_RE.pattern).replace("SECONDS", str(LIMIT))
+    return head + "".join(rows) + BODY.replace("ARGUMENTS", repr(names_of(span)))
 
 
 FOLDER = "scripts"
@@ -396,7 +416,8 @@ def in_skill(body: str, span: Span, slug: str) -> str:
 
 REASON_RE = re.compile(
     r"bad arguments|missing tool: [\w./+-]{1,60}"
-    r"|command (?P<number>\d{1,2}) (?:could not start|exited with -?\d{1,4})"
+    r"|command (?P<number>\d{1,2}) (?:could not start|exited with -?\d{1,4}"
+    r"|ran longer than \d{1,5} seconds)"
 )
 
 NO_ANSWER = "no answer"

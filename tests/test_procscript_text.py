@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from juno.core import procscript
 
@@ -161,6 +162,24 @@ class Marked(unittest.TestCase):
             shown.endswith("   - step 4: `wc d`\n\nSee [[page]]\n\n## Pitfalls\n- x\n"), shown
         )
 
+    def test_whatever_stands_between_two_steps_ends_the_script_there(self) -> None:
+        said = "If the size is over 2 MB, stop and ask the user."
+        for more in (
+            f"\n{said}\n\n", f"\n- {said}\n\n", "\n<!-- ask first -->\n", f"{said}\n", f"\n\n\t{said}\n",
+            "\n### Only when the size is right\n\n", "### Only then\n", "\n#### Later\n", f"> {said}\n",
+        ):  # fmt: skip
+            body = f"## Steps\n\n1. `wc a`\n2. `wc b`\n3. `wc c`\n{more}4. `wc d`\n5. `wc e`\n6. `wc f`\n"
+            steps = procscript.steps_of(body)
+            self.assertEqual(len(steps), 6)
+            self.assertEqual([(w.first, w.last) for w in procscript.windows(steps)], [(4, 6)], more)
+            shown = procscript.in_skill(body, procscript.windows(steps)[0], "page")
+            self.assertIn(f"3. `wc c`\n{more}4. Steps 4 to 6 run", shown)
+
+    def test_a_value_may_not_change_which_file_is_a_test(self) -> None:
+        for code in ("pytest test_<x>.py", "pytest <x>", "python3 -m unittest tests.<x>"):
+            self.assertTrue(procscript.held(f"Test: `{code}`"), code)
+        self.assertEqual(procscript.held("Test: `pytest tests/<x>`"), "")
+
     def test_a_placeholder_for_the_program_or_named_help_is_not_scripted(self) -> None:
         for step in (
             "Run `<tool> a`",
@@ -230,11 +249,33 @@ class Script(unittest.TestCase):
             ("--page-file=https://a.example/b",),
             ("--page-file", "@opts.txt"),
             ("--page-file", "tcp:a.example:80"),
+            ("--page-file", "../a.html"),
+            ("--page-file", "a/../../b"),
+            ("--page-file", ".."),
+            ("--page-file", "/dev/zero"),
             ("--other", "x"),
             ("--page", "a"),
         ):
             code, found = self.run_it(LOCAL, *argv)
             self.assertEqual((code, found["reason"]), (1, "bad arguments"), argv)
+
+    def test_a_value_that_only_the_command_makes_harmful_is_refused(self) -> None:
+        self.page("a.html")
+        for command, value in (
+            ("wc -c .<f>", "./a"), ("tsc --noEmit <f>", "false"),
+            ("node_modules/.bin/tsc --noEmit <f>", "TRUE"), ("pytest tests/<f>", "../evil.py"),
+        ):  # fmt: skip
+            code, found = self.run_it([f"Run `{command}`", *["Run `ls`"] * 2], "--f", value)
+            self.assertEqual((code, found["reason"]), (1, "bad arguments"), command)
+
+    def test_a_command_that_does_not_end_is_stopped_and_numbered(self) -> None:
+        self.page("a.html")
+        os.mkfifo(os.path.join(self.dir, "pipe"))
+        with mock.patch.object(procscript, "LIMIT", 1):
+            code, found = self.run_it(["Run `ls`", "Run `cat <f>`", "Run `ls`"], "--f", "pipe")
+        self.assertEqual(code, 1)
+        self.assertEqual(found["reason"], "command 2 ran longer than 1 seconds")
+        self.assertEqual((found["command"], found["argv"]), (2, ["cat", "pipe"]))
 
     def test_it_uses_the_standard_library_and_no_shell(self) -> None:
         text = procscript.text_of(span_of())
