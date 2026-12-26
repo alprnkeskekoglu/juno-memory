@@ -5,8 +5,9 @@ published with a script and with an API call) share neither, but their titles an
 the same action on the same thing. Deterministic and strict, since every pair asks the user to
 look: the two share a repo or a specific trigger, do the same kind of action, name a common object
 that is not the repo itself, do not act on two different things (a report and an invoice; a `file`
-or a `page` may be either), and do not differ in a place, platform or period (a deploy to staging
-is not a deploy to production).
+or a `page` may be either), do not qualify the thing in two ways (the Python SDK and the Go SDK, a
+login flow and a login certificate), and do not differ in a place, platform or period (a deploy to
+staging is not a deploy to production).
 """
 
 import re
@@ -48,6 +49,9 @@ CONTRASTS = (
     "daily weekly monthly quarterly yearly nightly hourly",
     "major minor patch hotfix",
     "unit integration e2e load smoke",
+)
+CONTAINERS = frozenset(
+    "file files page pages document documents repo repository project data".split()
 )
 PLAIN = frozenset(  # words that name no object: grammar, containers, states
     "the and for with from into onto that this when then after before each every its new one use "
@@ -110,6 +114,30 @@ def thing(title: str) -> str:
     return "" if head in PLAIN or stem(head) in PLAIN_STEMS else stem(head)
 
 
+def phrase(title: str) -> list[str]:
+    """The words of what the action is done to, the action left out: `the Go SDK`."""
+    return WORD_RE.findall(ENDS.split(" ".join(raw_words(title)), maxsplit=1)[0])[1:]
+
+
+def qualifiers(title: str) -> set[str]:
+    """What the thing is qualified with: `python` in `Release the Python SDK`. Short names (`Go`)
+    count here."""
+    words = [w for w in phrase(title)[:-1] if len(w) > 1 and w not in PLAIN and w != "an"]
+    return {stem(w) for w in words}
+
+
+def other_kind(a: str, b: str, left: str, right: str) -> bool:
+    """Each title qualifies its thing with a word the other text does not have (`invoice PDF`,
+    `receipt PDF`), or both qualify different things with the same word (`login flow`, `login
+    certificate`); a file or a page may be any thing. `left` and `right` have the `when` lines."""
+    one, two = qualifiers(a), qualifiers(b)
+    if one - set(map(stem, raw_words(right))) and two - set(map(stem, raw_words(left))):
+        return True
+    heads = {words[-1] for t in (a, b) if (words := phrase(t))}
+    known = heads.isdisjoint(CONTAINERS) and len(set(map(stem, heads))) == 2
+    return known and bool(one & two)
+
+
 def contrast(a: str, b: str) -> bool:
     """Each names another place, platform or period of one kind (`staging`, `production`)."""
     left, right = set(tokens(a)) & CONTRAST_OF.keys(), set(tokens(b)) & CONTRAST_OF.keys()
@@ -139,6 +167,8 @@ def shared(a: procmatch.Proc, b: procmatch.Proc) -> str:
         return ""
     one, two = thing(a.texts[0]), thing(b.texts[0])
     if one and two and one != two:
+        return ""
+    if other_kind(a.texts[0], b.texts[0], left, right):
         return ""
     names = {w for r in (*a.repos, *b.repos) for w in WORD_RE.findall(r.casefold())}
     titles = overlap(objects(a.texts[0], names), objects(b.texts[0], names))

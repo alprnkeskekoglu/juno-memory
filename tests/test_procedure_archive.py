@@ -469,6 +469,14 @@ OTHER = (  # two tasks of one repo
      "Regenerate the search fixtures", "The search ranking changed"),
     ("Create a new service from the template", "", "Create a new database from a snapshot", ""),
     ("Rebuild the search index", "", "Rebuild the docs site", ""),
+    ("Test the login flow", "Checking the login page",
+     "Verify the login certificate", "Checking the login certificate"),
+    ("Deploy the web app", "", "Deploy the worker app", ""),
+    ("Release the Python SDK", "", "Release the Go SDK", ""),
+    ("Create a release branch", "", "Create a feature branch", ""),
+    ("Rotate the database password", "", "Rotate the signing password", ""),
+    ("Sync customer data from the CRM", "", "Sync product data from the CRM", ""),
+    ("Generate the invoice PDF", "", "Generate the receipt PDF", ""),
 )  # fmt: skip
 
 
