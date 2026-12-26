@@ -95,17 +95,3 @@ def merge(
         if len(row) <= topics.PITFALL_LINE_CHARS:
             return row
     return pitfallfmt.render(kept._replace(date=today))
-
-
-def pairs(text: str, preset: str = "none") -> list[tuple[int, int]]:
-    """1-based file line numbers of every near-duplicate pair among the pitfall lines."""
-    rows = [
-        (n, found)
-        for n, row in enumerate(text.splitlines(), 1)
-        if row.startswith("- ") and (found := split(row)) is not None
-    ]
-    return [
-        (a, b)
-        for (a, x), (b, y) in ((p, q) for i, p in enumerate(rows) for q in rows[i + 1 :])
-        if near_text(x[0], y[0], preset) or same_error(x[2], y[2], preset)
-    ]

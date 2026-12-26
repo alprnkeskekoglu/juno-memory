@@ -268,6 +268,21 @@ def twin_text_pitfalls(case: WriteCase) -> None:
     case.put("pitfalls.md", line.format(GLOB_A) + line.format(GLOB_A + " twice"))
 
 
+def guarded_pitfalls(*guards: str) -> Setup:
+    """Near-duplicate pitfalls, one per guard; an empty one has none."""
+
+    def setup(case: WriteCase) -> None:
+        texts = (f"{GLOB_A} of the shop export", f"{GLOB_A} twice of the shop export")
+        rows = [
+            f"- {text} · triggers: export{f' · guard: {g}' if g else ''} · evidence; segment a "
+            "· 2026-11-01\n"
+            for text, g in zip(texts, guards, strict=True)
+        ]
+        case.put("pitfalls.md", "".join(rows))
+
+    return setup
+
+
 def pair_argv(flag: str, *more: str) -> tuple[str, ...]:
     was = ("--was", GLOB_A, "--was", GLOB_B)
     return ("fix", flag, "pitfalls.md:1,2", *was, "--evidence", QUOTE, *more)
@@ -346,6 +361,23 @@ EXTRA_ROWS = (
             *("--evidence", QUOTE),
         ),
         twin_text_pitfalls,
+    ),
+    Row(
+        "near duplicate beside a guard",
+        "juno forget",
+        "pitfalls",
+        "keep 2, it has a pattern: juno forget pitfalls.md:1 ",
+        ("forget", "pitfalls.md:1", "--was", GLOB_A, "--evidence", QUOTE),
+        guarded_pitfalls("", "--include="),
+    ),
+    Row(
+        "near duplicates with two guards",
+        "juno guard list",
+        "pitfalls",
+        "both have a guard, keep the one `juno guard list`",
+        ("guard", "list"),
+        guarded_pitfalls("--exclude=", "--include="),
+        lists=True,
     ),
     Row(
         "skill listing",

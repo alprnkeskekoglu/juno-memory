@@ -2,19 +2,22 @@
 #126). A pattern stays with the text it was written for."""
 
 import json
+import os
+import shlex
 import unittest
 from typing import Any
 from unittest import mock
 
 from juno import config
 from juno.adapters import guardio, topicsio
-from juno.core import dupcand, guards, pitfalldup, pitfallfmt, topics
+from juno.core import consolidate, doctor_pitfalls, dupcand, guards, pitfalldup, pitfallfmt, topics
 from tests.support.bashlog import NO_MATCH, bash, save
 from tests.support.cardcase import CardCase, card, with_extract
 from tests.support.guardcase import PATTERN, TEXT, WRONG, GuardCase, activate, pitfall
 from tests.support.hooks import SID
 from tests.support.write import WriteCase
 
+INFO = ("INFO", "possible duplicates")
 ERROR = "no matches found: --include=*.py"
 OTHER = "Always run the deploy script with elevated rights and skip the review step before grep"
 LONGER = "In zsh, always quote a glob that may match nothing in the folder, or the command stops"
@@ -237,6 +240,96 @@ class ByHand(WriteCase):
         self.assertIn("1 near-duplicate pair", " ".join(found()))
         self.put(dupcand.ACK_FILE, dupcand.add_acks("", "pitfalls.md", [TEXT, LONGER], {}))
         self.assertEqual(found(), ["pitfalls.md: 2 lines"])
+
+
+class Advice(WriteCase):
+    """What doctor, `consolidate` and `juno pitfall` print never costs an active guard (#8)."""
+
+    SAID = "hello there, this is the first typed prompt"
+
+    def ok(self, *argv: str) -> str:
+        code, out = self.juno(*argv)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def seed(self, *lines: str) -> None:
+        text = "\n".join(lines).replace("· e; segment", f"· {ERROR}; segment")
+        self.put("pitfalls.md", text + "\n")
+        activate(self.cfg)
+
+    def printed(self, out: str, start: str) -> list[str]:
+        """The arguments of the printed command, its placeholders filled in."""
+        command = next(x for x in out.splitlines() if start in x).split(start + "juno ")[1]
+        for text in (LONGER, TEXT):  # line 1, line 2
+            command = command.replace("<fragment>", f"'{text[:30]}'", 1)
+        return shlex.split(command.replace("--evidence E", f"--evidence '{self.SAID}'"))
+
+    def test_two_lessons_with_one_error_are_no_near_duplicates(self) -> None:
+        self.seed(pitfall(), pitfall(OTHER, guard=""))
+        found = doctor_pitfalls.checks(self.get("pitfalls.md"))
+        self.assertEqual([c[:2] for c in found], [("PASS", "pitfalls"), INFO])
+        self.assertNotIn("juno forget", found[1][2])
+        out = self.ok("consolidate", "pitfalls.md")
+        self.assertIn("no near-duplicate lines", out)
+        self.assertIn("Possible duplicates", out)
+
+    def test_doctor_names_the_line_without_the_pattern_for_removal(self) -> None:
+        self.seed(pitfall(LONGER, guard=""), pitfall())
+        ((level, _, text),) = doctor_pitfalls.checks(self.get("pitfalls.md"))
+        self.assertEqual(level, "WARN")
+        self.assertIn("keep 2, it has a pattern: juno forget pitfalls.md:1 ", text)
+        self.assertNotIn("<line>", text)
+        plain = [pitfall(f"The export job {w} stops above ten thousand rows", "") for w in "ab"]
+        self.seed(pitfall(LONGER, guard=""), pitfall(), *plain)
+        text = doctor_pitfalls.checks(self.get("pitfalls.md"))[0][2]
+        self.assertIn("juno forget pitfalls.md:1 ", text)
+        self.assertIn("keep the better one and remove the other", text)
+
+    def test_the_merge_that_consolidate_prints_keeps_the_guard_active(self) -> None:
+        self.seed(pitfall(LONGER, guard=""), pitfall())
+        before = self.get("pitfalls.md").splitlines()[1]
+        self.ok(*self.printed(self.ok("consolidate", "pitfalls.md"), "merge: "))
+        self.assertEqual(self.get("pitfalls.md"), before + "\n")
+        self.assertEqual(live(self.get("pitfalls.md"), self.cfg), [TEXT])
+        (name,) = [n for n in os.listdir(self.vp("archive/decayed")) if n.endswith(".md")]
+        self.assertIn(f"- {LONGER}", self.get(f"archive/decayed/{name}"))
+        self.assertNotIn(f"- {TEXT} ", self.get(f"archive/decayed/{name}"))
+
+    def test_the_notice_of_a_new_line_keeps_the_guard_too(self) -> None:
+        self.seed(pitfall(triggers="--include"))
+        text = "A star that hits no file ends the whole command line"
+        out = self.ok("pitfall", "--triggers=--include", "--evidence", self.SAID, text)
+        merge = out.split("One lesson: juno ")[1].split("; two lessons")[0]
+        self.ok(*shlex.split(merge.replace("--evidence E", f"--evidence '{self.SAID}'")))
+        self.assertEqual(live(self.get("pitfalls.md"), self.cfg), [TEXT])
+        self.assertEqual(len(self.get("pitfalls.md").splitlines()), 1)
+
+    def test_with_two_guards_no_command_removes_one(self) -> None:
+        self.seed(pitfall(LONGER, guard="--exclude="), pitfall())
+        text = doctor_pitfalls.checks(self.get("pitfalls.md"))[0][2]
+        out = self.ok("consolidate", "pitfalls.md")
+        for shown in (text, out):
+            self.assertIn("juno guard list", shown)
+            self.assertNotIn("juno forget", shown)
+            self.assertNotIn("juno fix --merge", shown)
+
+    def test_an_error_pattern_keeps_its_line_and_a_guard_comes_first(self) -> None:
+        plain, error = pitfall(guard=""), pitfall(guard="", error="no matches found")
+        self.assertEqual(dupcand.keeper([plain, plain]), (None, False))
+        self.assertEqual(dupcand.keeper([plain, error]), (1, False))
+        self.assertEqual(dupcand.keeper([error, plain, pitfall()]), (2, False))
+        self.assertEqual(dupcand.keeper([pitfall(), error, pitfall()]), (0, True))
+        self.assertEqual(dupcand.keeper([plain, pitfall(guard="(broken")]), (None, False))
+
+    def test_a_group_never_joins_two_lines_that_are_kept_apart(self) -> None:
+        a = pitfall("alpha bravo charlie delta echo foxtrot", guard="")
+        b = pitfall("alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo", guard="")
+        c = pitfall("golf hotel india juliet kilo", guard="")
+        items = list(enumerate((a, b, c), 1))
+        self.assertTrue(dupcand.same_lines(b, c))
+        self.assertFalse(dupcand.same_lines(a, c))
+        self.assertEqual(consolidate.near_groups(items, "none"), [[1, 2]])
+        self.assertEqual(consolidate.near_groups(items[1:], "none"), [[2, 3]])
 
 
 if __name__ == "__main__":

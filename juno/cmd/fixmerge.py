@@ -47,6 +47,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         new = "" if empty else writegate.join(lines)
         res = gate.commit(cfg, seg, "merge", rel, new, evidence, delete=empty)
         day = write.today()
+        # the line that stays as it was did not leave the vault
+        gone = [old for old in gone if old != lines[first]] or gone
         kept = [f"{old} · forgotten {day} · from {rel} · {res.id}" for old in gone]
         if empty:
             kept[-1] = emptyfile.archive_line(gone[-1], "forgotten", day, rel, res.id, original)
