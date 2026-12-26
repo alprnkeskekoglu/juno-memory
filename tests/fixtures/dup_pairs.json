@@ -1,5 +1,5 @@
 {
- "note": "Synthetic labelled pairs for issue #8, written before the thresholds of core/dupcand.py. `half`: `tune` was looked at while the thresholds were chosen, `check` was not.",
+ "note": "Synthetic labelled pairs for issue #8, written before the thresholds of core/dupcand.py. `half`: `tune` was looked at while the thresholds were chosen, `check` was not. `quote`: what the user typed, for the model probe; written before its first valid run.",
  "pairs": [
   {
    "id": "p01",
@@ -531,7 +531,7 @@
     "text": "Wants the tool designed for general use"
    },
    "b": {
-    "text": "Wants the tool kept generic, with nothing specific to one setup"
+    "text": "Wants the tool kept generic, with nothing specific to one setup", "quote": "this has to work for anyone who installs it, don't put anything in there that only fits my own setup"
    }
   },
   {
@@ -543,7 +543,7 @@
     "text": "Prefers short direct answers over long explanations"
    },
    "b": {
-    "text": "Asks for brief replies without background explanation"
+    "text": "Asks for brief replies without background explanation", "quote": "keep it brief please, I don't need the background, just tell me the answer"
    }
   },
   {
@@ -555,7 +555,7 @@
     "text": "Wants a drawn mockup before UI work is built"
    },
    "b": {
-    "text": "Asks to see a mockup of the screen before any code is written"
+    "text": "Asks to see a mockup of the screen before any code is written", "quote": "show me a mockup of that screen first, don't start writing code before I have seen it"
    }
   },
   {
@@ -567,7 +567,7 @@
     "text": "Rejects a fix that has no test"
    },
    "b": {
-    "text": "Expects every bug fix to come with a test that failed before"
+    "text": "Expects every bug fix to come with a test that failed before", "quote": "where is the test for this bug fix? every fix needs one that failed before the change"
    }
   },
   {
@@ -579,7 +579,7 @@
     "text": "Wants the tool kept fast at session start"
    },
    "b": {
-    "text": "Wants the tool kept free of outside dependencies"
+    "text": "Wants the tool kept free of outside dependencies", "quote": "no new packages please, this should run with the standard library and nothing else"
    }
   },
   {
@@ -591,7 +591,7 @@
     "text": "Prefers short commit messages in English"
    },
    "b": {
-    "text": "Prefers short branch names with the ticket key"
+    "text": "Prefers short branch names with the ticket key", "quote": "make the branch name short and put the ticket key in it, always do it like that"
    }
   },
   {
@@ -603,7 +603,7 @@
     "text": "Asks for a plan before a large change"
    },
    "b": {
-    "text": "Asks for a summary after a large change"
+    "text": "Asks for a summary after a large change", "quote": "when a big change like this is finished, give me a summary of what you changed"
    }
   },
   {
@@ -615,7 +615,7 @@
     "text": "Wants reviews to name the file and line"
    },
    "b": {
-    "text": "Wants reviews to skip style remarks"
+    "text": "Wants reviews to skip style remarks", "quote": "leave the style remarks out of the review, I only care about real problems"
    }
   },
   {
@@ -627,7 +627,7 @@
     "text": "Wants work split into small pull requests"
    },
    "b": {
-    "text": "Asks to break a big change into several small reviewable PRs"
+    "text": "Asks to break a big change into several small reviewable PRs", "quote": "this is too big for one PR, break it into a few small ones that somebody can review"
    }
   },
   {
@@ -639,7 +639,7 @@
     "text": "Decides quickly once the options are listed with a recommendation"
    },
    "b": {
-    "text": "Picks the recommended option at once when choices are laid out"
+    "text": "Picks the recommended option at once when choices are laid out", "quote": "ok take the one you recommend, if you list the choices like that I can pick right away"
    }
   },
   {
@@ -651,7 +651,7 @@
     "text": "Wants claims checked in the source before they are stated"
    },
    "b": {
-    "text": "Rejects an answer given from assumption instead of reading the code"
+    "text": "Rejects an answer given from assumption instead of reading the code", "quote": "you are guessing, go and read the code first and only then tell me how it works"
    }
   },
   {
@@ -663,7 +663,7 @@
     "text": "Wants work split into small pull requests"
    },
    "b": {
-    "text": "Wants pull requests merged by hand, never automatically"
+    "text": "Wants pull requests merged by hand, never automatically", "quote": "never merge a pull request automatically, I always want to press merge myself"
    }
   },
   {
@@ -675,7 +675,7 @@
     "text": "Prefers tables for comparisons"
    },
    "b": {
-    "text": "Prefers plain text for status updates"
+    "text": "Prefers plain text for status updates", "quote": "for a status update just write normal sentences, no tables or formatting please"
    }
   },
   {
@@ -687,7 +687,7 @@
     "text": "Wants the notes written in English"
    },
    "b": {
-    "text": "Wants the replies on screen written in Turkish"
+    "text": "Wants the replies on screen written in Turkish", "quote": "what you write to me on the screen has to be in Turkish, every time"
    }
   }
  ]

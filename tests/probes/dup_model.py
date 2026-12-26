@@ -23,7 +23,6 @@ from tests.support import REPO
 from tests.support.dupscore import score
 
 SYSTEM = "You extract memory items from a session digest. Output one JSON object and nothing else."
-QUOTE = "the user's words that show it"
 
 
 def pitfall_line(side: dict[str, Any]) -> str:
@@ -54,7 +53,7 @@ def prompt(pair: dict[str, Any], pairs: list[dict[str, Any]], ctx: Ctx) -> str:
         state = "\n".join(
             dupcand.self_line(dupcand.line_id("s", text), "values", text) for text in texts
         )
-        moment = f"What the user showed: {new['text']}. Quote: {QUOTE}"
+        moment = f"The user typed: {new['quote']}"  # a self item needs their own words
         rule = selfmodel.instructions(ctx)
     return (
         'Keys of the JSON object: "pitfalls" and "self".\n' + "\n".join(rule) + "\n\n"
@@ -62,19 +61,21 @@ def prompt(pair: dict[str, Any], pairs: list[dict[str, Any]], ctx: Ctx) -> str:
     )
 
 
-def answered(raw: str, kind: str) -> str:
-    """The id the model named, empty for a new line."""
+def answered(raw: str, kind: str) -> tuple[str, str] | None:
+    """The id the model named (empty for a new line) and its text; None when it wrote no item."""
     start, end = raw.find("{"), raw.rfind("}")
     data = json.loads(raw[start : end + 1])
-    items = data.get("pitfalls" if kind == "pitfall" else "self") or [{}]
-    first = items[0] if isinstance(items, list) and isinstance(items[0], dict) else {}
-    return dupcand.clean_id(str(first.get("same_as") or ""))
+    items = data.get("pitfalls" if kind == "pitfall" else "self")
+    if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+        return None
+    first = next((x for x in items if isinstance(x, dict) and x.get("same_as")), items[0])
+    return dupcand.clean_id(str(first.get("same_as") or "")), str(first.get("text") or "")
 
 
-def believed(pair: dict[str, Any]) -> bool:
+def believed(pair: dict[str, Any], text: str) -> bool:
     a, b = pair["a"], pair["b"]
     if pair["kind"] == "self":
-        return dupcand.related_self(a["text"], b["text"])
+        return dupcand.related_self(a["text"], text)
     return dupcand.related(pitfall_line(a), b["text"], b["triggers"], b["evidence"])
 
 
@@ -86,6 +87,7 @@ def run(args: argparse.Namespace, pairs: list[dict[str, Any]], home: str) -> int
     alone: dict[str, list[tuple[bool, bool]]] = {"pitfall": [], "self": []}
     checked: dict[str, list[tuple[bool, bool]]] = {"pitfall": [], "self": []}
     neighbour = failed = 0
+    silent: list[str] = []
     spent = 0.0
     for pair in pairs:
         text = prompt(pair, pairs, ctx)
@@ -96,15 +98,18 @@ def run(args: argparse.Namespace, pairs: list[dict[str, Any]], home: str) -> int
         try:
             raw, cost = modelcall.call_model(cfg, text, args.max_usd, args.model, SYSTEM)
             spent += cost
-            named = answered(raw, kind)
+            answer = answered(raw, kind)
         except (cardfmt.Failed, ValueError) as error:
             failed += 1
             print(f"{pair['id']}: no answer ({error})", file=sys.stderr)
             continue
+        if answer is None:
+            silent.append(f"{pair['id']} ({'same' if pair['same'] else 'different'})")
+        named, text = answer or ("", "")
         said = named == dupcand.line_id(kind[0], pair["a"]["text"])
         neighbour += bool(named) and not said
         alone[kind].append((pair["same"], said))
-        checked[kind].append((pair["same"], said and believed(pair)))
+        checked[kind].append((pair["same"], said and believed(pair, text)))
     if args.dry_run:
         return 0
     for kind in alone:
@@ -115,6 +120,8 @@ def run(args: argparse.Namespace, pairs: list[dict[str, Any]], home: str) -> int
                 f"recall {got.recall:.2f} {tuple(got)}"
             )
     print(f"named a line of another pair: {neighbour}; no answer: {failed}; ${spent:.2f}")
+    # Such a pair shows nothing about the decision: no line is added and none is merged.
+    print(f"wrote no item: {len(silent)} {', '.join(silent)}")
     return 1 if failed else 0
 
 
