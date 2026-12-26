@@ -270,7 +270,7 @@ def overflow_moves(cfg: config.Config) -> dict[str, doctor_fit.Move]:
         if not candidates.is_overflow(item) or not rel.startswith("projects/"):
             continue
         groups = [g for g in item.get("groups") or [] if isinstance(g, dict)]
-        lines = sum(len(g.get("lines") or []) for g in groups)
+        lines = sum(len(g.get("lines") or []) for g in groups) + len(item.get("drops") or [])
         found[rel[len("projects/") : -len(".md")]] = (str(item["id"]), lines, len(groups))
     return found
 

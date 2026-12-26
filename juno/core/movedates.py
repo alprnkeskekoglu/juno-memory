@@ -44,6 +44,34 @@ def moved_provenance(profile: list[str], moved: list[str], src: str, today: str)
     }
 
 
+def absorbed(
+    fields: Mapping[str, Any], profile: list[str], moved: list[str], src: str, today: str
+) -> dict[str, str]:
+    """The front matter dates and sources of a file that takes moved lines (#120): `verified` stays
+    only when no moved line is newer than it ("" says to take it out), and `updated` then names
+    the oldest date known, so the file is checked early rather than late. An undated line is as
+    new as its profile's `updated`; with no date there either it may be newer than any check."""
+    came = moved_provenance(profile, moved, src, today)
+    own, _ = vaultfmt.parse_frontmatter("\n".join(profile))
+    dated = [line_days([line], today) for line in moved]
+    unknown = day_of(own, "updated") or today
+    newest = max(max(days, default=unknown) for days in dated)
+    old = {k: day_of(fields, k) for k in ("verified", "updated", "valid_from")}
+    written = min(line_days(moved, today), default="") or came.get("updated") or unknown
+    sources = [*vaultfmt.field_items(dict(fields), "sources"), *came["sources"][1:-1].split(", ")]
+    out = {
+        "sources": f"[{', '.join(dict.fromkeys(x for x in sources if x))}]",
+        "valid_from": min(d for d in (old["valid_from"], came["valid_from"]) if d),
+    }
+    if old["verified"] and newest <= old["verified"]:
+        return out
+    return {
+        **out,
+        "verified": "",
+        "updated": min(d for d in (old["verified"], old["updated"], written) if d),
+    }
+
+
 def auto_ids(fields: Mapping[str, Any]) -> list[str]:
     """The queue ids of the automatic overflow moves a file names as its source."""
     found = [str(x) for x in vaultfmt.field_items(dict(fields), "sources")]
