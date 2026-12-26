@@ -68,6 +68,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "writes": ("writes", "list recorded writes with their undo ids (read-only)"),
     "cap": ("cap", "show or (user-approved) raise this session's write cap"),
     "decay": ("decay", "list vault files with no recorded use (read-only)"),
+    "evidence": ("evidence", "show what a vault line rests on, or confirm a doubtful line"),
     "judge": ("judge", "label what the session-end judge said about injected items"),
     "report": ("report", "write the weekly report to _generated/reports (no model call)"),
     "job": ("job", "the Iris learning job: write a batch (no session) or choose its mode"),

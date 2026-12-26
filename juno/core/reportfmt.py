@@ -151,6 +151,15 @@ def arm_lines(arms: list[Mapping[str, Any]] | None) -> list[str]:
     return out
 
 
+def doubt_lines(d: Mapping[str, Any] | None) -> list[str]:
+    if not d:
+        return []
+    return [
+        line("doubtful lines", d["lines"]),
+        line("doubtful lines checked after injection, 14 days", f"{d['checked']} of {d['shown']}"),
+    ]
+
+
 def memory_lines(m: Mapping[str, Any]) -> list[str]:
     keys, decay, inbox, dups = m["keys"], m["decay"], m["inbox"], m["duplicates"]
     out = [
@@ -215,7 +224,10 @@ def render(report: Mapping[str, Any]) -> str:
         ("## Settled automatically", auto_lines(report["auto"]) + prefs_lines(report.get("prefs"))),
         ("## Retrieval", retrieval_lines(report["retrieval"])),
         ("## Arms", arm_lines(report["arms"])),
-        ("## Injected items", judgereport.lines(report.get("judge"))),
+        (
+            "## Injected items",
+            judgereport.lines(report.get("judge")) + doubt_lines(report.get("doubts")),
+        ),
         ("## Memory", memory_lines(report["memory"])),
         ("## Pipeline", pipeline_lines(report["pipeline"])),
         ("## Pending proposals", proposal_lines(report["proposals"])),

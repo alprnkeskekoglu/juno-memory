@@ -10,6 +10,7 @@ from juno.adapters import (
     asklog,
     cardjob,
     evalio,
+    evidenceio,
     fs,
     healthio,
     judgeview,
@@ -174,6 +175,17 @@ def judge_view(cfg: config.Config, start: float, end: float) -> dict[str, Any] |
         return None
 
 
+def doubt_view(cfg: config.Config, now: float) -> dict[str, int] | None:
+    """Doubtful lines (#129), and how often their evidence was opened after an injection."""
+    try:
+        lines = sum(bool(d.get("reasons")) for d in evidenceio.doubts(cfg).values())
+        checked, shown = evidenceio.rate(cfg, now)
+    except Exception as exc:
+        store.log_error(cfg, "report.evidence", exc)
+        return None
+    return {"lines": lines, "checked": checked, "shown": shown} if lines or shown else None
+
+
 def collect(
     cfg: config.Config,
     label: str,
@@ -219,6 +231,7 @@ def collect(
         "paired": paired,
         "arms": arm_view(cfg, arm_rows, now, start, end),
         "judge": judge_view(cfg, start, end),
+        "doubts": doubt_view(cfg, now),
         "keys": keys_status(cfg),
         "decay": decay.report(
             decay_files, usageio.read_rows(cfg.state), now, cfg.get_int("decay", "window_days")

@@ -12,7 +12,7 @@ from typing import Any
 from juno import config
 from juno.adapters import firesio, fs, store, topicsio, usageio
 from juno.adapters.vaultview import DiskVault
-from juno.core import judge, sessionkey, topics
+from juno.core import judge, knowblock, sessionkey, topics
 
 STATE_FILE = "judge.json"
 LABELS_FILE = "judge-labels.json"
@@ -66,6 +66,22 @@ def items(cfg: config.Config, names: Collection[str]) -> dict[str, judge.Item]:
         text = judge.headline(entry, body)
         found[name] = judge.Item(name, rel, text, judge.fingerprint(entry, body))
     return found
+
+
+def lines_of(cfg: config.Config, item: judge.Item) -> list[str]:
+    """The vault lines an item shows: a pitfall's own, the lines of a knowledge file's block; none
+    for a rule topic, which is never doubted."""
+    body = DiskVault(cfg).read(item.rel)
+    if item.name.startswith(topics.PITFALL_PREFIX):
+        preset = cfg.get_str("language", "preset")
+        return [
+            f"- {f['text']}"
+            for f in topics.pitfall_lines(body, preset)
+            if topics.pitfall_name(f["text"], preset) == item.name
+        ]
+    if not item.name.startswith(topics.KNOWLEDGE_PREFIX):
+        return []
+    return [x for x in body.splitlines() if x.startswith("- ")][: knowblock.SUMMARY_LINES]
 
 
 def fired(cfg: config.Config, sid: str) -> dict[str, tuple[float, float, str]]:

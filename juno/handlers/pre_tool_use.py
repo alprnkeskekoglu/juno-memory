@@ -19,7 +19,7 @@ def record_ask(cfg: config.Config, payload: dict[str, Any]) -> None:
     )
 
 
-STATE_GUARDED = ("ledgers", "cards", "agent-calls", "writes.jsonl", "prefs", "judge")
+STATE_GUARDED = ("ledgers", "cards", "agent-calls", "writes.jsonl", "prefs", "judge", "evidence")
 
 
 def deny(reason: str) -> dict[str, Any]:

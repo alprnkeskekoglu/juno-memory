@@ -285,7 +285,7 @@ def for_text(
         review or frozenset(), invocable_skills(cfg, view, hits, agent, review or frozenset()),
         found, itemgate.marks(cfg, hits),
     )  # fmt: skip
-    itemgate.note_chars(cfg, sid, shown)
+    itemgate.note_shown(cfg, sid, shown)
     return shown
 
 
@@ -328,5 +328,5 @@ def for_subagent(cfg: config.Config, sid: object, agent: object, budget: int) ->
 
 def general_block(cfg: config.Config, sid: object = None) -> str:
     """`sid`: the session it is shown to; without one (doctor's dry render) no arm applies."""
-    text = topics.general_block(DiskVault(cfg), preset_of(cfg))
+    text = topics.general_block(DiskVault(cfg), preset_of(cfg), itemgate.general_marks(cfg))
     return itemgate.general(cfg, sid, text) if sid else text

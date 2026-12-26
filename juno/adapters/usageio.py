@@ -16,6 +16,9 @@ EVENTS = ("read", "card", "cite")
 # What the session-end judge said about an injected item (#125). Not a sign of use: `read_rows`,
 # which decay and the arms read, never returns them.
 JUDGED = {f"judged_{word}": word for word in ("used", "not_relevant", "contradicted")}
+# A doubtful line injected with its suffix, and a `juno evidence <id>` call (#129).
+CHECKED = ("doubt_shown", "evidence")
+LOGGED = (*EVENTS, *JUDGED, *CHECKED)
 MD_TOKEN_RE = re.compile(r"[~/\w.\-]+\.md\b")
 
 
@@ -100,7 +103,7 @@ def every_row(state: str) -> list[dict[str, Any]]:
             isinstance(row, dict)
             and isinstance(row.get("t"), int | float)
             and isinstance(row.get("rel"), str)
-            and (row.get("ev") in EVENTS or row.get("ev") in JUDGED)
+            and row.get("ev") in LOGGED
         ):
             rows.append(row)
     return rows

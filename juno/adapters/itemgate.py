@@ -11,7 +11,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import armsio, firesio, ledgerio
-from juno.core import topics
+from juno.core import linekey, topics
 
 HELD = {"pitfalls": topics.PITFALL_PREFIX, "knowledge": topics.KNOWLEDGE_PREFIX}
 HELD_MARK = "withheld-"
@@ -49,8 +49,30 @@ def unmuted(cfg: config.Config, hits: list[topics.Entry]) -> list[topics.Entry]:
 
 
 def marks(cfg: config.Config, hits: list[topics.Entry]) -> dict[str, Any]:
-    """Item name -> the suffix its injected text carries."""
-    return {}
+    """Item name -> the suffix its injected text carries, for a pitfall; for a knowledge file
+    line key -> suffix, so only the doubtful line carries it (#129). Empty while
+    `[evidence] suffix` is off."""
+    if not hits or not cfg.get_bool("evidence", "suffix"):
+        return {}
+    from juno.adapters import evidenceio  # late: the suffix is off for most users
+
+    doubtful = evidenceio.suffixes(cfg)
+    found: dict[str, Any] = {}
+    for hit in hits:
+        of_file = doubtful.get(str(hit[1])) or {}
+        mark = of_file.get(linekey.key(str(hit[3]))) if len(hit) > 3 else of_file
+        if mark:
+            found[str(hit[0])] = mark
+    return found
+
+
+def general_marks(cfg: config.Config) -> dict[str, str]:
+    """Line key -> suffix for the untriggered pitfalls of the session-start block."""
+    if not cfg.get_bool("evidence", "suffix"):
+        return {}
+    from juno.adapters import evidenceio
+
+    return evidenceio.suffixes(cfg).get(topics.PITFALLS_FILE) or {}
 
 
 def off_arm(cfg: config.Config, sid: object, feature: str) -> str:
@@ -133,15 +155,22 @@ def general(cfg: config.Config, sid: object, text: str) -> str:
     arm: they are lines of the same file, so the arm would not measure "no pitfalls" with them."""
     arm = off_arm(cfg, sid, "pitfalls") if text else ""
     if not arm:
-        note_chars(cfg, sid, text)
+        note_shown(cfg, sid, text)
         return text
     with contextlib.suppress(OSError):
         log_held(cfg, sid, None, arm, {}, "SessionStart", GENERAL)
     return ""
 
 
-def note_chars(cfg: config.Config, sid: object, text: str) -> None:
-    """The size of injected items, in the ledger while an arm runs (`injected_chars`)."""
-    if text and isinstance(sid, str) and armsio.running(cfg):
-        with contextlib.suppress(OSError):
+def note_shown(cfg: config.Config, sid: object, text: str) -> None:
+    """What a hook injected, for the measurements: its size while an arm runs (`injected_chars`)
+    and the doubtful lines in it."""
+    if not text or not isinstance(sid, str):
+        return
+    with contextlib.suppress(OSError):
+        if armsio.running(cfg):
             ledgerio.append(cfg, sid, {"ev": "inject", "chars": len(text)})
+        if cfg.get_bool("evidence", "suffix") and linekey.SHOWN_RE.search(text):
+            from juno.adapters import evidenceio
+
+            evidenceio.note_shown(cfg, sid, text)

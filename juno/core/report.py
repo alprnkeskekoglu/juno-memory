@@ -290,6 +290,7 @@ def build(raw: Raw) -> dict[str, Any]:
         "retrieval": retrieval(raw),
         "arms": raw["arms"] or None,
         "judge": raw.get("judge"),
+        "doubts": raw.get("doubts"),
         "memory": memory(raw),
         "pipeline": pipeline(raw),
     }

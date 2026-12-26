@@ -81,6 +81,7 @@ files = ["juno"]
   "juno.cmd.keys",
   "juno.cmd.decay",
   "juno.cmd.judge",
+  "juno.cmd.evidence",
   "juno.cmd.report",
   "juno.cmd.schedule",
   "juno.cmd.job",

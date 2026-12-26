@@ -13,6 +13,7 @@ from juno.adapters import (
     cardjob,
     cardwrite,
     cmdseqio,
+    evidenceio,
     fs,
     handoffcompact,
     hubsio,
@@ -321,6 +322,10 @@ def make_card(
         )
         out.update(result)
         sections.update(extracted)
+    try:
+        evidenceio.settle(cfg, seg)
+    except Exception as exc:
+        store.log_error(cfg, "evidence.settle", exc)
     out["sections"] = sections
     return out
 

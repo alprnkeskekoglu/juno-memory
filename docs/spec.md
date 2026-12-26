@@ -216,6 +216,7 @@ The path is `~/.config/juno/juno.toml`. When `XDG_CONFIG_HOME` is set, the path 
 | `[retention] asks_days` | 365 | Phase 6 I-B [plan] |
 | `[retention] arm_segments_days` | 365 | `arms/segments.jsonl` (12.12) |
 | `[retention] usage_days` | 365 | `usage.jsonl` (Phase 6.5) |
+| `[retention] evidence_days` | 365 | excerpts of lines that left the vault (14.6) |
 | `[decay] window_days` | 90 | `juno decay` |
 | `[retention] error_log_bytes` | 1048576 | |
 | `[shadow] enabled` | `true` | v1 code default false, live true |
@@ -247,6 +248,8 @@ The path is `~/.config/juno/juno.toml`. When `XDG_CONFIG_HOME` is set, the path 
 | `[glossary] learn` | true | the session-end `glossary` kind adds synonym groups to `glossary.md` (11.4); false turns it off |
 | `[judge] enabled` | true | the session-end run judges the items injected into the segment (11.4) |
 | `[judge] mute` | false | mute items the judge finds useless or wrong (10.6); needs `[autonomy] auto` and a measured precision of 0.9 |
+| `[evidence] store` | true | keep a redacted excerpt per written line (14.6) |
+| `[evidence] suffix` | false | inject a doubtful line with its suffix (14.6); turn it on after 20 excerpts were checked by hand (`juno evidence`) |
 | `[threads] keep_days` | 30 | a thread you kept may be proposed again after this many days, never auto-closed on age alone; 0 keeps it forever [#70] |
 | `[threads] gh` | `"gh"` | env `JUNO_THREADS_GH` overrides (tests) |
 | `[threads] gh_owner` | `""` (no gh call) | v1 used a fixed company org; now set only per user |
@@ -326,9 +329,11 @@ Constants that name nothing user-specific stay in code: caps inside extraction, 
 | `shadow.jsonl` | shadow log | `shadow_days` |
 | `shadow-trim.jsonl` | ranked-trim shadow log (12.2): `ts, segment, on, sections` | size-capped at 1 MiB, one rotation |
 | `asks.jsonl` | one row per answered AskUserQuestion question: `t, sid, tid8, q, n_options, rec, picked, other, multi`, plus `arms` while an arm runs; no question or answer text | `asks_days`, pruned with the other state |
-| `usage.jsonl` | durable positive-use trace, one row per signal: `t, sid8, rel, ev` with `ev` `read` (PostToolUse Read, or Grep/Glob with a path under the vault, main or subagent), `card` (a vault file linked in a card the run wrote) or `cite` (a vault file named in extraction evidence); `judged_used`, `judged_not_relevant` and `judged_contradicted` rows (with `item`, `sha`, `trigger`; 10.6) are no sign of use and only `usageio.read_judgements` returns them; pack delivery is exposure and is not logged | `usage_days`, pruned with the other state |
+| `usage.jsonl` | durable positive-use trace, one row per signal: `t, sid8, rel, ev` with `ev` `read` (PostToolUse Read, or Grep/Glob with a path under the vault, main or subagent), `card` (a vault file linked in a card the run wrote) or `cite` (a vault file named in extraction evidence); `judged_used`, `judged_not_relevant` and `judged_contradicted` rows (with `item`, `sha`, `trigger`; 10.6) are no sign of use and only `usageio.read_judgements` returns them; `doubt_shown` and `evidence` rows (with `item`, the write id) count doubtful lines shown and `juno evidence` calls (14.6); pack delivery is exposure and is not logged | `usage_days`, pruned with the other state |
 | `judge.json`, `judge.lock` | per injected item: `sha` of its text and triggers, `shown` (sessions), `used`, `not_relevant`, `contradicted`, `sids` (last 60 sessions), `flagged` while a contradiction waits for the stale fixer (10.6); 0600 | an item gone from the vault leaves after 180 days |
 | `judge-labels.json`, `judge-mutes.json` | the user's labels of judgements; the `muted` items with their run id and counts and the ones the user restored (`kept`); 0600 | kept |
+| `evidence.json`, `evidence.lock` | per write id `{t, sid8, rel, lines {<line key>: {text, excerpts [{id, t, sid8, text, transcript, failed?}], by?}}}` (14.6); a broken file is moved to `.broken` at the next write; 0600 | the weekly run drops an entry `evidence_days` after its last line left the vault |
+| `evidence-doubts.json` | per line key `{id, rel, reasons, t}`, or `{confirmed, rel}` once the user confirmed the line; 0600 | kept |
 | `voice-names.json` | casefolded names seen in the user's own prompts, for the voice example filter (12.13); mode 0600, at most 2,000 names; never copied to the vault | kept |
 | `voice.jsonl` | writing-voice samples and corrections moved out of the ledgers at session end, and imported samples (12.13): `k` (`sample` or `fix`), `id`, `t`, `sid`, `reg`, plus `kind`, `by` (`user`, `edited`, `claude`, `import`), `text` or `quote`, `draft`; mode 0600, at most 400 live samples, 100 corrections and `[voice] import_max` imported samples | kept, newest rows only |
 | `selftest.json`, `selftest.lock` | the questions of `juno selftest` (12.14): `next`, `questions[]` of `id`, `question`, `expect`, `sentence`, `control`, `added`; mode 0600, at most 200 questions; never copied to the vault | kept |
@@ -543,6 +548,7 @@ The shim is `juno <verb>`. Each verb with `--json` prints one JSON object. Exit 
 | `decay [--days N] [--json]` | - | Phase 6.5; read-only: knowledge, procedure, note and idea files (not private, archived or retired) with no `usage.jsonl` signal within the window, counted from max(file `created` else mtime, the trace's first row); there is no mover |
 | `writes [--session SID \| --last] [--limit N] [--json]` | - | read-only list of the records in `writes.jsonl`, newest first (default 50): write id, time, verb, file, a short text (80 characters, from the first written line) `[<actor>]` when the record has one (`[auto]` for 12.15) and `(undone)` when a later `undo` reverted it; the id is the one `juno undo <id>` takes. `--session` matches a session id or its first 8 characters; `--last` is the most recent session that wrote. A file with `visibility: private` shows as `(private note)` with no text. `--json` is `{session, writes: [{id, t, time, sid, verb, file, text, undone}]}` |
 | `judge list [--limit N] \| label <id>=<word>... \| status` | - | label judged injections (10.6); `label` is interactive and takes only ids the user typed or chose |
+| `evidence [<write-id>] [--confirm --evidence E]` | - | print the excerpts behind a write's lines, or list the doubtful lines and the newest 20 excerpts (14.6); `--confirm` is interactive and takes only the user's words |
 | `doctor [--purge-synthetic] [--json]` | state; ledgers with `--purge-synthetic` | section 13.6 |
 | `snapshot [-m msg] [--json]` | vault `.git` | [v1: Phase 2 item 6]; no quote (8.2) |
 | `compact` | `handoffs/`, `archive/handoffs/` | [v1: Phase 2 item 5]; archive path per 4.3. Every file goes through `gate.commit` (verb `compact`, no session cap): the archive writes and the handoff write link to the first one, so `juno undo <id>` restores the moved cards. A card writer (session-end job, stub, `juno card`) compacts the handoff files it just wrote when one holds more than 20 cards (`handoffcompact.after_card`, engine writes, 2 s lock; a busy lock leaves it to the next card) [#65]. A card of a segment that is maybe still open (its ledger has no `end` since its last start and is quiet for less than `stub_open_seconds`, 7) is never archived: the oldest of the other cards move, and when none may move the file stays over the limit (`skipped <file>: every card over the limit is an open segment's`). A card with no ledger left can move |
@@ -1102,7 +1108,7 @@ A write undone once cannot be undone again. A file the write created is deleted 
 
 ### 14.4 PreToolUse refusal
 
-In an interactive session, subagents included, PreToolUse denies Edit, Write, MultiEdit and NotebookEdit when the real path of `file_path` or `notebook_path` is under the vault. It resolves relative paths against the hook's `cwd`, follows symlinks, compares on component boundaries and falls back to the inode of the vault root, so a symlink into the vault and a symlinked vault location are both caught. The reason is one line naming the verb for the file kind (`vaultroute.HINTS`). The same deny covers the state dir entries `ledgers`, `cards`, `agent-calls`, `judge*` and the write log (`writes.jsonl`, `writes.jsonl.1`); the settings deny entries of 8.4 stay as they are. Other paths pass untouched and go on to the topic triggers. Bash writes are not detected (8.3).
+In an interactive session, subagents included, PreToolUse denies Edit, Write, MultiEdit and NotebookEdit when the real path of `file_path` or `notebook_path` is under the vault. It resolves relative paths against the hook's `cwd`, follows symlinks, compares on component boundaries and falls back to the inode of the vault root, so a symlink into the vault and a symlinked vault location are both caught. The reason is one line naming the verb for the file kind (`vaultroute.HINTS`). The same deny covers the state dir entries `ledgers`, `cards`, `agent-calls`, `judge*`, `evidence*` and the write log (`writes.jsonl`, `writes.jsonl.1`); the settings deny entries of 8.4 stay as they are. Other paths pass untouched and go on to the topic triggers. Bash writes are not detected (8.3).
 
 ### 14.5 Decisions made here
 
@@ -1116,6 +1122,14 @@ In an interactive session, subagents included, PreToolUse denies Edit, Write, Mu
 - **Undo works on line hunks, not file snapshots.** Reason: restoring the whole file would erase later unrelated writes; a snapshot is the fallback the refusal points to.
 - **The settings merge (8.4) is unchanged.** Reason: the hook deny wins over the allow entry, and the install manifest stays stable.
 - `core.md`, `protocol/` and `skills/juno/SKILL.md` tell Claude to use the verbs. Maestro's skills change through the change list handed to the user [plan Phase 4.2].
+
+### 14.6 Evidence behind a line (#129)
+
+- **Excerpt.** After a write to `pitfalls.md`, `knowledge/` or `projects/`, `gate.commit` stores at most 300 characters per new line in the state dir, never in the vault: the command its evidence quotes and the end of its output, else the user's words, else the evidence as given. Secrets and personal data are removed before the text is cut. `[nosave]` and private segments, automatic settlings, moves and the stale fixer store none. A failure here never fails the write.
+- **A line is known by a hash of what it says** (`core/linekey.py`), not of its triggers, source or date. A changed or merged line takes over the excerpts of the lines it replaced, the newest three; a moved one takes them along. `forget` and a replaced line archive theirs (`by: <write id>`), and `undo` of that write brings them back.
+- **`juno evidence <id>`** prints them with the transcript path, or says that the transcript is gone, that no excerpt was stored, or that the id is not in this machine's write log. All exit 0.
+- **Doubtful** lines of `pitfalls.md` and `knowledge/`: `unresolved` (at session end no later related command passed), `corrected` (a prompt with a user cue and two shared words came after the write), `contradicted` (the session-end judge, 10.6; for a knowledge file its first two lines), `newer` (a line added to the same file on the same subject has another number or the opposite negation). A failure resolved later, `--confirm`, an edit of the text or an `OK` of the stale fixer ends the mark. Profile lines are not marked: packs have no suffix.
+- **Suffix**, only with `[evidence] suffix`: the line is injected with `(unconfirmed; check with juno evidence <id> before use)`, in a knowledge file only the doubtful line. The excerpt itself is never injected. The weekly report prints the number of doubtful lines and how many of those shown in 14 days were followed by `juno evidence` in the same session.
 
 ## 15. Engineering standards and tests
 
