@@ -98,7 +98,8 @@ def do_off(cfg: config.Config, args: argparse.Namespace) -> int:
     write.guard(cfg)
     row = row_of(cfg, args.id)
     if row.record.get("status") != guards.ACTIVE:
-        print(f"Juno: {row.name} is not active; nothing changed")
+        guardio.turn_off(cfg, row)  # neither an undo nor older words make it active
+        print(f"Juno: {row.name} is not active, and stays off until it is accepted")
         return 0
     guardio.turn_off(cfg, row)
     print(f"Juno: guard {row.name} is off; it denies nothing until it is accepted again")
@@ -139,21 +140,15 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def require_consent(cfg: config.Config, seg: Segment, row: guards.Row, cid: str) -> None:
-    """The user accepted the guard, named by the pitfall's id or the pending item's, and did not
-    take it back since (`guardconsent`)."""
-    ids, preset = (row.name[len(topics.PITFALL_PREFIX) :], cid), write.preset(cfg)
-    if not any(write.chosen(cfg, seg, i) for i in ids):
+    """The user's latest word accepts the guard, named by the pitfall's id or the pending item's,
+    and was not used for it before (`guardconsent`)."""
+    ids, used = (row.name[len(topics.PITFALL_PREFIX) :], cid), row.record.get("used", 0.0)
+    said, thing = guardconsent.in_order(seg), guardconsent.guard(ids)
+    if guardconsent.agreed(said, thing, write.preset(cfg), used) is None:
         raise Refused(
-            f"the user did not choose {row.name} in this segment: its id must appear in a prompt "
-            "the user typed or an AskUserQuestion answer the user chose; ask with AskUserQuestion, "
-            f"one option being `{cid} \u00b7 Accept the guard`",
-            EVIDENCE,
-        )
-    if not guardconsent.agreed(guardconsent.in_order(seg), guardconsent.guard(ids), preset):
-        raise Refused(
-            f"what the user said about {row.name} in this segment does not plainly accept it, or "
-            "they took it back since; ask with AskUserQuestion, one option being "
-            f"`{cid} \u00b7 Accept the guard`",
+            f"the user's latest word does not accept the guard of {row.name}: the newest prompt "
+            "must, or an answer given since it, and words that served once do not count again; "
+            f"ask with AskUserQuestion, one option being `{cid} \u00b7 Accept the guard`",
             EVIDENCE,
         )
 
@@ -168,7 +163,6 @@ def accept_items(cfg: config.Config, ids: list[str]) -> int:
     """`juno rule accept` for pending guard proposals: the same replay and limits."""
     seg = write.guard(cfg)
     items = queues.pending_by_id(queues.read(cfg, queues.RULES), queues.RULES, ids)
-    write.require_chosen(cfg, seg, items)
     for item in items:
         row = usable_row(cfg, str(item.get("pitfall")))
         require_consent(cfg, seg, row, str(item["id"]))

@@ -1,6 +1,6 @@
 import os
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 from juno.core import fold, prompts, shellwork
 from juno.core.detect import Tickets
@@ -110,30 +110,54 @@ def answer_texts(question: dict[str, Any], answer: object) -> list[str]:
     return picked
 
 
+class Chosen(NamedTuple):
+    text: str
+    label: bool  # an option's own text, not typed in the `Other` field or as a note
+    question: int
+
+
 def chosen_texts(tool_in: dict[str, Any], response: object) -> list[str]:
-    return [text for text, _ in chosen(tool_in, response)]
+    return [one.text for one in chosen(tool_in, response)]
 
 
-def chosen(tool_in: dict[str, Any], response: object) -> list[tuple[str, bool]]:
-    """What the user answered, and whether it is an option's own text: not what they typed in the
-    `Other` field or as a note."""
+def raw_chosen(tool_in: dict[str, Any], response: object) -> list[Chosen]:
     data = response if isinstance(response, dict) else {}
     raw_answers, raw_notes = data.get("answers"), data.get("annotations")
     answers: dict[str, Any] = raw_answers if isinstance(raw_answers, dict) else {}
     notes: dict[str, Any] = raw_notes if isinstance(raw_notes, dict) else {}
-    texts: list[tuple[Any, bool]] = []
-    for question in asked_questions(tool_in):
+    out: list[Chosen] = []
+    for q, question in enumerate(asked_questions(tool_in)):
         name = question.get("question")
         if not isinstance(name, str):
             continue
-        labels = option_labels(question)
-        texts.extend((t, t in labels) for t in answer_texts(question, answers.get(name)))
-        note = notes.get(name)
-        texts.append((note.get("notes") if isinstance(note, dict) else None, False))
+        labels, note = option_labels(question), notes.get(name)
+        out += [Chosen(t, t in labels, q) for t in answer_texts(question, answers.get(name))]
+        typed = note.get("notes") if isinstance(note, dict) else None
+        if isinstance(typed, str):
+            out.append(Chosen(fold.nfc(typed), False, q))
+    return out
+
+
+def chosen(tool_in: dict[str, Any], response: object) -> list[Chosen]:
+    """What the user answered, without pastes and secrets."""
     cleaned = (
-        (redact(prompts.strip_pastes(fold.nfc(t))), own) for t, own in texts if isinstance(t, str)
+        one._replace(text=redact(prompts.strip_pastes(one.text)))
+        for one in raw_chosen(tool_in, response)
     )
-    return [(t, own) for t, own in cleaned if t.strip()]
+    return [one for one in cleaned if one.text.strip()]
+
+
+def asked(tool_in: dict[str, Any], response: object) -> list[tuple[int, str, bool]]:
+    """Per answered question its number, its options and text, a line each, and whether a paste
+    was left out of the answer (`guardconsent` reads what a question was about)."""
+    found = raw_chosen(tool_in, response)
+    cut = {one.question for one in found if prompts.has_paste(one.text)}
+    out = []
+    for q, question in enumerate(asked_questions(tool_in)):
+        if any(one.question == q for one in found):
+            texts = [*option_list(question), str(question.get("question"))]
+            out.append((q, redact("\n".join(" ".join(t.split()) for t in texts)), q in cut))
+    return out
 
 
 def ask_rows(tool_in: dict[str, Any], response: object) -> list[dict[str, Any]]:

@@ -52,6 +52,11 @@ def strip_pastes(prompt: str | None) -> str:
     return "\n".join(line for line in text.splitlines() if not LOG_LINE_RE.match(line)).strip()
 
 
+def has_paste(prompt: str) -> bool:
+    """`strip_pastes` leaves something out of it."""
+    return "".join(prompt.split()) != "".join(strip_pastes(prompt).split())
+
+
 QUOTE_NOT_TYPED = (
     "quote is not a verbatim part of any prompt typed or AskUserQuestion answer chosen "
     "in this segment"

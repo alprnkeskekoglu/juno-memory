@@ -77,7 +77,7 @@ def sightings(
 
 
 def tallies(by: dict[str, Any]) -> dict[str, int]:
-    return {k: v for k, v in by.items() if isinstance(v, int) and not isinstance(v, bool)}
+    return {k: v for k, v in by.items() if guardrecord.is_count(v)}
 
 
 def repeated(failures: list[Failure], seen: dict[str, int]) -> list[str]:
@@ -129,11 +129,13 @@ def propose(
     queue = queues.read(cfg, queues.RULES)
     if not commands and not any(candidates.is_guard(i) for i in candidates.pending(queue)):
         return 0
-    rows = guards.rows(guardio.pitfalls_text(cfg), guardio.load(cfg), preset)
+    records = guardio.load(cfg)
+    rows = guards.rows(guardio.pitfalls_text(cfg), records, preset)
+    off = {r.get("sha") for r in records.values() if r.get("status") == guards.OFF}
     current = {candidates.guard_id(r.name, guards.sha(r.pattern)) for r in rows}
     items: list[candidates.Item] = []
     for row in rows:
-        if len(items) >= PER_RUN or not proposable(row):
+        if len(items) >= PER_RUN or not proposable(row, off):
             continue
         if candidates.was_decided(queue, guards.sha(row.pattern)):
             continue
@@ -177,9 +179,9 @@ def hint(cfg: config.Config, seg: Segment, failures: list[Failure]) -> str:
     return "\n".join([HINT, *commands.values()]) if commands else ""
 
 
-def proposable(row: guards.Row) -> bool:
-    """Not one the user already turned off."""
-    return row.status == guards.CANDIDATE and row.record.get("status") != guards.OFF
+def proposable(row: guards.Row, off: set[str | None]) -> bool:
+    """Not one the user already turned off, also with another wording of its lesson."""
+    return row.status == guards.CANDIDATE and guards.sha(row.pattern) not in off
 
 
 def settle(cfg: config.Config, row: guards.Row) -> None:

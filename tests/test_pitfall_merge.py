@@ -212,10 +212,13 @@ class ByHand(WriteCase):
         assert line is not None
         self.assertEqual((line.text, line.guard, line.error), (text, PATTERN, "no matches found"))
 
-    def test_a_hand_made_merge_hands_the_guard_to_the_one_line_that_holds_it(self) -> None:
+    def test_a_hand_made_merge_ends_the_acceptance_and_says_so(self) -> None:
         said = "hello there, this is the first typed prompt"
         joined = "In zsh, quote every glob, else the command never starts"
-        for guard, want in ((PATTERN, [joined]), ("", [])):
+        for guard, more in (
+            (PATTERN, f"juno guard accept {topics.pitfall_name(joined, 'multi')}"),
+            ("", "juno guard list"),
+        ):
             self.put("pitfalls.md", f"{pitfall()}\n{pitfall(OTHER, guard='')}\n")
             activate(self.cfg)
             was = ["--was", TEXT[:20], "--was", OTHER[:20]]
@@ -224,7 +227,9 @@ class ByHand(WriteCase):
                 "fix", "--merge", "pitfalls.md:1,2", *was, "--evidence", said, line
             )  # fmt: skip
             self.assertEqual(code, 0, out)
-            self.assertEqual(live(self.get("pitfalls.md"), self.cfg), want)
+            self.assertEqual(live(self.get("pitfalls.md"), self.cfg), [])
+            self.assertIn("is no longer active", out)
+            self.assertIn(more, out)
 
     def test_a_merged_line_beside_the_accepted_one_never_takes_its_guard_over(self) -> None:
         said = "hello there, this is the first typed prompt"

@@ -44,12 +44,18 @@ def report(res: gate.Result, what: str, gone: list[str] | None = None) -> int:
         replaced_note(gone or [])
     else:
         print(f"Juno: already recorded in {res.rel}; nothing written")
+    tell(res)
     return 0
 
 
 def replaced_note(gone: list[str]) -> None:
     for line in gone:
-        print(f"Juno: it replaced a line that says the same, now in the archive:\n  {line}")
+        print(f"Juno: it replaced this line, now in the archive:\n  {line}")
+
+
+def tell(res: gate.Result) -> None:
+    for note in res.notes:
+        print(f"Juno: {note}")
 
 
 def run_verb(

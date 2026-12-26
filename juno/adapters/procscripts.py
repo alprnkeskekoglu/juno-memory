@@ -5,6 +5,7 @@ two are worth now. Only a `READY` script is copied to the skill folder, and what
 text Juno writes for the current steps, which is then the stored one byte for byte.
 """
 
+import contextlib
 import json
 import math
 import os
@@ -58,7 +59,7 @@ def accepted(cfg: config.Config) -> dict[str, list[str]]:
     alone is no proof: whoever can write a file there can write a matching sha as well."""
     try:
         data = json.loads(store.read_text(accepted_path(cfg)) or "{}")
-    except ValueError:
+    except ValueError, RecursionError:
         return {}
     pairs = data.items() if isinstance(data, dict) else ()
     return {
@@ -110,23 +111,22 @@ def draft_path(cfg: config.Config, slug: str) -> str:
     return os.path.join(cfg.state, "scripts", f"{slug}.py")
 
 
-def other_drafts(cfg: config.Config, slug: str) -> dict[str, float]:
-    """The other procedures with a draft -> until when it was open: until its script was stored,
-    without an end while it is not accepted."""
+def drop_draft(cfg: config.Config, slug: str) -> None:
+    """The words that accepted it, or asked to remove its script, serve no second time."""
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(draft_path(cfg, slug))
+
+
+def alone_since(cfg: config.Config, slug: str) -> float:
+    """Since when no other procedure has an open draft; without an end while one has."""
+    folder = os.path.dirname(draft_path(cfg, slug))
     try:
-        names = os.listdir(os.path.dirname(draft_path(cfg, slug)))
+        others = [n[:-3] for n in os.listdir(folder) if n.endswith(".py") and n != f"{slug}.py"]
+        if any(os.path.exists(os.path.join(cfg.vault, "procedures", f"{o}.md")) for o in others):
+            return math.inf
+        return os.path.getmtime(folder)  # a draft that went changed it
     except OSError:
-        return {}
-    known, out = accepted(cfg), {}
-    for other in sorted(n[:-3] for n in names if n.endswith(".py") and n != f"{slug}.py"):
-        if not os.path.exists(os.path.join(cfg.vault, "procedures", f"{other}.md")):
-            continue
-        sha = fs.sha256(fs.read_bytes(draft_path(cfg, other)) or b"")
-        raw = stored(cfg, other)
-        closed = sha in known.get(other, []) and raw is not None and fs.sha256(raw) == sha
-        path = os.path.join(cfg.vault, rel_of(other))
-        out[other] = os.path.getmtime(path) if closed else math.inf
-    return out
+        return math.inf
 
 
 def skill_path(folder: str, slug: str) -> str:

@@ -117,8 +117,54 @@ HIDDEN = {
     f"psql postgres://me:{S}@h/db": "psql postgres://me:[masked]@h/db",
     f"psql postgres://me:{S}/@x@h/db": "psql postgres://me:[masked]@h/db",
     f"redis-cli -u redis://:{S}@h": "redis-cli -u redis://:[masked]@h",
+    # programs with an option or an argument of their own for it
+    f"mongosh -u a -p {S}": "mongosh -u a -p [masked]",
+    f"az login --service-principal -u a -p {S} --tenant t": (
+        "az login --service-principal -u a -p [masked] --tenant t"
+    ),
+    f"helm registry login -u a -p {S} h && ls -p": "helm registry login -u a -p [masked] h && ls -p",
+    f"twine upload -u a -p{S} dist/x": "twine upload -u a -p[masked] dist/x",
+    f"keytool -list -storepass {S} -v": "keytool -list -storepass [masked] -v",
+    f"jarsigner -keypass {S} x": "jarsigner -keypass [masked] x",
+    f"security add-generic-password -a me -w {S} -U": (
+        "security add-generic-password -a me -w [masked] -U"
+    ),
+    f"security unlock-keychain -p '{S} x' k": "security unlock-keychain -p [masked] k",
+    f"sqlcmd -S h -P {S}": "sqlcmd -S h -P [masked]",
+    f"sqlplus scott/{S}@db": "sqlplus scott/[masked]",
+    f"lftp -u me,{S} h": "lftp -u me,[masked] h",
+    f"smbclient //h/s {S} -U me": "smbclient //h/s [masked] -U me",
+    f"net use x: \\\\h\\s {S} /user:me": "net use x: \\\\h\\s [masked] /user:me",
+    f"ssh-keygen -t rsa -N '{S}' -f k": "ssh-keygen -t rsa -N [masked] -f k",
+    f"nmcli dev wifi connect x password {S}": "nmcli dev wifi connect x password [masked]",
+    f"wpa_passphrase 'my net' {S}": "wpa_passphrase 'my net' [masked]",
+    f"rabbitmqctl change_password me {S}": "rabbitmqctl change_password me [masked]",
+    f"rabbitmqctl add_user me {S}": "rabbitmqctl add_user me [masked]",
+    f"plink -pw {S} h": "plink -pw [masked] h",
+    f"mc alias set m http://h KEY {S}": "mc alias set m http://h KEY [masked]",
+    f"rclone config create x s3 secret_access_key {S}": (
+        "rclone config create x s3 secret_access_key [masked]"
+    ),
+    f"""osascript -e 'do shell script "x" password "{S}"'""": (
+        """osascript -e 'do shell script "x" password [masked]'"""
+    ),
+    f"vault kv put secret/x value={S}": "vault kv put secret/x value=[masked]",
+    f"http -a me:{S} GET x": "http -a me:[masked] GET x",
+    f"curl --oauth2-bearer {S} x": "curl --oauth2-bearer [masked] x",
+    f"curl 'https://h/x?sig={S}'": "curl 'https://h/x?sig=[masked]'",
+    f"JWT={S} PIN={S} bearer={S} x": "JWT=[masked] PIN=[masked] bearer=[masked] x",
+    f"""python -c "get(u, auth=('me', '{S}'))\"""": """python -c "get(u, auth=('me', [masked]))\"""",
+    f"""mysql -e "SET PASSWORD FOR a = PASSWORD('{S}')\"""": (
+        """mysql -e "SET PASSWORD FOR a = PASSWORD([masked])\""""
+    ),
+    f"""mysql -e "SET PASSWORD = '{S}'\"""": """mysql -e "SET PASSWORD = [masked]\"""",
 }
 STAYS = (
+    "mongosh -p --host h; keytool -list -v; az account show; ls -p x",
+    "ssh-keygen -N '' -f k; security find-generic-password -s x -w | pbcopy",
+    "security add-generic-password -a me -w -U; sqlcmd -E -Q 'select 1'; sqlplus /nolog @a/b.sql",
+    "smbclient //h/s -N; net use; lftp -u me h; vault kv get secret/x; http GET https://h/a",
+    "pinned=1 opinion=2 x; PINS=3 y; nmcli dev status; rclone copy a b; git log --signature",
     WRONG,
     "git log --author=x",
     "git log --author x --oneline",
@@ -168,7 +214,8 @@ ODD = (
     "curl -u a:", "$(", "echo ", "echo a|", "printf a | sudo ", "<<< a", "read TOKEN <<< a ", "sudo ",
     "alter user ", "identified with ", "set password ", "setenv TOKEN ", "login a password ",
     "$TOKEN = ", "password: ", "htpasswd -b a b ", "aws configure set token ", "kubectl secret ",
-    "a secrets set ", "gh secret set ", "\\", " ",
+    "a secrets set ", "gh secret set ", "\\", " ", "mc alias set a b ", "sqlplus a/", "keytool -pass ",
+    "auth=('", "wpa_passphrase 'a", "net use \\\\a ", "smbclient //a ", "set password = password(",
 )  # fmt: skip
 
 

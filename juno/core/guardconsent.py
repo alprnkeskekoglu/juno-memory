@@ -9,9 +9,11 @@ chose. For something that will deny commands or run, that is not enough: `<id> �
   polite words. A script is named by the word for a script, since its procedure's name (`deploy`,
   `page`) is a word of ordinary requests.
 
-A question, a condition, a no and a word this file does not know make a message no consent. What
-the user says later takes it back when it names the thing again without accepting it, or holds a
-word that stops and names nothing else. When in doubt it is a no: asking costs one question."""
+And it is consent only while it is the user's latest word: the newest prompt, or an answer given
+since that prompt. Whatever the user types next ends it, so nobody has to guess which words mean
+stop. Of the answers only those to a question about the thing count; one that is not the offered
+option, or a note that says more than thanks, ends it. When in doubt it is a no: asking costs one
+question. The words serve once: after an acceptance, or `off` and `--remove`, they are used up."""
 
 import re
 from collections.abc import Sequence
@@ -25,58 +27,74 @@ LATIN = str.maketrans("\u0131\u015f\u011f\u00fc\u00f6\u00e7\u2019", "isguoc'", "
 SUFFIX = r"(?:'(?!s[iu]z)[a-z]{1,4})?"  # a Turkish case ending (not "without"): 1234abcd'yi
 GUARD_WORD = r"guard(?:s|'?(?:i|in|ini))?"
 SCRIPT_WORD = r"(?:script(?:'?(?:i|in|ini))?|beti(?:k|gi|gin|gini))"
+GUARD_OPTIONS = ("accept the guard", "guard'i kabul et", "guardi kabul et")
+SCRIPT_OPTIONS = ("accept the script", "betigi kabul et", "scripti kabul et", "script'i kabul et")
 
 
 class Said(NamedTuple):
     text: str
     t: float = 0.0
     label: bool = False  # the option's own text, not something the user typed
+    ask: tuple[str, int] | None = None  # which question it answers; None for a prompt
+    asked: str = ""  # the options and the text of that question
+    cut: bool = False  # something pasted stood beside it and is not in `text`
 
 
 class Thing(NamedTuple):
     """What the consent is for."""
 
     names: tuple[str, ...]  # each names this very thing
-    option: str  # what the offered option says after the name
+    options: tuple[str, ...]  # what the offered option says after the name
     word: str  # a pattern of the words for its kind
     by_word: bool = False  # the name alone is not enough, the word must be there
     alone: float = 0.0  # the word alone is enough in what was said after this time
-    others: tuple[str, ...] = ()  # names of others of its kind
 
 
 def guard(ids: Sequence[str]) -> Thing:
-    return Thing(tuple(ids), "accept the guard", GUARD_WORD)
+    return Thing(tuple(ids), GUARD_OPTIONS, GUARD_WORD)
 
 
-def script(slug: str, others: Sequence[str] = (), alone: float = 0.0) -> Thing:
-    """`others`: procedures that have a draft too; `alone`: since when none of them is open."""
-    names, rest = spelled([slug]), spelled(others)
-    return Thing(names, "accept the script", SCRIPT_WORD, True, alone, rest)
+def script(slug: str, alone: float = 0.0) -> Thing:
+    """`alone`: since when no other procedure has a draft."""
+    names = tuple(dict.fromkeys((slug, slug.replace("-", " "))))
+    return Thing(names, SCRIPT_OPTIONS, SCRIPT_WORD, True, alone)
 
 
-def spelled(slugs: Sequence[str]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(x for s in slugs for x in (s, s.replace("-", " "))))
-
-
-def in_order(seg: Segment, since: float = 0.0) -> list[Said]:
-    """What the user typed and chose after `since`, oldest first."""
-    said = [Said(text, seg.prompt_t.get(pid, 0.0)) for pid, text in seg.prompts.items()]
-    said += [
-        Said(text, seg.answer_t.get(key, 0.0), key in seg.labels)
-        for key, text in seg.answers.items()
+def in_order(seg: Segment) -> list[Said]:
+    """What the user typed and chose, oldest first."""
+    said = [
+        Said(text, seg.prompt_t.get(pid, 0.0), cut=pid in seg.cut)
+        for pid, text in seg.prompts.items()
     ]
-    return [one for one in sorted(said, key=lambda x: x.t) if not since or one.t > since]
+    # a command (`/compact`) is typed too, though the ledger may keep no prompt for it
+    said += [Said("", call.t) for call in seg.skills if call.user]
+    left = dict(seg.asked)
+    for key, text in seg.answers.items():
+        ask = (key[0], seg.answer_q.get(key, 0))
+        left.pop(ask, None)
+        asked, cut, _ = seg.asked.get(ask, ("", False, 0.0))
+        said.append(Said(text, seg.answer_t.get(key, 0.0), key in seg.labels, ask, asked, cut))
+    # nothing of the answer was kept: it was a paste
+    said += [Said("", t, False, ask, asked, True) for ask, (asked, _, t) in left.items()]
+    return sorted(said, key=lambda one: one.t)
 
 
-def agreed(said: Sequence[Said], thing: Thing, preset: str = "none") -> list[str]:
-    """The texts that accept it, oldest first, without those that were taken back. [] is a no."""
-    found: list[str] = []
-    for one in said:
-        text = plain(one.text, preset)
-        if offered(text, thing) or (not one.label and accepts(text, thing, one.t)):
-            found.append(text)
-        elif found and takes_back(text, thing, one.label):
-            found = []
+def agreed(
+    said: Sequence[Said], thing: Thing, preset: str = "none", since: float = 0.0
+) -> str | None:
+    """The words that accept the thing now, folded, or None. `said`: oldest first. `since`: when it
+    was shown, or when the user's words last served for it; older ones do not count."""
+    start = max((n for n, one in enumerate(said) if one.ask is None and not one.label), default=-1)
+    found = None
+    if start >= 0 and said[start].t > since and not said[start].cut:
+        text = plain(said[start].text, preset)
+        found = text if offered(text, thing) or accepts(text, thing, said[start].t) else None
+    answers: dict[tuple[str, int] | None, list[Said]] = {}
+    for one in said[start + 1 :]:
+        answers.setdefault(one.ask, []).append(one._replace(text=plain(one.text, preset)))
+    for answer in answers.values():
+        if about(answer, thing, preset):
+            found = accepting(answer, thing) if answer[0].t > since else None
     return found
 
 
@@ -84,13 +102,49 @@ def plain(text: str, preset: str) -> str:
     return "\n".join(fold.fold(line, preset).translate(LATIN) for line in text.splitlines())
 
 
-# The offered option.
+# An answer. An option is `<name> · <what it does>`.
+
+OPTION_RE = re.compile(r"(?:pitfall-)?([\w-]{1,80}) +· +(.*)")
+MARK_RE = re.compile(r" ?\((?:recommended|onerilen)\)$")
+
+
+def option(line: str) -> tuple[str, str]:
+    """(name, what it does), or two empty strings."""
+    found = OPTION_RE.fullmatch(MARK_RE.sub("", " ".join(line.split())))
+    return (found[1], found[2]) if found else ("", "")
 
 
 def offered(text: str, thing: Thing) -> bool:
-    said = re.sub(r" ?\((?:recommended|onerilen)\)$", "", " ".join(text.split()))
-    name, _, option = said.partition(" \u00b7 ")
-    return option == thing.option and name.removeprefix("pitfall-") in thing.names
+    name, what = option(text)
+    return name in thing.names and what in thing.options
+
+
+def about(answer: Sequence[Said], thing: Thing, preset: str) -> bool:
+    """The question was about the thing, or its answer names it."""
+    asked = plain(answer[0].asked, preset)
+    every = "\n".join([asked, *(one.text for one in answer)])
+    names = {name for name, _ in map(option, every.split("\n")) if name}
+    if not names.isdisjoint(thing.names):
+        return True
+    text = marked(every, thing)
+    if MINE in text:
+        return WORD in text or not thing.by_word
+    return thing.by_word and not names and WORD in marked(asked, thing)
+
+
+def accepting(answer: Sequence[Said], thing: Thing) -> str | None:
+    """The offered option was chosen, or an acceptance typed, and nothing else was said."""
+    found = None
+    for one in answer:
+        if one.cut:
+            return None
+        if offered(one.text, thing) if one.label else accepts(one.text, thing, one.t):
+            found = one.text
+        elif one.label and option(one.text)[0] not in ("", *thing.names):
+            continue  # another one, offered in the same question
+        elif one.label or not polite(one.text):
+            return None
+    return found
 
 
 # A typed message. Its known parts become one character each, and nothing else may be left.
@@ -113,7 +167,7 @@ POLITE_RE = re.compile(
     r"|rica ederi[mz])\b"
 )
 POLITE = frozenset(
-    "i we it this that the a and for of me my is now then please pls thanks yes yep yeah ok okay "
+    "i we it this that the a and for of me my is now please pls thanks yes yep yeah ok okay "
     "sure fine good great perfect let's lets looks look lgtm pitfall procedure recommended "
     "bu bunu su sunu onu ve icin ben biz evet tamam tamamdir peki olur lutfen simdi hemen cok iyi "
     "guzel uygun uygundur sagol sagolun kural numarali prosedur prosedurun prosedurunun "
@@ -132,56 +186,32 @@ def one_of(names: Sequence[str]) -> str:
 
 
 def marked(text: str, thing: Thing) -> str:
-    """The text with the names in it marked."""
+    """The text with the names and the words for the kind in it marked."""
     text = re.sub(rf"(?<![\w-])(?:pitfall-)?(?:{one_of(thing.names)}){SUFFIX}(?![\w-])", MINE, text)
-    return FOREIGN_RE.sub(OTHER, text)
+    return re.sub(rf"(?<![\w-]){thing.word}(?![\w'-])", WORD, FOREIGN_RE.sub(OTHER, text))
 
 
-def accepts(text: str, thing: Thing, t: float = 0.0) -> bool:
+def tokens_of(text: str) -> list[str]:
+    """The words and signs of a marked text, without the polite phrases."""
+    text = " ".join(POLITE_RE.sub(" ", re.sub(r"\(([^()]*)\)", r" \1 ", text)).split())
+    return TOKEN_RE.findall(YES_RE.sub(YES, text))
+
+
+def polite(text: str) -> bool:
+    """Nothing but thanks: it changes nothing about an answer it stands beside."""
+    return not ODD_RE.search(text) and all(x in POLITE or x in SIGNS for x in tokens_of(text))
+
+
+def accepts(text: str, thing: Thing, t: float) -> bool:
     if ODD_RE.search(text):
         return False
-    text = re.sub(rf"(?<![\w-]){thing.word}(?![\w'-])", WORD, marked(text, thing))
-    text = " ".join(POLITE_RE.sub(" ", re.sub(r"\(([^()]*)\)", r" \1 ", text)).split())
-    named = (
-        MINE in text if not thing.by_word else WORD in text and (MINE in text or t > thing.alone)
-    )
-    text = YES_RE.sub(YES, text)
-    if not named or YES not in text:
+    text = marked(text, thing)
+    named = WORD in text and (MINE in text or t > thing.alone) if thing.by_word else MINE in text
+    tokens = tokens_of(text) if named else []
+    if YES not in tokens:
         return False
-    tokens = TOKEN_RE.findall(text)
     if OTHER in text:  # `accept A and B`: one word that accepts and one list of names
         at = [n for n, token in enumerate(tokens) if token in (MINE, OTHER, WORD)]
         between = tokens[at[0] : at[-1]]
-        return text.count(YES) == 1 and LISTED.issuperset(between) and BY_LIST.issuperset(tokens)
+        return tokens.count(YES) == 1 and LISTED.issuperset(between) and BY_LIST.issuperset(tokens)
     return all(x in (MINE, OTHER, WORD, YES) or x in POLITE or x in SIGNS for x in tokens)
-
-
-# What was said later.
-
-STOP_RE = re.compile(
-    r"(?<![\w'])(?:no|nope|nah|not|never|nevermind|nvm|none|neither|nor|dont|doesnt|cant|cannot|wont"
-    r"|\w+n't|without|stop|hold|wait|later|cancel\w*|skip|reject\w*|declin\w+|refuse\w*|disable\w*"
-    r"|remove\w*|delete\w*|undo|revert\w*|withdr[ae]w\w*|drop|forget|leave|keep|off|instead|ignore"
-    r"|avoid|wrong|abort\w*|pause|rather|mistake|reconsider|postpone|unsure"
-    r"|chang\w+ my mind|second thoughts?|tak(?:e|ing) (?:it|that|this) back"
-    r"|hayir|yo|yok|degil\w*|olmaz|olmasin|vazgec\w*|caydim|iptal\w*|redd\w+|ret|dur|durun|dursun"
-    r"|durdur\w*|bekle\w*|sonra|henuz|simdilik|ertele\w*|kapat\w*|kapali|sil|silin|kaldir\w*|birak\w*"
-    r"|unut\w*|gerek|gereksiz|gerekmez|yanlis\w*|istem\w+|kalsin|geri al\w*|fikrim\w* degis\w*"
-    r"|(?:et|edil|yap|yapil|onayla|ac|acil|kullan|al|calistir|baslat|ol|gir|kabul)"
-    r"m(?:[ae](?!k\b)|[iu]yo)\w*)(?![\w'])"
-    r"|[\U0001f44e\u274c\u270b\U0001f6d1\u26d4\U0001f6ab]"
-)
-
-
-def takes_back(text: str, thing: Thing, label: bool = False) -> bool:
-    """It names the thing (and does not accept it), or stops and names nothing else."""
-    text = marked(text, thing)
-    word = re.search(rf"(?<![\w-]){thing.word}(?![\w'-])", text) is not None
-    other = OTHER in text
-    if (word or label) and re.search(rf"(?<![\w-])(?:{one_of(thing.others)})(?![\w-])", text):
-        other = True  # alone, such a name is a word of an ordinary sentence
-    if MINE in text and (label or word or not thing.by_word):
-        return True
-    if thing.by_word and word and not other:
-        return True
-    return STOP_RE.search(text) is not None and (MINE in text or not other)
