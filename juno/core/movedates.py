@@ -1,0 +1,89 @@
+"""What a knowledge file made from moved Gotchas lines says about its age (#120).
+
+A move is not a check, so it never makes a `verified` date: the file takes the profile's, or says
+with `updated` when its oldest line was written, so `juno stale` counts from there. A date the
+calendar does not have, or one after today, counts as no date."""
+
+import re
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from juno.core import stale, vaultfmt, writegate
+
+# The line's own date: a ` · YYYY-MM-DD` field, never a date written inside its text.
+LINE_DATE_RE = re.compile(r" · (20\d\d-\d\d-\d\d)(?= · |$)")
+AUTO_SOURCE = "auto:overflow:"
+
+
+def day_of(fields: Mapping[str, Any], name: str) -> str:
+    """A front matter date as written, or "" when it is missing or not a date."""
+    found = stale.parse_date(fields.get(name))
+    return found.isoformat() if found else ""
+
+
+def line_days(lines: Iterable[str], today: str) -> list[str]:
+    found = [d for line in lines for d in LINE_DATE_RE.findall(line.rstrip())]
+    return [d for d in found if stale.parse_date(d) and d <= today]
+
+
+def moved_provenance(profile: list[str], moved: list[str], src: str, today: str) -> dict[str, str]:
+    """The `sources`, `valid_from` and `verified` or `updated` fields of a file made from moved
+    lines. `updated` is the oldest line date (a mixed file is checked early rather than late),
+    else the profile's own; today only when the profile has no date at all."""
+    fields, _ = vaultfmt.parse_frontmatter("\n".join(profile))
+    verified = day_of(fields, "verified")
+    days = line_days(moved, today)
+    written = min(days, default="") or day_of(fields, "updated") or day_of(fields, "valid_from")
+    known = [d for d in (*days, verified) if d] or [written or today]
+    sources = [*vaultfmt.field_items(fields, "sources"), src]
+    checked = {"verified": verified} if verified else {"updated": written or today}
+    return {
+        "sources": f"[{', '.join(dict.fromkeys(x for x in sources if x))}]",
+        "valid_from": min(known),
+        **checked,
+    }
+
+
+def auto_ids(fields: Mapping[str, Any]) -> list[str]:
+    """The queue ids of the automatic overflow moves a file names as its source."""
+    found = [str(x) for x in vaultfmt.field_items(dict(fields), "sources")]
+    return [x[len(AUTO_SOURCE) :] for x in found if x.startswith(AUTO_SOURCE)]
+
+
+def checked_later(
+    records: list[Mapping[str, Any]], undone: set[str], rel: str, verified: str
+) -> bool | None:
+    """Whether someone set `verified` after the move wrote it, as the write log tells: a later
+    live write of that field (the stale fixer's `verify`, `juno fix`), or another date than the
+    move wrote (an edit by hand). None when the log no longer holds the move."""
+    made = ""
+    for rec in records:
+        if rec.get("file") != rel or str(rec.get("id")) in undone or rec.get("verb") == "undo":
+            continue
+        new = [x for h in writegate.decode(rec.get("hunks")) for x in h.new]
+        field = next((x for x in new if x.startswith("verified:")), None)
+        if rec.get("verb") == "move-knowledge":
+            made = (field or "").partition(":")[2].strip()
+        elif field is not None:
+            return True
+    return made != verified if made else None
+
+
+def unchecked(text: str, today: str, profile: Mapping[str, Any]) -> str:
+    """The text with the move's `verified` line replaced in place by `updated`; every other byte
+    is kept. "" when the front matter has no such line."""
+    fields, _ = vaultfmt.parse_frontmatter(text)
+    old = day_of(fields, "verified")
+    days = line_days(text.splitlines(), today)
+    day = min(days, default="") or day_of(profile, "updated") or day_of(fields, "valid_from") or old
+    have = day_of(fields, "updated")
+    lines = text.splitlines(keepends=True)
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), 0)
+    at = next((i for i in range(1, end) if lines[i].startswith("verified:")), None)
+    if at is None:
+        return ""
+    row = lines[at]
+    ending = row[len(row.rstrip("\r\n")) :]
+    lines[at] = f"updated: {min(day, have) if have else day}{ending}"
+    keep = [x for i, x in enumerate(lines) if i == at or i >= end or not x.startswith("updated:")]
+    return "".join(keep)

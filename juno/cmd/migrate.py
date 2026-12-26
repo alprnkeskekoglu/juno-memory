@@ -187,6 +187,7 @@ def run(
         say(f"Juno: this Juno knows schemas up to {migrate.CODE_SCHEMA_VERSION}")
         return 2
     cfg = config.load(env)
+    previews = migratesteps.previews_for(cfg) if steps is None else {}
     steps = migratesteps.steps_for(cfg) if steps is None else steps
     if getattr(args, "style", False):
         return init.migrate_output_style(cfg, common.settings_path(args, cfg), args.dry_run)
@@ -222,6 +223,8 @@ def run(
     for version in wanted:
         say(f"migrate: schema {version} -> {version + 1}" + (" (dry run)" if args.dry_run else ""))
         if args.dry_run:
+            for line in previews[version](cfg.vault) if version in previews else []:
+                say(f"migrate: {line}")
             continue
         stamp = time.strftime("%Y%m%dT%H%M%S")
         backup = os.path.join(cfg.state, "backups", f"migrate-{stamp}-v{version}")

@@ -16,6 +16,7 @@ from juno.adapters import gate, knowledgetriggers, queues, triggervet
 from juno.adapters.vaultview import DiskVault
 from juno.core import (
     candidates,
+    movedates,
     overflow,
     rulepolicy,
     topics,
@@ -174,17 +175,12 @@ def bodies(
     for g in found:
         if gate.read(cfg, g.file):
             raise Refused(f"{g.file} exists now; reject this move and wait for a new one", CONFLICT)
-        valid_from, verified, sources = overflow.moved_provenance(
-            profile.split("\n"), g.lines, src, today
-        )
         head = writegate.frontmatter(
             {
                 "title": f"{repo} {g.topic}",
                 "topic": f"{repo}-{g.topic}",
                 "repos": f"[{repo}]",
-                "sources": f"[{', '.join(sources)}]",
-                "valid_from": valid_from,
-                "verified": verified,
+                **movedates.moved_provenance(profile.split("\n"), g.lines, src, today),
             }
         )
         body = f"{head}\n# {repo}-{g.topic}\n\n" + "\n".join(g.lines) + "\n"

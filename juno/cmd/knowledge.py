@@ -17,7 +17,7 @@ from juno.core import (
 )
 from juno.core.errors import CAP, CONFLICT, EVIDENCE, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
-from juno.core.overflow import moved_provenance
+from juno.core.movedates import moved_provenance
 
 URL_RE = re.compile(r"^https?://[^\s·]{4,200}$")
 MAX_URLS = 2
@@ -176,15 +176,12 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
                     f"line {number} of {profile} is not a bullet under ## Gotchas", FORMAT
                 )
             moved.append(line)
-        valid_from, verified, sources = moved_provenance(lines, moved, src, write.today())
         head = writegate.frontmatter(
             {
                 "title": f"{repo} {slug}",
                 "topic": f"{repo}-{slug}",
                 "repos": f"[{repo}]",
-                "sources": f"[{', '.join(sources)}]",
-                "valid_from": valid_from,
-                "verified": verified,
+                **moved_provenance(lines, moved, src, write.today()),
             }
         )
         body = f"{head}\n# {repo}-{slug}\n\n" + "\n".join(moved) + "\n"

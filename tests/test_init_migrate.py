@@ -5,6 +5,7 @@ from unittest import mock
 
 from juno import config
 from juno.cmd import init, initmigrate
+from juno.core.migrate import CODE_SCHEMA_VERSION
 from tests.support import SandboxCase
 
 SCHEMA_Q = "Migrate the vault now"
@@ -71,9 +72,9 @@ class OlderSchema(Base):
         self.assertEqual(sum(SCHEMA_Q in q for q in asked), 1)
         self.assertIn("migrate: schema 11 -> 12 (dry run)", out)
         self.assertLess(out.index("(dry run)"), out.index("migrate: now at schema 12"))
-        self.assertIn(f"vault: {self.sb.vault} migrated to schema 12", out)
+        self.assertIn(f"vault: {self.sb.vault} migrated to schema {CODE_SCHEMA_VERSION}", out)
         self.assertIn("settings:", out)  # init went on
-        self.assertEqual(self.schema(), 12)
+        self.assertEqual(self.schema(), CODE_SCHEMA_VERSION)
         self.assertTrue(
             any(b.startswith("migrate-") and b.endswith("-v11") for b in self.backups())
         )
@@ -82,13 +83,15 @@ class OlderSchema(Base):
         self.set_schema(11)
         code, out, _ = self.init({SCHEMA_Q: ""})
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.schema(), 12)
+        self.assertEqual(self.schema(), CODE_SCHEMA_VERSION)
 
     def test_no_stops_as_before(self) -> None:
         self.set_schema(11)
         code, out, _ = self.init({SCHEMA_Q: "n"})
         self.assertEqual(code, 2, out)
-        self.assertIn("Juno: vault: schema 11 is older than 12; run juno migrate", out)
+        self.assertIn(
+            f"Juno: vault: schema 11 is older than {CODE_SCHEMA_VERSION}; run juno migrate", out
+        )
         self.assertNotIn("settings:", out)
         self.assertEqual(self.schema(), 11)
         self.assertEqual(self.backups(), [])
@@ -111,7 +114,9 @@ class OlderSchema(Base):
                 self.assertEqual(code, 2, out)
                 self.assertEqual(asked, [])
                 self.assertNotIn("dry run)", out)
-                self.assertTrue(out.rstrip().endswith("older than 12; run juno migrate"))
+                self.assertTrue(
+                    out.rstrip().endswith(f"older than {CODE_SCHEMA_VERSION}; run juno migrate")
+                )
                 self.assertEqual(self.schema(), 11)
 
     def test_a_vault_without_schema_is_not_offered(self) -> None:

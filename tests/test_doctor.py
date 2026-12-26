@@ -5,6 +5,7 @@ import unittest
 
 from juno import config
 from juno.adapters import cardjob, knownrepos, ledgerio
+from juno.core import migrate
 from tests.support import SandboxCase, settings_variants
 from tests.support.hooks import SID, git
 
@@ -102,7 +103,7 @@ class Doctor(DoctorCase):
     def test_vault_schema_mismatch(self) -> None:
         self.installed()
         with open(os.path.join(self.sb.vault, "juno-brain.toml"), "w", encoding="utf-8") as handle:
-            handle.write("schema_version = 13\n")
+            handle.write(f"schema_version = {migrate.CODE_SCHEMA_VERSION + 1}\n")
         self.assertEqual(self.statuses()["vault"], "FAIL")
 
     def test_hook_cap_must_stay_below_claude_limit(self) -> None:

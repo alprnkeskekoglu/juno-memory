@@ -21,8 +21,6 @@ HEADING_RE = re.compile(r"##\s+" + SECTION + r"\s*")
 PER_FILE = topics.SUMMARY_LINES
 MAX_ROUNDS = 6
 SLUG_CHARS = 40
-# The line's own date: a ` · YYYY-MM-DD` field, never a date written inside its text.
-LINE_DATE_RE = re.compile(r" · (20\d\d-[01]\d-[0-3]\d)(?= · |$)")
 
 Vet = Callable[[str], tuple[list[str], str]]
 
@@ -191,19 +189,6 @@ def plan(
     found = group(repo, picked, judged, taken)
     found.size = size
     return found if found.groups else None
-
-
-def moved_provenance(
-    profile: list[str], moved: list[str], src: str, today: str
-) -> tuple[str, str, list[str]]:
-    """valid_from, verified and sources of a file made from moved Gotchas lines: the lines keep
-    the age and provenance they had in the profile (a move is not a new check)."""
-    fields, _ = vaultfmt.parse_frontmatter("\n".join(profile))
-    verified = vaultfmt.field_str(fields, "verified") or today
-    dates = [d for line in moved for d in LINE_DATE_RE.findall(line.rstrip())]
-    valid_from = min([*dates, verified])
-    sources = [*vaultfmt.field_items(fields, "sources"), src]
-    return valid_from, verified, list(dict.fromkeys(x for x in sources if x))
 
 
 def summary(item: Mapping[str, Any]) -> str:
