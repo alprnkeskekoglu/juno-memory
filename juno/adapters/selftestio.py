@@ -1,4 +1,5 @@
-"""State file of `juno selftest`: `selftest.json` in the state dir (mode 0600, atomic, locked)."""
+"""State files of `juno selftest`, in the state dir (mode 0600, atomic): `selftest.json`, the
+questions (locked), and `selftest-last.json`, the ranks of the last run (rewritten whole)."""
 
 import contextlib
 import json
@@ -12,6 +13,7 @@ from juno.core import search as search_core
 from juno.core import selftest as core
 
 STATE_FILE = "selftest.json"
+LAST_FILE = "selftest-last.json"
 LOCK_FILE = "selftest.lock"
 LOCK_SECONDS = 5.0
 
@@ -37,6 +39,24 @@ def save(cfg: config.Config, state: dict[str, Any]) -> None:
     fs.atomic_write(state_path(cfg), text.encode(), 0o600)
 
 
+def load_last(cfg: config.Config) -> dict[str, Any] | None:
+    """The stored last run; None when there is none, {} when it cannot be read."""
+    try:
+        raw = fs.read_bytes(os.path.join(cfg.state, LAST_FILE))
+        data = None if raw is None else json.loads(raw.decode("utf-8", "replace"))
+    except OSError, ValueError:
+        return {}
+    if raw is None:
+        return None
+    return data if isinstance(data, dict) else {}
+
+
+def save_last(cfg: config.Config, data: dict[str, Any]) -> None:
+    fs.ensure_private_dir(cfg.state)
+    text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    fs.atomic_write(os.path.join(cfg.state, LAST_FILE), text.encode(), 0o600)
+
+
 @contextlib.contextmanager
 def locked(cfg: config.Config) -> Iterator[None]:
     fs.ensure_private_dir(cfg.state)
@@ -53,6 +73,17 @@ def vault_file(cfg: config.Config, rel: str) -> None:
             raise core.Invalid("--expect goes through a symlink")
     if not os.path.isfile(path):
         raise core.Invalid(f"--expect: no such file in the vault: {rel}")
+
+
+def gone_files(cfg: config.Config, paths: list[str]) -> list[str]:
+    """The expected files a question can no longer find: deleted, or now behind a symlink."""
+    gone = []
+    for rel in paths:
+        try:
+            vault_file(cfg, rel)
+        except core.Invalid:
+            gone.append(rel)
+    return gone
 
 
 def search(
