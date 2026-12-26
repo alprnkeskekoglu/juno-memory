@@ -18,6 +18,31 @@ class Candidates(unittest.TestCase):
         self.assertIn("burun", trstem.candidates("burnu"))
         self.assertIn("ogul", trstem.candidates("oglu"))
 
+    def test_the_ending_daki_gives_the_noun(self) -> None:
+        for word, stem in [
+            ("depodaki", "depo"),
+            ("dosyalardaki", "dosya"),
+            ("sepetteki", "sepet"),
+            ("masasindaki", "masa"),
+            ("serverdaki", "server"),
+        ]:
+            self.assertIn(stem, trstem.candidates(word), word)
+        self.assertEqual(trstem.candidates("evdeki"), [])
+
+    def test_the_ending_iyor_gives_the_verb(self) -> None:
+        for word, stem in [
+            ("yaziliyor", "yazil"),
+            ("cokuyordu", "cok"),
+            ("tutuyoruz", "tut"),
+            ("okuyorlarmis", "oku"),
+            ("bekliyormus", "bekl"),
+            ("tasiyorduk", "tasi"),
+        ]:
+            self.assertIn(stem, trstem.candidates(word), word)
+        for word in ("mayor", "surveyor", "yor"):
+            self.assertNotIn("may", trstem.candidates(word))
+            self.assertNotIn("survey", trstem.candidates(word))
+
     def test_short_stems_are_never_prefixes(self) -> None:
         self.assertEqual(trstem.candidates("evler"), [])
         self.assertFalse([c for c in trstem.candidates("elde") if len(c) >= 4])
@@ -72,6 +97,11 @@ class TurkishSearch(SandboxCase):
                 self.assertIn(rel, self.paths(data))
                 self.assertIn(stem, next(iter(data["stems"].values())))
                 self.assertEqual(data.get("unmatched", []), [])
+
+    def test_a_daki_form_finds_the_note_with_the_noun(self) -> None:
+        self.write("notes/depo.md", "# Depo\n\nyedek kutular depo rafinda\n")
+        for query in ("depodaki", "depodaki kutu", "depodaki anahtar"):
+            self.assertIn("notes/depo.md", self.paths(self.search(query))[:5], query)
 
     def test_stem_is_announced_in_text(self) -> None:
         out = self.sb.cli("search", "devrini")[1]
@@ -128,6 +158,10 @@ class MultiPresetSearch(TurkishSearch):
     """The default preset: inflected Turkish queries still find their notes."""
 
     PRESET = "multi"
+
+    def test_a_question_with_a_daki_form_finds_the_note(self) -> None:
+        self.write("notes/depo.md", "# Depo\n\nyedek kutular depo rafinda\n")
+        self.assertEqual(self.paths(self.search("depodaki anahtar nerede")), ["notes/depo.md"])
 
     def test_inflected_queries_find_the_stem_through_the_fallback(self) -> None:
         for query, rel in [

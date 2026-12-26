@@ -69,6 +69,12 @@ class ForSearch(unittest.TestCase):
         self.assertEqual(added("rotate"), [])
         self.assertEqual(added("silence"), [])
 
+    def test_a_longer_word_that_goes_on_with_s_is_another_word(self) -> None:
+        for word in ("yükselttik", "yüksek", "yolsa"):  # raised, high, if it is a road
+            self.assertEqual(added(word), [], word)
+        self.assertEqual(added("yükü"), ["payload", "load"])
+        self.assertEqual(added("işçisi"), ["worker"])
+
     def test_stems_under_three_letters_never_expand(self) -> None:
         with mock.patch.dict(glossary.GLOSSARY, {"iş": "job work"}):
             self.assertEqual(glossary.english_terms("işler bitti"), [])
