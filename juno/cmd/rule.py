@@ -8,7 +8,16 @@ from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, staging
 from juno.adapters import status as status_io
 from juno.cmd import rulegate, write
 from juno.cmd.write import Refused
-from juno.core import candidates, fold, nativememory, ruledup, rulepolicy, staged, topics
+from juno.core import (
+    candidates,
+    emptyfile,
+    fold,
+    nativememory,
+    ruledup,
+    rulepolicy,
+    staged,
+    topics,
+)
 from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, LENGTH, MISSING, USAGE
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry, rule_entries, rule_scope, set_pinned
@@ -295,12 +304,17 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         new = rulepolicy.append_line(dst_text, target.name, entry.line, triggers)
         res = rulegate.commit(cfg, seg, "move", target.relpath, new, quote)
         drop_source(cfg, seg, "move", source, src_text, entry, quote, res.id)
+        left = rulegate.left_file(cfg, source.relpath, src_text, res.id)
+        if left:
+            rulegate.append(cfg, seg, res, left, quote)
     ledgerio.record(cfg, seg, {"ev": "rule_moved", "scope": target.name, "from": source.name})
     print(
         f"Juno: rule moved from {source.relpath} to {target.relpath}{rulegate.note(res)}:\n"
         f"{entry.line}"
         f"{triggers_note(triggers)}"
     )
+    if left:
+        print(f"Juno: {source.relpath} had no rule left and was removed (kept in the rule history)")
     return 0
 
 
@@ -314,9 +328,10 @@ def drop_source(
     quote: str,
     link: str | None = None,
 ) -> gate.Result:
-    """Take the rule line out through the gate; a scoped file left without rules is deleted."""
+    """Take the rule line out through the gate; a scoped file left without content is
+    deleted (a paragraph written by hand keeps it, #124)."""
     left = rulepolicy.remove_line(text, entry.number)
-    gone = scope.name != "global" and not rulepolicy.has_rules(left)
+    gone = scope.name != "global" and emptyfile.rules_empty(left)
     return rulegate.commit(
         cfg, seg, verb, scope.relpath, "" if gone else left, quote, link, delete=gone
     )

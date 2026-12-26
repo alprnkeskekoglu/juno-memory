@@ -12,7 +12,7 @@ import os
 from juno import config
 from juno.adapters import fs, gate
 from juno.cmd import write
-from juno.core import rulehistory
+from juno.core import rulehistory, topics
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry
 
@@ -51,10 +51,21 @@ def keep(
     index: int,
     entry: RuleEntry,
     quote: str,
+    more: list[str] | None = None,
 ) -> None:
-    """Append the old line of rule `index` to the rule history, linked to the rule write."""
+    """Append the old line of rule `index` to the rule history, linked to the rule write; `more`
+    are lines the same write adds."""
     old = rulehistory.line(write.today(), what, parent.rel, index, str(parent.id), entry.line)
-    append(cfg, seg, parent, [old], quote)
+    append(cfg, seg, parent, [old, *(more or [])], quote)
+
+
+def left_file(cfg: config.Config, rel: str, text: str, wid: str | None) -> list[str]:
+    """The history line of a rule file that went with its last rule, with its triggers (#124);
+    empty while the file is there. `text` is what the file held before."""
+    if gate.read(cfg, rel):
+        return []
+    found = topics.file_triggers(text, write.preset(cfg))
+    return [rulehistory.file_line(write.today(), rel, str(wid), found)]
 
 
 def append(

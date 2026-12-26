@@ -157,6 +157,16 @@ class Cleanups(Base):
         self.assertIn("protocol: restored protocol/links.md", out)
         self.assertEqual(initmigrate.pending(config.load(self.sb.env), self.sb.settings), [])
 
+    def test_an_empty_rule_file_is_offered_and_archived(self) -> None:
+        rel = "rules/topics/old.md"
+        os.makedirs(os.path.dirname(self.path(rel)), exist_ok=True)
+        with open(self.path(rel), "w", encoding="utf-8") as handle:
+            handle.write("# Rules: topic:old\ntriggers: alpha-x\n")
+        code, out, _ = self.init({CLEANUP_Q: "y"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 knowledge or rule file with no content to archive", out)
+        self.assertFalse(os.path.exists(self.path(rel)))
+
     def test_no_prints_the_commands_and_changes_nothing(self) -> None:
         self.add_pending()
         code, out, _ = self.init({CLEANUP_Q: "n"})

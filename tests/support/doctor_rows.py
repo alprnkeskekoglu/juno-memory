@@ -123,6 +123,11 @@ def full_threads(case: WriteCase) -> None:
     case.juno("thread", "add", "--tag", "app", "some new open question here")
 
 
+def empty_files(case: WriteCase) -> None:
+    case.put("knowledge/app-old.md", "---\ntitle: x\ntriggers: [batch-run]\n---\n\n# app-old\n")
+    case.put("rules/topics/old.md", "# Rules: topic:old\ntriggers: alpha-x\n\n")
+
+
 def empty_handoff(case: WriteCase) -> None:
     case.put("handoffs/old-demo.md", "# Handoffs · old-demo\n")
 
@@ -275,6 +280,14 @@ EXTRA_ROWS = (
         "threads.md is full",
         ("thread", "close", "--line", "3", "--was", "question 0", "--evidence", QUOTE),
         full_threads,
+    ),
+    Row(
+        "empty files",
+        "juno migrate --empty",
+        "empty files",
+        "juno migrate --empty",
+        ("migrate", "--empty"),
+        empty_files,
     ),
     Row(
         "empty handoff",

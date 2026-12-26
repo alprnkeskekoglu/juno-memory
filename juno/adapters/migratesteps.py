@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable
 
 from juno import config
-from juno.adapters import decisionmoveio, fs, movedatesio, protocolio
+from juno.adapters import decisionmoveio, emptyio, fs, movedatesio, protocolio
 from juno.core import cardfmt, exactlinks, links, migrate, prefs, taskfile, writegate
 
 
@@ -227,9 +227,13 @@ def steps_for(cfg: config.Config) -> dict[int, migrate.Step]:
         10: short_core,
         11: exact_links_rebuilt,
         12: movedatesio.step(cfg),
+        13: emptyio.step(cfg),
     }
 
 
 def previews_for(cfg: config.Config) -> dict[int, Callable[[str], list[str]]]:
     """What a step would change in the vault as it is now, for the steps that can name it."""
-    return {12: lambda vault: movedatesio.preview(cfg, vault)}
+    return {
+        12: lambda vault: movedatesio.preview(cfg, vault),
+        13: lambda vault: emptyio.preview(cfg),
+    }

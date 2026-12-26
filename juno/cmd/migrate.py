@@ -39,6 +39,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="archive notes/*.md files that have a frontmatter and no body line",
     )
     parser.add_argument(
+        "--empty",
+        action="store_true",
+        help="archive knowledge and topic or repo rule files that have no content line",
+    )
+    parser.add_argument(
         "--decisions",
         action="store_true",
         help="move decisions/<x>.md into the profile or ticket file that owns it",
@@ -204,6 +209,8 @@ def run(
         return migratedecisions.move_decisions(cfg, args.dry_run)
     if getattr(args, "notes", False):
         return migratenotes.archive_bodyless(cfg, args.dry_run)
+    if getattr(args, "empty", False):
+        return migratenotes.archive_empty(cfg, args.dry_run)
     current = vault.schema_version(cfg.vault)
     if current is None:
         say("Juno: juno-brain.toml has no schema_version")

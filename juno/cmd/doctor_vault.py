@@ -10,6 +10,7 @@ from juno.adapters import (
     armsio,
     cardjob,
     decisionmoveio,
+    emptyio,
     glossaryio,
     hubsio,
     learned,
@@ -31,6 +32,7 @@ from juno.core import (
     candidates,
     consolidate,
     doctor_decisions,
+    doctor_empty,
     doctor_fit,
     doctor_glossary,
     doctor_handoffs,
@@ -339,7 +341,7 @@ def content_checks(
     out = dv.privacy_checks(scanned, prefixes)
     out += [("INFO", "privacy", ack_core.count_line(acks))] if acks else []
     out += dv.privacy_key_checks(files)
-    link_out, unlinked = dv.scan_links(files)
+    link_out, unlinked = dv.scan_links(files, emptyio.left(cfg))
     out += link_out
     out += [doctor_hubs.check(doctor_hubs.counts(files, unlinked, view.retired))]
     out += doctor_hubs.stale_check(hubsio.stale(cfg))
@@ -349,6 +351,7 @@ def content_checks(
     note_texts = {n: view.read(f"notes/{n}") for n in view.names("notes")}
     out += dv.note_checks(note_texts)
     out += notebody.body_checks(note_texts)
+    out += doctor_empty.checks(emptyio.find(cfg))
     knowledge: dict[str, tuple[str, bool]] = {}
     for name in view.names("knowledge"):
         text = view.read(f"knowledge/{name}")
