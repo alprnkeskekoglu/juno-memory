@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from juno.core import itemblock, writegate
-from juno.core.knowunits import BULLET_RE
 from juno.core.writegate import Hunk
 
 Row = Mapping[str, Any]
@@ -78,7 +77,9 @@ class Trace:
             if undone >= 0 and not h.old and h.start == place.at:
                 at += self.offset(row, n, undone, h)
             elif end <= place.at:
-                at += shift
+                # Lines added right where ours were cut out are a new item: ours end the old one.
+                fresh = undone < 0 and not size and not h.old and h.start == place.at
+                at += 0 if fresh else shift
             elif h.start < place.at + size or (not size and h.start < place.at):
                 hit = hit | {self.rows[by].get("id")}
                 if h.start < place.at:
@@ -92,10 +93,14 @@ class Trace:
         last = [blanks(now[: p.at]) for p in self.places(row, len(self.rows))]
         for by in (self.index[x.get("id")] for x in later if x.get("verb") != "undo"):
             for mine, place, gap in zip(self.hunks[row], self.places(row, by), last, strict=True):
-                first = next((x for x in mine.old if x.strip()), "")
-                for h in self.hunks[by] if first and not mine.new else []:
-                    inside = h.start < place.at <= h.start + len(h.old) + gap and not h.new
-                    if inside and governs(next((x for x in h.old if x.strip()), first), first):
+                first = next((n for n, x in enumerate(mine.old) if x.strip()), -1)
+                for h in self.hunks[by] if first >= 0 and not mine.new else []:
+                    at = place.at - h.start
+                    if not 0 < at <= len(h.old) + gap or len(h.new) >= len(h.old):
+                        continue  # not from there, or as many lines as before: they were corrected
+                    block = [*h.old, *[""] * gap]
+                    block[at:at] = mine.old
+                    if itemblock.hangs(block, at + first):
                         return self.rows[by]
         return None
 
@@ -116,12 +121,6 @@ class Trace:
 def blanks(lines: Sequence[str]) -> int:
     """How many blank lines these end with."""
     return next((n for n, x in enumerate(reversed(lines)) if x.strip()), len(lines))
-
-
-def governs(above: str, line: str) -> bool:
-    """Whether `line`, somewhere below `above`, can be a part of what that begins."""
-    bullet = BULLET_RE.match(above.strip()) and BULLET_RE.match(line.strip())
-    return itemblock.width(above) < itemblock.width(line) + (not bullet)
 
 
 def blocker(mine: Sequence[Hunk], places: Sequence[Place], later: Sequence[Row]) -> Row | None:

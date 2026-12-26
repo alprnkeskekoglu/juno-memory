@@ -248,6 +248,16 @@ def span(lines: Sequence[str], at: int) -> tuple[int, int]:
     return Items(lines).span(at)
 
 
+def hangs(lines: Sequence[str], at: int) -> bool:
+    """Whether the line says something only together with a line above it."""
+    found = Items(lines)
+    unit = found.by_row.get(at, -1)
+    if found.comment(at) or found.above(at) or unit < 0:
+        return True
+    first = found.front + found.units[unit].rows[0]
+    return first != at or any(found.span(i)[1] > at for i in range(at))
+
+
 def take(lines: Sequence[str], at: int) -> tuple[int, int, str, list[str]]:
     """What a `forget` of this line takes: [start, end), the text that goes and what stays in its
     place. In a comment that is the text of the one line, never a comment mark."""

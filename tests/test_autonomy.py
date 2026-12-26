@@ -454,6 +454,15 @@ class Threads(Case):
         self.assertEqual(self.verb("undo", "--run", row["run"])[0], 0)
         self.assertEqual(self.read("threads.md"), text)
 
+    def test_a_thread_with_lines_below_it_stays_for_the_user(self) -> None:
+        text = f"# Threads\n\n{THREAD}\n  after the freeze only\n"
+        self.write("threads.md", text)
+        item = self.thread_item()
+        self.seed(queues.THREADS, item)
+        self.start()
+        self.assertEqual(self.statuses(queues.THREADS), {item["id"]: "pending"})
+        self.assertEqual(self.read("threads.md"), text)
+
 
 class Never(Case):
     def test_ac7_backlog_scope_pinning_and_budget_are_never_settled(self) -> None:

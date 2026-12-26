@@ -152,7 +152,7 @@ def thread(p: Pass, item: Item) -> str | None:
     if at is None or not vaultfmt.THREAD_RE.match(line):
         return None
     if itemblock.span(lines, at)[1] > at + 1:
-        return None  # somebody wrote more below it, and a closed thread is in no archive
+        return None  # somebody wrote more below it: the user decides
     del lines[at]
     p.commit("threads", item, "thread-close", "threads.md", writegate.join(lines))
     return WROTE

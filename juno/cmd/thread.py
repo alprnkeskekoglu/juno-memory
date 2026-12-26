@@ -138,7 +138,7 @@ def do_pending(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def remove_lines(cfg: config.Config, path: str, items: list[queues.Item]) -> dict[str, list[str]]:
-    """The ids of the threads that were there -> the lines below each that went with it."""
+    """The ids of the threads that were there -> the lines of each that went."""
     wanted = {str(i["id"]): str(i.get("line") or "") for i in items}
     text = store.read_text(path)
     kept = mdscan.rows(text)
@@ -151,7 +151,7 @@ def remove_lines(cfg: config.Config, path: str, items: list[queues.Item]) -> dic
         )
         if hit:
             end = found.span(at)[1]
-            closed[hit] = kept[at + 1 : end]
+            closed[hit] = kept[at:end]
             del kept[at:end]
     if closed:
         store.backup(cfg, path)
@@ -172,13 +172,14 @@ def close_line(cfg: config.Config, args: argparse.Namespace) -> int:
         if not THREAD_RE.match(gone.rstrip()) or itemblock.Items(lines).comment(index):
             raise Refused(f"line {args.line} of threads.md is not a thread line", FORMAT)
         end = itemblock.span(lines, index)[1]
-        below = lines[index + 1 : end]
+        whole = lines[index:end]
         del lines[index:end]
         res = gate.commit(
             cfg, seg, "thread-close", rel, writegate.join(lines), evidence, run_cap=False
         )
+        forgotten.closed(cfg, seg, whole, evidence, res.id)
     ledgerio.record(cfg, seg, {"ev": "thread_closed", "count": 1, "id": res.id})
-    print("\n".join([f"Juno: thread closed: {gone}", *below]))
+    print("\n".join([f"Juno: thread closed: {gone}", *whole[1:]]))
     with queues.locked(cfg, queues.THREADS):
         queue = queues.read(cfg, queues.THREADS)
         settled = [
@@ -208,14 +209,16 @@ def do_close(cfg: config.Config, args: argparse.Namespace) -> int:
         path = threads_path(cfg)
         with write.locked(cfg):
             closed = remove_lines(cfg, path, items)
+            for gone in closed.values():
+                forgotten.closed(cfg, seg, gone, f"segment {seg.seg8}", None)
         for item in items:
             queues.mark([item], "closed" if item["id"] in closed else "gone")
         queues.write(cfg, queues.THREADS, queue)
     ledgerio.record(cfg, seg, {"ev": "thread_closed", "count": len(closed)})
     for item in items:
         if item["id"] in closed:
-            print(f"Juno: thread {item['id']} closed: {item.get('line')}")
-            print("\n".join(closed[item["id"]]), end="\n" if closed[item["id"]] else "")
+            below = closed[item["id"]][1:]
+            print("\n".join([f"Juno: thread {item['id']} closed: {item.get('line')}", *below]))
         else:
             print(f"Juno: thread {item['id']} was no longer in threads.md: {item.get('line')}")
     return 0

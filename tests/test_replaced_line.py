@@ -80,6 +80,7 @@ class Verbs(Base):
                 out = self.ok(*argv, WHY)
                 text = self.get(rel)
                 self.assertIn("\n  only on the staging cluster\n  - and never by hand\n", text)
+                self.assertEqual(old in text, name not in ("pitfall", "thread"))
                 if old in text:  # the new line stands beside the item
                     self.assertIn(item, text)
                     self.assertEqual(self.get(MONTH), archived)

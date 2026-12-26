@@ -75,6 +75,19 @@ def keep(
     )
 
 
+def closed(
+    cfg: config.Config, seg: Segment, item: list[str], evidence: str, link: str | None
+) -> None:
+    """The archive entry of a closed thread that somebody wrote more lines below; a line alone is
+    in the message only, as before."""
+    if len(item) > 1:
+        tail = f" · closed {time.strftime('%Y-%m-%d')} · from threads.md" + f" · {link}" * bool(
+            link
+        )
+        entry = itemblock.stamped("\n".join(item).rstrip("\n"), tail)
+        keep(cfg, seg, "close-archive", [entry], evidence, link)
+
+
 def whole(text: str, lines: list[str]) -> list[str]:
     """The items of `text` that begin with these lines, each with all that belongs to it."""
     found = itemblock.Items(mdscan.rows(text))

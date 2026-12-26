@@ -5,9 +5,9 @@ import re
 import time
 from collections import Counter
 
-from juno.adapters import overflowio
+from juno.adapters import forgotten, overflowio, queues
 from juno.adapters.vaultview import DiskVault
-from juno.core import itemblock, knowblock, knowunits, mdscan, owners, packs
+from juno.core import itemblock, knowblock, knowunits, mdscan, owners, packs, taskdigest
 from tests.support import slack, timing
 from tests.support.decision_vault import build
 from tests.support.write import WriteCase
@@ -35,6 +35,9 @@ def wid(out: str) -> str:
 
 
 class Added(Base):
+    def archive(self) -> str:
+        return self.get(forgotten.path_now())
+
     def test_every_writer_adds_after_the_whole_item(self) -> None:
         fact = "Reports are sent on fridays by mail"
         for rel, head, argv in (
@@ -87,8 +90,26 @@ class Added(Base):
         out = self.ok("thread", "close", "--line", "3", "--was", "move the queue", *EVIDENCE)
         self.assertIn("after the freeze only", out)
         self.assertEqual(self.get("threads.md"), f"# Threads\n\n{one} back\n")
+        self.assertIn("  after the freeze only\n", self.archive())
         self.ok("undo", wid(out))
         self.assertEqual(self.get("threads.md"), text)
+        self.assertNotIn("after the freeze only", self.archive())
+
+    def test_a_chosen_thread_leaves_its_lines_in_the_archive(self) -> None:
+        one = "- [ops] Move the queue to the new cluster · since 2026-01-02"
+        self.put("threads.md", f"# Threads\n\n{one}\n  after the freeze only\n{one} b\n")
+        item = {"id": "t111111", "t": 1.0, "line": one, "signals": [], "status": "pending"}
+        queues.write(self.cfg, queues.THREADS, [item])
+        self.prompt("t111111", "pid00009")
+        out = self.ok("thread", "close", "t111111")
+        self.assertIn("after the freeze only", out)
+        self.assertEqual(self.get("threads.md"), f"# Threads\n\n{one} b\n")
+        self.assertRegex(self.archive(), re.escape(one) + " · closed .*\n  after the freeze only")
+
+    def test_a_task_line_goes_after_the_last_item(self) -> None:
+        body = "## Log\n- [a] one\n  more\n\nAll of these hold on staging only.\n\n## Notes\n"
+        new, how = taskdigest.put_line(body, ["Log"], "Log", "b", "- [b] two")
+        self.assertEqual((new, how), (body.replace("more\n", "more\n- [b] two\n"), "added"))
 
     def test_a_rule_with_lines_below_it_is_not_taken_from_them(self) -> None:
         rule = '- 2026-01-01 · Keep the typed output short · src: user abcd1234 · "q"'
@@ -287,7 +308,7 @@ class Scan(Base):
 
     @timing
     def test_deep_and_long_files_are_read_in_linear_time(self) -> None:
-        deep = "".join("  " * n + f"- beta.py {n}\n" for n in range(600))
+        deep = "".join("  " * n + f"- beta.py {n}\n" for n in range(1000))
         chain = "beta.py one:\n\n" * 3000
         for name, text in (("deep", deep), ("chain", chain), ("open", "<!-- \n- a\n" * 9000)):
             with self.subTest(name=name):

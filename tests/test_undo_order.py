@@ -100,6 +100,31 @@ class Order(Base):
                     self.ok("undo", wid)
                 self.assertEqual(self.get(KNOW), text)
 
+    def test_a_line_comes_back_above_what_was_added_since(self) -> None:
+        text = f"{HEAD}{FACTS[0]}\n  but never on the replica\n"
+        self.put(KNOW, text)
+        was = ("--was", "but never on", "--evidence", QUOTE)
+        wid = self.wid(self.ok("forget", f"{KNOW}:11", *was))
+        fact = ("--topic", "app-batch", "--evidence", QUOTE, "A new fact here")
+        self.ok("knowledge", "add", *fact)
+        self.ok("undo", wid)
+        self.assertTrue(self.get(KNOW).startswith(text), self.get(KNOW))
+        self.assertIn("A new fact here", self.get(KNOW))
+
+    def test_a_line_of_a_merged_item_waits_for_the_undo_of_the_merge(self) -> None:
+        text = f"{HEAD}{FACTS[0]}\n  but never on the replica\n{FACTS[1]}\n"
+        self.put(KNOW, text)
+        was = ("--was", "but never on", "--evidence", QUOTE)
+        first = self.wid(self.ok("forget", f"{KNOW}:11", *was))
+        was = ("--was", FACTS[0][2:], "--was", FACTS[1][2:], "--evidence", QUOTE)
+        new = "The batch command stops and logs"
+        second = self.wid(self.ok("fix", "--merge", f"{KNOW}:10,11", *was, new))
+        code, out = self.juno("undo", first)
+        self.assertEqual((code, f"`juno undo {second}` first" in out), (2, True), out)
+        for wid in (second, first):
+            self.ok("undo", wid)
+        self.assertEqual(self.get(KNOW), text)
+
     def test_a_fact_added_between_two_undos_stays(self) -> None:
         self.put(KNOW, HEAD + "\n".join(FACTS[:2]) + "\n")
         first, second = self.forget_all(KNOW, FACTS[:2])
