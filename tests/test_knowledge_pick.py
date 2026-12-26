@@ -8,6 +8,7 @@ from juno import config
 from juno.adapters.vaultview import DiskVault
 from juno.core import knowblock, knowunits, linekey, topics
 from tests.support.hooks import HookCase
+from tests.test_overflow_subjects import fact, knowledge
 
 REL = "knowledge/x.md"
 NAMES = "deploy.sh, --force-push"
@@ -194,6 +195,61 @@ class Together(HookCase):
         text = self.bash("t1")
         for n in range(12):
             self.assertIn(f"- Fact {n}-0 on", text)
+
+
+class Injection(HookCase):
+    REL = "knowledge/demo-script-py.md"
+
+    def file(self, *lines: str, extra: str = "") -> None:
+        names = ", ".join(["script.py", *(f"--flag-{n:02d}" for n in range(1, 13))])
+        self.write(self.REL, knowledge(*lines, extra=extra, repos="", triggers=names))
+
+    def lines(self, count: int = 5) -> list[str]:
+        return [
+            fact(f"Fact {n} of `script.py` on --flag-{n:02d}", count=count) for n in range(1, 13)
+        ]
+
+    def bash(self, command: str, tid: str = "t1") -> str:
+        payload = self.payload(
+            "PreToolUse", tool_name="Bash", tool_input={"command": command}, tool_use_id=tid
+        )
+        return self.context(self.hook("pre_tool_use", payload))
+
+    def test_the_line_that_matches_is_shown(self) -> None:
+        lines = self.lines()
+        self.file(*lines)
+        text = self.bash("run-it --flag-09 now")
+        self.assertIn(lines[8], text)
+        self.assertNotIn(lines[0], text)
+
+    def test_the_rarer_trigger_wins_the_room_and_the_rest_is_counted(self) -> None:
+        lines = self.lines(count=40)
+        self.file(*lines)
+        text = self.bash("python tools/script.py --flag-11")
+        self.assertIn("Fact 11 of", text)
+        self.assertRegex(text, r"\(\d+ more lines in knowledge/demo-script-py\.md\)")
+
+    def test_a_small_room_takes_fewer_lines_instead_of_no_block(self) -> None:
+        self.file(*self.lines(count=40))
+        view = DiskVault(config.load(dict(self.env)))
+        whole = topics.knowledge_block(view, self.REL, ["script.py", "--flag-11"])
+        small = topics.knowledge_block(view, self.REL, ["script.py", "--flag-11"], budget=900)
+        self.assertIn("Fact 11 of", small)
+        self.assertLessEqual(len(small), 900)
+        self.assertLess(len(small), len(whole))
+
+    def test_without_a_line_that_holds_the_trigger_the_first_lines_are_shown(self) -> None:
+        self.file("- one line · 2026-01-01", "- two line · 2026-01-01", "- three line · 2026-01-01")
+        text = self.bash("python script.py")
+        self.assertIn("- one line", text)
+        self.assertIn("- two line", text)
+        self.assertNotIn("- three line", text)
+
+    def test_a_summary_stands_for_the_lines(self) -> None:
+        self.file(*self.lines(), extra="summary: Read the file\n")
+        text = self.bash("run-it --flag-09 now")
+        self.assertIn("Read the file", text)
+        self.assertNotIn("Fact 9", text)
 
 
 if __name__ == "__main__":
