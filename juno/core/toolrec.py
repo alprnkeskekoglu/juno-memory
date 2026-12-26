@@ -111,20 +111,29 @@ def answer_texts(question: dict[str, Any], answer: object) -> list[str]:
 
 
 def chosen_texts(tool_in: dict[str, Any], response: object) -> list[str]:
+    return [text for text, _ in chosen(tool_in, response)]
+
+
+def chosen(tool_in: dict[str, Any], response: object) -> list[tuple[str, bool]]:
+    """What the user answered, and whether it is an option's own text: not what they typed in the
+    `Other` field or as a note."""
     data = response if isinstance(response, dict) else {}
     raw_answers, raw_notes = data.get("answers"), data.get("annotations")
     answers: dict[str, Any] = raw_answers if isinstance(raw_answers, dict) else {}
     notes: dict[str, Any] = raw_notes if isinstance(raw_notes, dict) else {}
-    texts: list[Any] = []
+    texts: list[tuple[Any, bool]] = []
     for question in asked_questions(tool_in):
         name = question.get("question")
         if not isinstance(name, str):
             continue
-        texts.extend(answer_texts(question, answers.get(name)))
+        labels = option_labels(question)
+        texts.extend((t, t in labels) for t in answer_texts(question, answers.get(name)))
         note = notes.get(name)
-        texts.append(note.get("notes") if isinstance(note, dict) else None)
-    cleaned = (redact(prompts.strip_pastes(fold.nfc(t))) for t in texts if isinstance(t, str))
-    return [t for t in cleaned if t.strip()]
+        texts.append((note.get("notes") if isinstance(note, dict) else None, False))
+    cleaned = (
+        (redact(prompts.strip_pastes(fold.nfc(t))), own) for t, own in texts if isinstance(t, str)
+    )
+    return [(t, own) for t, own in cleaned if t.strip()]
 
 
 def ask_rows(tool_in: dict[str, Any], response: object) -> list[dict[str, Any]]:

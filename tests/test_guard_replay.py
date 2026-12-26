@@ -387,7 +387,9 @@ class Accept(ReplayCase):
             self.assertTrue(self.refused(f"{self.name} \u00b7 {said}", answer=True), said)
         self.assertTrue(self.refused(f"should I accept {self.name}?"))
         self.assertFalse(self.refused(f"{self.name} \u00b7 Accept the guard", answer=True))
-        self.assertFalse(self.refused(f"{self.name} · {TEXT}", answer=True))
+        self.assertTrue(self.refused(f"{self.name} · {TEXT}", answer=True))
+        self.assertFalse(self.refused(f"{self.name} guard\u0131n\u0131 kabul ediyorum"))
+        self.assertTrue(self.refused("stop, not yet"))
 
 
 class Samples(unittest.TestCase):

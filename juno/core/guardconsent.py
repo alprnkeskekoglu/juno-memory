@@ -1,10 +1,17 @@
-"""Whether the user's own words that name a thing accept it (#128, #133).
+"""Whether the user's own words accept a guard or a script (#128, #133).
 
 A queued item counts as chosen when its id stands in a prompt the user typed or an answer they
-chose. For a guard, or a script that will run, that is not enough: `<id> · Not now` and `should I
-accept <id>?` name it too. So this is a list of what counts as yes, and everything else is no:
-beside the id there may only be words that accept, or the lesson itself. When in doubt it counts
-as declined: asking again costs one question."""
+chose. For something that will deny commands or run, that is not enough: `<id> · Not now` and
+`should I accept <id>?` name it too. So consent is one of two things and nothing else:
+
+- the offered option, `<name> · Accept the guard` or `· Accept the script`, or
+- a typed message that holds a word that accepts, names the thing, and has nothing beside it but
+  polite words. A script is named by the word for a script, since its procedure's name (`deploy`,
+  `page`) is a word of ordinary requests.
+
+A question, a condition, a no and a word this file does not know make a message no consent. What
+the user says later takes it back when it names the thing again without accepting it, or holds a
+word that stops and names nothing else. When in doubt it is a no: asking costs one question."""
 
 import re
 from collections.abc import Sequence
@@ -13,154 +20,168 @@ from typing import NamedTuple
 from juno.core import fold
 from juno.core.ledger import Segment
 
-FOREIGN_RE = re.compile(r"(?:pitfall-)?(?<![a-z0-9])(?:[0-9a-f]{8}|r[0-9a-f]{6})(?![a-z0-9])")
-SUFFIX = r"(?:'[a-z]{1,4}(?![a-z]))?"  # a Turkish case ending: 1234abcd'yi
-ACCEPT = frozenset(
-    "accept accepted accepting approve approved enable enabled activate activated active allow "
-    "yes yep yeah ok okay sure agree agreed confirm confirmed lgtm fine good go ahead turn on "
-    "switch use want make take "
-    "kabul onay onayla onayliyorum onayladim onaylandi evet tamam olur olsun et edin edelim "
-    "ediyorum ettim etsin aktif aktiflestir etkin etkinlestir ac acalim aciyorum acilsin devreye "
-    "al alalim girsin kullan kullanalim uygun istiyorum sectim iyi guzel".split()
-)
-FILLER = frozenset(
-    "i we it this that the a an and for me my please now then guard guards pitfall recommended "
-    "bu bunu su sunu bir ve icin lutfen simdi ben biz artik kural onerilen tavsiye".split()
-)
-YES = ACCEPT - frozenset("go ahead turn on switch make take et al".split())
-# Words of a lesson that alone say no; they count as the lesson only within a longer quote.
-STOP = frozenset(
-    "no not never none nor dont don't without off stop skip cancel remove delete forget reject "
-    "decline disable keep leave wait later instead ignore avoid drop undo wrong "
-    "hayir yok degil olmaz sonra bekle kapat kapali sil kaldir birak vazgec iptal reddet unut "
-    "gerek gereksiz yanlis".split()
-)
-EVERY = frozenset("neither both all none every ikisi ikisini hicbiri hepsi hepsini".split())
-QUOTE = 3  # words in a row that make a quote of the lesson
-FIRM_QUOTE = 5  # with a word of STOP in it: "do not use" alone is an answer
-TOKEN_RE = re.compile(r"\x00|\x01|[^\W_]+(?:'[^\W_]+)*|\u2026|\.{3}|[^\w\s]")
-BREAKS = frozenset(".,:;!|()\u00b7\u2013\u2014-\n")
-SIGNS = frozenset("\"'`*[]/&+_\u201c\u201d\u2018\u2019\u2026\ufe0f\U0001f44d\u2705\u2713\u2714")
-LATIN = str.maketrans("\u0131\u015f\u011f\u00fc\u00f6\u00e7\u2019", "isguoc'")
-MINE, OTHER = "\x00", "\x01"
+# The dot is what is left of a Turkish capital I without the preset.
+LATIN = str.maketrans("\u0131\u015f\u011f\u00fc\u00f6\u00e7\u2019", "isguoc'", "\u0307")
+SUFFIX = r"(?:'(?!s[iu]z)[a-z]{1,4})?"  # a Turkish case ending (not "without"): 1234abcd'yi
+GUARD_WORD = r"guard(?:s|'?(?:i|in|ini))?"
+SCRIPT_WORD = r"(?:script(?:'?(?:i|in|ini))?|beti(?:k|gi|gin|gini))"
 
 
-def declined(
-    said: Sequence[Sequence[str]], ids: Sequence[str], lesson: str = "", preset: str = "none"
-) -> bool:
-    """`said`: lists of texts, oldest first; the last text that names an id counts in each. Give
-    one list in the order of time when it is known, so that the last word counts. `lesson`: what
-    an option may repeat ("<id> \u00b7 Do not use ...") without declining."""
-    names = "|".join(re.escape(i) for i in sorted(ids, key=len, reverse=True))
-    mine = re.compile(rf"(?<![a-z0-9])(?:pitfall-)?(?:{names}){SUFFIX}(?![a-z0-9])")
-    known = words(plain(lesson, preset))
-    for texts in said:
-        about = [t for t in (plain(text, preset) for text in texts) if mine.search(t)]
-        if about and not accepts(mine.sub(f" {MINE} ", about[-1]), known):
-            return True
-    return False
+class Said(NamedTuple):
+    text: str
+    t: float = 0.0
+    label: bool = False  # the option's own text, not something the user typed
 
 
-def in_order(seg: Segment, since: float = 0.0) -> list[str]:
+class Thing(NamedTuple):
+    """What the consent is for."""
+
+    names: tuple[str, ...]  # each names this very thing
+    option: str  # what the offered option says after the name
+    word: str  # a pattern of the words for its kind
+    by_word: bool = False  # the name alone is not enough, the word must be there
+    alone: float = 0.0  # the word alone is enough in what was said after this time
+    others: tuple[str, ...] = ()  # names of others of its kind
+
+
+def guard(ids: Sequence[str]) -> Thing:
+    return Thing(tuple(ids), "accept the guard", GUARD_WORD)
+
+
+def script(slug: str, others: Sequence[str] = (), alone: float = 0.0) -> Thing:
+    """`others`: procedures that have a draft too; `alone`: since when none of them is open."""
+    names, rest = spelled([slug]), spelled(others)
+    return Thing(names, "accept the script", SCRIPT_WORD, True, alone, rest)
+
+
+def spelled(slugs: Sequence[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(x for s in slugs for x in (s, s.replace("-", " "))))
+
+
+def in_order(seg: Segment, since: float = 0.0) -> list[Said]:
     """What the user typed and chose after `since`, oldest first."""
-    said = [(seg.prompt_t.get(pid, 0.0), text) for pid, text in seg.prompts.items()]
-    said += [(seg.answer_t.get(key, 0.0), text) for key, text in seg.answers.items()]
-    return [text for t, text in sorted(said, key=lambda x: x[0]) if not since or t > since]
+    said = [Said(text, seg.prompt_t.get(pid, 0.0)) for pid, text in seg.prompts.items()]
+    said += [
+        Said(text, seg.answer_t.get(key, 0.0), key in seg.labels)
+        for key, text in seg.answers.items()
+    ]
+    return [one for one in sorted(said, key=lambda x: x.t) if not since or one.t > since]
+
+
+def agreed(said: Sequence[Said], thing: Thing, preset: str = "none") -> list[str]:
+    """The texts that accept it, oldest first, without those that were taken back. [] is a no."""
+    found: list[str] = []
+    for one in said:
+        text = plain(one.text, preset)
+        if offered(text, thing) or (not one.label and accepts(text, thing, one.t)):
+            found.append(text)
+        elif found and takes_back(text, thing, one.label):
+            found = []
+    return found
 
 
 def plain(text: str, preset: str) -> str:
     return "\n".join(fold.fold(line, preset).translate(LATIN) for line in text.splitlines())
 
 
-def words(text: str) -> list[str]:
-    return [t for t in TOKEN_RE.findall(text) if t[0].isalnum()]
+# The offered option.
 
 
-class Part(NamedTuple):
-    tokens: list[str]
-    quoted: list[bool]  # the token stands in a quote of the lesson
-
-    def clean(self, known: Sequence[str]) -> bool:
-        left = [t for t, q in zip(self.tokens, self.quoted, strict=True) if not q]
-        plainly = [t for t in left if t not in (MINE, OTHER) and t not in SIGNS]
-        if all(t in ACCEPT or t in FILLER for t in plainly):
-            return True
-        return MINE not in self.tokens and retells(plainly, known)
+def offered(text: str, thing: Thing) -> bool:
+    said = re.sub(r" ?\((?:recommended|onerilen)\)$", "", " ".join(text.split()))
+    name, _, option = said.partition(" \u00b7 ")
+    return option == thing.option and name.removeprefix("pitfall-") in thing.names
 
 
-def accepts(text: str, known: Sequence[str]) -> bool:
-    parts = split(FOREIGN_RE.sub(f" {OTHER} ", text), known)
-    bare = False  # the id stands alone: what is said of another one could be meant for it
-    for part in parts:
-        if MINE in part.tokens:
-            bare = bare or not YES.intersection(part.tokens)
-        elif OTHER in part.tokens:
-            continue
-        if not part.clean(known):
-            return False
-    others = [p for p in parts if OTHER in p.tokens and MINE not in p.tokens]
-    if any(EVERY.intersection(p.tokens) for p in others):
+# A typed message. Its known parts become one character each, and nothing else may be left.
+
+MINE, OTHER, WORD, YES = "\ue000", "\ue001", "\ue002", "\ue003"
+FOREIGN_RE = re.compile(
+    rf"(?<![\w-])(?:pitfall-)?(?:[0-9a-f]{{8}}|r[0-9a-f]{{6}}){SUFFIX}(?![\w-])"
+)
+DO = r"(?:et|edin|ediniz|edelim|ediyorum|ediyoruz|ettim|ettik|edilsin)"
+MAKE = r"(?:|in|iniz|elim|iyorum|iyoruz|dim|dik|ilsin)"
+YES_RE = re.compile(
+    r"(?<![\w'-])(?:accept|approve|confirm|enable|activate"
+    rf"|turn(?: (?:{MINE}|{WORD}|the|this|that|it)){{0,4}} on"
+    rf"|kabul(?: {DO}|um|umdur|dur)?|aktif {DO}|(?:aktif|etkin)lestir{MAKE}"
+    r"|onay(?: ver(?:dim|dik|iyorum|iyoruz)|im|imdir)?"
+    r"|onayla(?:yin|yiniz|yalim|dim|dik|nsin)?|onayliyoru[mz])(?![\w'-])"
+)
+POLITE_RE = re.compile(
+    r"\b(?:thank you|thanks a lot|go ahead|of course|(?:cok )?tesekkur(?:ler| ederi[mz])"
+    r"|rica ederi[mz])\b"
+)
+POLITE = frozenset(
+    "i we it this that the a and for of me my is now then please pls thanks yes yep yeah ok okay "
+    "sure fine good great perfect let's lets looks look lgtm pitfall procedure recommended "
+    "bu bunu su sunu onu ve icin ben biz evet tamam tamamdir peki olur lutfen simdi hemen cok iyi "
+    "guzel uygun uygundur sagol sagolun kural numarali prosedur prosedurun prosedurunun "
+    "onerilen".split()
+)
+LISTED = frozenset({MINE, OTHER, WORD, ",", "and", "ve", "the"})  # between two names
+BY_LIST = LISTED | {YES, ".", "i", "ok", "yes", "evet", "tamam", "please", "lutfen"}  # around them
+SIGNS = frozenset(".,:;!\"'`*-\u00b7\u2013\u2014\u201c\u201d\ufe0f\U0001f44d\u2705\u2713\u2714")
+TOKEN_RE = re.compile(r"[\ue000-\ue003]|[^\W_]+(?:'[^\W_]+)*|[^\w\s]|_")
+# `:(`, a word crossed out by `!`, a sentence that trails off, a pasted block
+ODD_RE = re.compile(r"[:;=]['-]?\(|!(?=[^\W_])|\.\s*\.|```|[\ue000-\ue003]")
+
+
+def one_of(names: Sequence[str]) -> str:
+    return "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)) or r"(?!)"
+
+
+def marked(text: str, thing: Thing) -> str:
+    """The text with the names in it marked."""
+    text = re.sub(rf"(?<![\w-])(?:pitfall-)?(?:{one_of(thing.names)}){SUFFIX}(?![\w-])", MINE, text)
+    return FOREIGN_RE.sub(OTHER, text)
+
+
+def accepts(text: str, thing: Thing, t: float = 0.0) -> bool:
+    if ODD_RE.search(text):
         return False
-    return not bare or all(p.clean(known) for p in others)
-
-
-def split(text: str, known: Sequence[str]) -> list[Part]:
-    tokens = TOKEN_RE.findall(re.sub(r"\n", " ; ", text))
-    quoted = quotes(tokens, known)
-    parts = [Part([], [])]
-    for token, inside in zip(tokens, quoted, strict=True):
-        if token in BREAKS and not inside:
-            parts.append(Part([], []))
-        elif token not in BREAKS:
-            parts[-1].tokens.append(token)
-            parts[-1].quoted.append(inside)
-    return [p for p in parts if p.tokens]
-
-
-def quotes(tokens: Sequence[str], known: Sequence[str]) -> list[bool]:
-    """Which tokens stand in a run of words that the lesson has in the same order. The last word
-    of a shortened label may be cut off."""
-    at = [n for n, t in enumerate(tokens) if t[0].isalnum() or t in (MINE, OTHER)]
-    said = [tokens[n] for n in at]
-    inside = [False] * len(tokens)
-    start = 0
-    while start < len(said):
-        size = max((run(said, start, known, k) for k in range(len(known))), default=0)
-        if start + size < len(said) and size:
-            cut = at[start + size]
-            whole = any(
-                known[k + size].startswith(said[start + size])
-                for k in range(len(known) - size)
-                if run(said, start, known, k) == size
-            )
-            size += whole and cut + 1 < len(tokens) and tokens[cut + 1] in ("\u2026", "...")
-        firm = STOP.intersection(said[start : start + size])
-        if size >= min(FIRM_QUOTE if firm else QUOTE, max(len(known), 1)):
-            for n in range(at[start], at[start + size - 1] + 1):
-                inside[n] = True
-            start += size
-        else:
-            start += 1
-    return inside
-
-
-def run(said: Sequence[str], start: int, known: Sequence[str], k: int) -> int:
-    size = 0
-    while (
-        start + size < len(said) and k + size < len(known) and said[start + size] == known[k + size]
-    ):
-        size += 1
-    return size
-
-
-def retells(tokens: Sequence[str], known: Sequence[str]) -> bool:
-    """A label in the lesson's own words, in another order or form: `Quote globs`."""
-    told = [t for t in tokens if t not in FILLER]
-    if len(set(told)) < 2 or not all(t[0].isalnum() for t in told) or STOP.intersection(told):
+    text = re.sub(rf"(?<![\w-]){thing.word}(?![\w'-])", WORD, marked(text, thing))
+    text = " ".join(POLITE_RE.sub(" ", re.sub(r"\(([^()]*)\)", r" \1 ", text)).split())
+    named = (
+        MINE in text if not thing.by_word else WORD in text and (MINE in text or t > thing.alone)
+    )
+    text = YES_RE.sub(YES, text)
+    if not named or YES not in text:
         return False
-    return all(any(alike(t, k) for k in known) for t in told)
+    tokens = TOKEN_RE.findall(text)
+    if OTHER in text:  # `accept A and B`: one word that accepts and one list of names
+        at = [n for n, token in enumerate(tokens) if token in (MINE, OTHER, WORD)]
+        between = tokens[at[0] : at[-1]]
+        return text.count(YES) == 1 and LISTED.issuperset(between) and BY_LIST.issuperset(tokens)
+    return all(x in (MINE, OTHER, WORD, YES) or x in POLITE or x in SIGNS for x in tokens)
 
 
-def alike(one: str, two: str) -> bool:
-    short, long = sorted((one, two), key=len)
-    return one == two or (len(short) >= 4 and long.startswith(short[: max(4, len(short) - 1)]))
+# What was said later.
+
+STOP_RE = re.compile(
+    r"(?<![\w'])(?:no|nope|nah|not|never|nevermind|nvm|none|neither|nor|dont|doesnt|cant|cannot|wont"
+    r"|\w+n't|without|stop|hold|wait|later|cancel\w*|skip|reject\w*|declin\w+|refuse\w*|disable\w*"
+    r"|remove\w*|delete\w*|undo|revert\w*|withdr[ae]w\w*|drop|forget|leave|keep|off|instead|ignore"
+    r"|avoid|wrong|abort\w*|pause|rather|mistake|reconsider|postpone|unsure"
+    r"|chang\w+ my mind|second thoughts?|tak(?:e|ing) (?:it|that|this) back"
+    r"|hayir|yo|yok|degil\w*|olmaz|olmasin|vazgec\w*|caydim|iptal\w*|redd\w+|ret|dur|durun|dursun"
+    r"|durdur\w*|bekle\w*|sonra|henuz|simdilik|ertele\w*|kapat\w*|kapali|sil|silin|kaldir\w*|birak\w*"
+    r"|unut\w*|gerek|gereksiz|gerekmez|yanlis\w*|istem\w+|kalsin|geri al\w*|fikrim\w* degis\w*"
+    r"|(?:et|edil|yap|yapil|onayla|ac|acil|kullan|al|calistir|baslat|ol|gir|kabul)"
+    r"m(?:[ae](?!k\b)|[iu]yo)\w*)(?![\w'])"
+    r"|[\U0001f44e\u274c\u270b\U0001f6d1\u26d4\U0001f6ab]"
+)
+
+
+def takes_back(text: str, thing: Thing, label: bool = False) -> bool:
+    """It names the thing (and does not accept it), or stops and names nothing else."""
+    text = marked(text, thing)
+    word = re.search(rf"(?<![\w-]){thing.word}(?![\w'-])", text) is not None
+    other = OTHER in text
+    if (word or label) and re.search(rf"(?<![\w-])(?:{one_of(thing.others)})(?![\w-])", text):
+        other = True  # alone, such a name is a word of an ordinary sentence
+    if MINE in text and (label or word or not thing.by_word):
+        return True
+    if thing.by_word and word and not other:
+        return True
+    return STOP_RE.search(text) is not None and (MINE in text or not other)

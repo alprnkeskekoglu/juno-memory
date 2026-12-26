@@ -6,6 +6,7 @@ text Juno writes for the current steps, which is then the stored one byte for by
 """
 
 import json
+import math
 import os
 from typing import NamedTuple
 
@@ -60,7 +61,9 @@ def accepted(cfg: config.Config) -> dict[str, list[str]]:
     except ValueError:
         return {}
     pairs = data.items() if isinstance(data, dict) else ()
-    return {str(s): [str(v) for v in found] for s, found in pairs if isinstance(found, list)}
+    return {
+        s: [v for v in found if isinstance(v, str)] for s, found in pairs if isinstance(found, list)
+    }
 
 
 def accept(cfg: config.Config, slug: str, sha: str) -> None:
@@ -105,6 +108,25 @@ def problems(cfg: config.Config) -> dict[str, str]:
 
 def draft_path(cfg: config.Config, slug: str) -> str:
     return os.path.join(cfg.state, "scripts", f"{slug}.py")
+
+
+def other_drafts(cfg: config.Config, slug: str) -> dict[str, float]:
+    """The other procedures with a draft -> until when it was open: until its script was stored,
+    without an end while it is not accepted."""
+    try:
+        names = os.listdir(os.path.dirname(draft_path(cfg, slug)))
+    except OSError:
+        return {}
+    known, out = accepted(cfg), {}
+    for other in sorted(n[:-3] for n in names if n.endswith(".py") and n != f"{slug}.py"):
+        if not os.path.exists(os.path.join(cfg.vault, "procedures", f"{other}.md")):
+            continue
+        sha = fs.sha256(fs.read_bytes(draft_path(cfg, other)) or b"")
+        raw = stored(cfg, other)
+        closed = sha in known.get(other, []) and raw is not None and fs.sha256(raw) == sha
+        path = os.path.join(cfg.vault, rel_of(other))
+        out[other] = os.path.getmtime(path) if closed else math.inf
+    return out
 
 
 def skill_path(folder: str, slug: str) -> str:

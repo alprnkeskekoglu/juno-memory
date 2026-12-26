@@ -121,6 +121,12 @@ class AskLog(HookCase):
         self.ask([question("Which?", ["A", "B"])], {"Which?": "B"})
         self.assertEqual([e["text"] for e in self.ledger() if e["ev"] == "answer"], ["B"])
 
+    def test_the_ledger_tells_a_label_from_typed_words(self) -> None:
+        q = question("Pick", ["A", "B"], multi=True)
+        self.ask([q], {"Pick": "A, my own words"})
+        found = [(e["text"], e.get("label")) for e in self.ledger() if e["ev"] == "answer"]
+        self.assertEqual(found, [("A", True), ("my own words", None)])
+
 
 class AskLogRetention(HookCase):
     def cfg(self) -> config.Config:

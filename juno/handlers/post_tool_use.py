@@ -122,12 +122,11 @@ def record_answers(cfg: config.Config, seg: Segment, payload: dict[str, Any]) ->
     tid = str(payload.get("tool_use_id") or "")[:64]
     if not tid or not seg.ask_clean(tid):
         return
-    texts = toolrec.chosen_texts(tool_input(payload), payload.get("tool_response"))
-    for k, text in enumerate(texts):
+    texts = toolrec.chosen(tool_input(payload), payload.get("tool_response"))
+    for k, (text, label) in enumerate(texts):
         for i, piece in enumerate(chunks(text)):
-            ledgerio.record(
-                cfg, seg, {"ev": "answer", "tid": tid, "k": k, "part": i, "text": piece}
-            )
+            rec: Record = {"ev": "answer", "tid": tid, "k": k, "part": i, "text": piece}
+            ledgerio.record(cfg, seg, {**rec, "label": True} if label else rec)
     rows = toolrec.ask_rows(tool_input(payload), payload.get("tool_response"))
     with contextlib.suppress(OSError):
         running = armsio.arms_for(cfg, seg.sid)

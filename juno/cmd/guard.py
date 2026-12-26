@@ -139,19 +139,21 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def require_consent(cfg: config.Config, seg: Segment, row: guards.Row, cid: str) -> None:
-    """The user named the guard (by the pitfall's id or the pending item's), and the last words
-    that did so accept it."""
-    ids = (row.name[len(topics.PITFALL_PREFIX) :], cid)
+    """The user accepted the guard, named by the pitfall's id or the pending item's, and did not
+    take it back since (`guardconsent`)."""
+    ids, preset = (row.name[len(topics.PITFALL_PREFIX) :], cid), write.preset(cfg)
     if not any(write.chosen(cfg, seg, i) for i in ids):
         raise Refused(
             f"the user did not choose {row.name} in this segment: its id must appear in a prompt "
-            "the user typed or an AskUserQuestion answer the user chose",
+            "the user typed or an AskUserQuestion answer the user chose; ask with AskUserQuestion, "
+            f"one option being `{cid} \u00b7 Accept the guard`",
             EVIDENCE,
         )
-    if guardconsent.declined([guardconsent.in_order(seg)], ids, row.text, write.preset(cfg)):
+    if not guardconsent.agreed(guardconsent.in_order(seg), guardconsent.guard(ids), preset):
         raise Refused(
-            f"what the user last said about {row.name} in this segment does not plainly accept it; "
-            f"ask with AskUserQuestion, one option being `{cid} \u00b7 Accept the guard`",
+            f"what the user said about {row.name} in this segment does not plainly accept it, or "
+            "they took it back since; ask with AskUserQuestion, one option being "
+            f"`{cid} \u00b7 Accept the guard`",
             EVIDENCE,
         )
 

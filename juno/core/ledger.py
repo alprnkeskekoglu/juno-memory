@@ -124,6 +124,7 @@ class Segment:
         self.asks: dict[str, bool] = {}
         self.answers: dict[tuple[str, int], str] = {}
         self.answer_t: dict[tuple[str, int], float] = {}
+        self.labels: set[tuple[str, int]] = set()  # the answers that are an option's own text
         self.quoted: dict[str, str] = {}  # what this process quoted from a source, by its id
         self.title: str | None = None
         self.last_msg = ""
@@ -319,6 +320,8 @@ class Segment:
         key = (tid, int(rec.get("k", 0)))
         self.answers[key] = self.answers.get(key, "") + str(rec.get("text") or "")
         self.answer_t[key] = time_of(rec)
+        if rec.get("label") is True:
+            self.labels.add(key)
 
     def quote_sources(self) -> list[tuple[str, str]]:
         answers = [

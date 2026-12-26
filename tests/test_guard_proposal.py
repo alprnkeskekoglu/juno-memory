@@ -348,14 +348,14 @@ class Settle(WriteCase):
         code, out = self.juno("rule", "accept", self.cid)
         self.assertEqual(code, 2)
         self.assertIn("did not choose", out)
-        self.answer(f"{self.cid} · guard")
+        self.answer(f"{self.cid} · Accept the guard")
         code, out = self.juno("rule", "accept", self.cid)
         self.assertEqual(code, 0, out)
         self.assertEqual(guardio.load(self.cfg)[self.row.name]["status"], "active")
         self.assertEqual(queues.pending(self.cfg, queues.RULES), [])
 
     def test_accept_replays_again_and_refuses_outside_the_limits(self) -> None:
-        self.answer(f"{self.cid} · guard")
+        self.answer(f"{self.cid} · Accept the guard")
         self.log(2)
         code, out = self.juno("rule", "accept", self.cid)
         self.assertEqual(code, 2)
@@ -364,13 +364,13 @@ class Settle(WriteCase):
         self.assertEqual(len(queues.pending(self.cfg, queues.RULES)), 1)
 
     def test_a_guard_that_changed_since_is_refused(self) -> None:
-        self.answer(f"{self.cid} · guard")
+        self.answer(f"{self.cid} · Accept the guard")
         self.put("pitfalls.md", pitfall(guard=PATTERN + "p", error="no matches found") + "\n")
         self.assertEqual(self.juno("rule", "accept", self.cid)[0], 2)
         self.assertEqual(guardio.load(self.cfg), {})
 
     def test_reject_keeps_it_a_candidate(self) -> None:
-        self.answer(f"{self.cid} · guard")
+        self.answer(f"{self.cid} · Accept the guard")
         self.assertEqual(self.juno("rule", "reject", self.cid)[0], 0)
         self.assertEqual(queues.pending(self.cfg, queues.RULES), [])
         with open(queues.path(self.cfg, queues.RULES), encoding="utf-8") as handle:
@@ -378,7 +378,7 @@ class Settle(WriteCase):
         self.assertEqual(guardio.load(self.cfg), {})
 
     def test_accepting_by_pitfall_id_settles_the_item(self) -> None:
-        self.answer(self.row.name)
+        self.answer(f"accept {self.row.name}")
         self.assertEqual(self.juno("guard", "accept", self.row.name)[0], 0)
         self.assertEqual(queues.pending(self.cfg, queues.RULES), [])
 

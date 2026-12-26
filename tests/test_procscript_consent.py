@@ -60,6 +60,47 @@ class Consent(Case):
         self.says("no, do not accept the script after all", "pid2")
         self.refused("procedures", "script", "page", "--accept", sha, "--evidence", AGREE)
 
+    def test_a_word_of_the_day_or_a_stop_since_accepts_nothing(self) -> None:
+        self.refuse(
+            "I want a script for that please", "ok now the page please, and go on",
+            "please open the page and accept it",
+        )  # fmt: skip
+        for later in ("stop, not yet", "hay\u0131r, vazge\u00e7tim"):
+            sha = self.shown()
+            self.says(AGREE)
+            self.says(later)
+            self.refused("procedures", "script", "page", "--accept", sha, "--evidence", AGREE)
+
+    def test_a_condition_added_to_the_steps_ends_the_export(self) -> None:
+        self.accepted()
+        step = "3. " + STEPS[2] + "\n"
+        text = self.get("procedures/page.md")
+        self.assertIn(step, text)
+        more = step + "\nIf the size is over 2 MB, stop and ask the user.\n\n"
+        self.put("procedures/page.md", text.replace(step, more))
+        skillsync.reconcile(self.cfg)
+        self.assertEqual(self.row()["script"], "stale")
+        self.assertNotIn("run as one command", self.skill())
+
+    def test_with_another_draft_open_the_words_need_the_name(self) -> None:
+        sha, words = self.shown(), "yes, I accept the script"
+        self.put("procedures/other.md", proc())
+        other = procscripts.draft_path(self.cfg, "other")
+        with open(other, "w", encoding="utf-8") as handle:
+            handle.write("draft")
+        self.says(words)
+        self.refused("procedures", "script", "page", "--accept", sha, "--evidence", words)
+        os.remove(other)
+        self.script("--accept", sha, "--evidence", words)
+        self.assertTrue(self.in_vault())
+
+    def test_a_script_stored_since_leaves_the_earlier_words_unclear(self) -> None:
+        self.accepted()
+        self.assertEqual(list(procscripts.other_drafts(self.cfg, "other")), ["page"])
+        stored = os.path.getmtime(self.vp("procedures/page.py"))
+        self.assertEqual(procscripts.other_drafts(self.cfg, "other")["page"], stored)
+        self.assertEqual(procscripts.other_drafts(self.cfg, "page"), {})
+
     def test_words_in_english_and_turkish_and_a_chosen_answer_accept_it(self) -> None:
         for n, text in enumerate((AGREE, "page \u00b7 beti\u011fi kabul ediyorum")):
             sha = self.shown()

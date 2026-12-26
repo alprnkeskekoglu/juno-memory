@@ -8,7 +8,6 @@ the curator, the stale fixer or a job.
 
 import argparse
 import os
-import re
 
 from juno import config
 from juno.adapters import fs, gate, procrunio, procscripts, replay, skillsync, store
@@ -18,7 +17,6 @@ from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, MISSING, PRIVACY, SESSI
 from juno.core.ledger import Segment
 
 VERB = "script"
-SCRIPT_WORDS = ("script", "scripti", "betik", "betigi")  # as `guardconsent.plain` writes them
 SHA_CHARS = 12  # of the sha `--accept` needs at least
 
 
@@ -104,22 +102,20 @@ def user(cfg: config.Config, args: argparse.Namespace) -> tuple[Segment, str]:
 
 
 def require_consent(cfg: config.Config, seg: Segment, slug: str, evidence: str) -> None:
-    """The quoted words came after the draft was shown and name the procedure or the script, and
-    what the user last said about it since accepts it (`guardconsent`, as for a guard)."""
+    """The quoted words came after the draft was shown and accept the script, and the user did not
+    take them back since (`guardconsent`, as for a guard)."""
     shown = os.path.getmtime(procscripts.draft_path(cfg, slug))
-    said = guardconsent.in_order(seg, shown)
     preset = cfg.get_str("language", "preset")
-    ids = (slug, slug.replace("-", " "), *SCRIPT_WORDS)
-    named = re.compile(r"(?<![a-z0-9])(?:" + "|".join(map(re.escape, ids)) + r")(?![a-z0-9])")
+    others = procscripts.other_drafts(cfg, slug)
+    thing = guardconsent.script(slug, list(others), max(others.values(), default=0.0))
     quote = guardconsent.plain(evidence, preset)
-    texts = [guardconsent.plain(text, preset) for text in said]
-    if not any(quote in text and named.search(text) for text in texts) or guardconsent.declined(
-        [said], ids, preset=preset
-    ):
+    texts = guardconsent.agreed(guardconsent.in_order(seg, shown), thing, preset)
+    if not any(quote in text for text in texts):
         raise Refused(
             f"--evidence must be what the user typed or chose after the draft of {slug} was shown, "
-            "naming the procedure or the script and accepting it; ask with AskUserQuestion, one "
-            f"option being `{slug} \u00b7 Accept the script`",
+            "saying that they accept the script (with its name when another draft is open) and "
+            "not taken back since; ask with AskUserQuestion, one option being "
+            f"`{slug} \u00b7 Accept the script`",
             EVIDENCE,
         )
 
