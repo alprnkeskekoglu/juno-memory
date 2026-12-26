@@ -128,6 +128,26 @@ def available(cfg: config.Config, names: Iterable[str]) -> list[skillcover.Skill
     return out[:MAX_SKILLS]
 
 
+def command_names(folder: str) -> list[str]:
+    """The slash commands in a `commands/` folder, by file name."""
+    try:
+        return sorted(n[:-3] for n in os.listdir(folder)[:MAX_SKILLS] if n.endswith(".md"))
+    except OSError, ValueError:
+        return []
+
+
+def callable_names(cfg: config.Config, names: Iterable[str]) -> set[str]:
+    """What `/name` can call in the repos called `names`: their skills and custom commands. A
+    plugin's or folder's one counts by its short name too."""
+    folders = [f for n in dict.fromkeys(names) if (f := repos.repo_dir(cfg, n))]
+    found = {s.name for s in available(cfg, names)}
+    for folder in [cfg.claude_dir, *(os.path.join(f, ".claude") for f in folders)]:
+        found |= set(command_names(os.path.join(folder, "commands")))
+    for plugin, root in plugin_roots(cfg, folders).items():
+        found |= {f"{plugin}:{n}" for n in command_names(os.path.join(root, "commands"))}
+    return found | {n.rsplit(":", 1)[-1] for n in found}
+
+
 def covering(
     cfg: config.Config, names: Iterable[str], steps: Iterable[str]
 ) -> tuple[skillcover.Cover, str] | None:

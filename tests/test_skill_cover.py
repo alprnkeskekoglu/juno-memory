@@ -318,7 +318,7 @@ class CardRun(CardCase):
         self.assertEqual(post_tool_use.called_skill("Skill", {"skill": "acme:board"}), found.name)
         self.assertEqual(prompts.typed_command("/acme:board now"), found.name)
         led = [{"outcome": "led", "led": name} for name in (found.name, "board", found.name)]
-        same = proccurate.repeats_skill(led, None, 3)
+        same = proccurate.repeats_skill([], led, None, 3)
         self.assertEqual((same and same.skill, same and same.runs), ("acme:board", 3))
 
     def test_a_skill_that_shares_two_commands_does_not_cover(self) -> None:

@@ -109,11 +109,15 @@ def led_by(runs: Sequence[Mapping[str, Any]]) -> Counter[str]:
 
 
 def repeats_skill(
-    runs: Sequence[Mapping[str, Any]], last: Mapping[str, Any] | None, least: int
+    runs: Sequence[Mapping[str, Any]],
+    led: Sequence[Mapping[str, Any]],
+    last: Mapping[str, Any] | None,
+    least: int,
 ) -> Repeats | None:
-    """The other skill a procedure only repeats: `least` runs led by it and none that the
-    procedure's own skill led clean. None when it does not, or when `least` is 0 (off)."""
-    name, count = next(iter(led_by(runs).most_common(1)), ("", 0))
+    """The other skill a procedure only repeats: `least` of the `led` runs are its and none of
+    the `runs` was led clean by the procedure's own skill. None when it does not, or when `least`
+    is 0 (off)."""
+    name, count = next(iter(led_by(led).most_common(1)), ("", 0))
     own = [r for r in runs if r.get("outcome") == "ok" and r.get("how") == "skill"]
     if least <= 0 or count < least or own or (last or {}).get("src") == "skill":
         return None
@@ -128,8 +132,10 @@ def plan(
     limits: Limits,
     floors: Mapping[str, float] | None = None,
     clean: Mapping[str, Mapping[str, Any]] | None = None,
+    led: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> Plan:
-    """`clean`: the last clean run per slug, which the run window may no longer hold."""
+    """`clean` and `led`: the last clean run and the runs other skills led per slug, which the
+    run window may no longer hold."""
     out = Plan()
     idle: list[tuple[float, str]] = []
     for proc in procs:
@@ -157,7 +163,8 @@ def plan(
     for _, slug in sorted(idle, reverse=True)[: max(over, 0)]:
         out.archive[slug] = f"over {limits.max_active} active procedures"
     for proc in procs:
-        same = repeats_skill(runs.get(proc.slug, []), (clean or {}).get(proc.slug), limits.led_runs)
+        mine, others = runs.get(proc.slug, []), (led or {}).get(proc.slug, [])
+        same = repeats_skill(mine, others, (clean or {}).get(proc.slug), limits.led_runs)
         if same and not proc.pinned and proc.slug not in out.archive:
             out.propose[proc.slug] = same
     return out

@@ -64,7 +64,7 @@ class Judge(unittest.TestCase):
         return proccredit.judge(STEPS, [], commands, times, src)
 
     def test_another_skill_before_the_steps_leads_the_run(self) -> None:
-        inf = proccredit.UNKNOWN_TIME
+        inf = proccredit.FOREVER
         self.assertEqual(self.judge(others=((OTHER, 5, inf),)), ("led", "other", OTHER))
         self.assertEqual(self.judge(steps=(4,), others=((OTHER, 5, inf),))[0], "led")
         self.assertEqual(self.judge(steps=(6,), others=((OTHER, 5, inf),))[0], "led")
@@ -85,7 +85,7 @@ class Judge(unittest.TestCase):
         self.assertEqual(self.judge(steps=(31,)), ("unused", "", ""))  # 2 of 6 after it
 
     def test_the_skill_invoked_last_before_the_first_step_gets_the_credit(self) -> None:
-        inf = proccredit.UNKNOWN_TIME
+        inf = proccredit.FOREVER
         self.assertEqual(self.judge(uses=(6,), others=((OTHER, 5, inf),))[:2], ("ok", "skill"))
         self.assertEqual(self.judge(uses=(5,), others=((OTHER, 6, inf),))[0], "led")
         # a skill called in the middle of its own run does not take the run
@@ -100,19 +100,27 @@ class Judge(unittest.TestCase):
 
     def test_another_skill_that_ran_one_step_did_not_lead_the_flow(self) -> None:
         commands = ran("git push origin main", "make other")
-        inf = proccredit.UNKNOWN_TIME
+        inf = proccredit.FOREVER
         self.assertEqual(self.judge(others=((OTHER, 5, inf),), commands=commands)[0], "unused")
 
     def test_a_failure_under_another_skill_is_not_the_procedure_s(self) -> None:
-        inf = proccredit.UNKNOWN_TIME
+        inf = proccredit.FOREVER
         commands = ran(*FIVE, failed=True)
         self.assertEqual(self.judge(others=((OTHER, 5, inf),), commands=commands)[0], "led")
         self.assertEqual(self.judge(steps=(5,), commands=commands)[:2], ("failed", "steps"))
 
-    def test_a_command_without_a_time_ran_last(self) -> None:
-        src = proccredit.Sources(uses=[99.0])
-        verdict = proccredit.judge(STEPS, [], ran(*FIVE), [0.0] * 5, src)
-        self.assertEqual(verdict, ("ok", "skill", ""))
+    def test_a_command_without_a_time_is_credited_to_nobody(self) -> None:
+        """It may have run before the trigger: a run nobody can place earns nothing."""
+        for src in (proccredit.Sources(uses=[99.0]), proccredit.Sources(steps=[99.0])):
+            verdict = proccredit.judge(STEPS, [], ran(*FIVE), [0.0] * 5, src)
+            self.assertEqual(verdict, ("unused", "", ""))
+
+    def test_steps_injected_in_the_middle_of_another_skill_s_run_belong_to_it(self) -> None:
+        """Its first command set the trigger off, then the user typed "go on" (at 25)."""
+        self.assertEqual(self.judge(steps=(11,), others=((OTHER, 5, 25),)), ("led", "other", OTHER))
+        # injected after its influence ended, or invoked by name: a run of its own
+        self.assertEqual(self.judge(steps=(26,), others=((OTHER, 5, 25),))[:2], ("ok", "steps"))
+        self.assertEqual(self.judge(uses=(26,), others=((OTHER, 5, 25),))[:2], ("ok", "skill"))
 
 
 def segment(*records: dict[str, object]) -> ledger.Segment:
@@ -136,17 +144,26 @@ class Ledger(unittest.TestCase):
             {"ev": "skill", "name": "other", "agent": True, "t": 3.0},
             {"ev": "skill"},
         )
-        self.assertEqual(seg.skills, [(OTHER, 2.0, 1, False), ("other", 3.0, 1, True)])
+        self.assertEqual(
+            [s[:4] for s in seg.skills], [(OTHER, 2.0, 1, False), ("other", 3.0, 1, True)]
+        )
+
+    def test_a_typed_word_after_a_slash_is_a_skill_only_when_one_has_that_name(self) -> None:
+        seg = segment({"ev": "skill", "name": "checkout", "by": "user", "t": 1.0})
+        self.assertEqual(proccredit.others(seg, lambda n: False, lambda n: False), [])
+        self.assertEqual(len(proccredit.others(seg, lambda n: False, lambda n: True)), 1)
+        sure = segment({"ev": "skill", "name": "x", "by": "user", "known": True, "t": 1.0})
+        self.assertEqual(len(proccredit.others(sure, lambda n: False, lambda n: False)), 1)
 
     def test_a_prompt_that_does_not_mention_it_ends_its_influence(self) -> None:
-        self.assertEqual(self.ends(), proccredit.UNKNOWN_TIME)
+        self.assertEqual(self.ends(), proccredit.FOREVER)
         self.assertEqual(self.ends("now deploy the app"), 10.0)
         self.assertEqual(self.ends("continue the run review", "go on"), 20.0)
-        self.assertEqual(self.ends("run-review again please"), proccredit.UNKNOWN_TIME)
+        self.assertEqual(self.ends("run-review again please"), proccredit.FOREVER)
 
     def test_a_synthetic_prompt_ends_nothing(self) -> None:
         note = "<task-notification>done</task-notification>"
-        self.assertEqual(self.ends(note), proccredit.UNKNOWN_TIME)
+        self.assertEqual(self.ends(note), proccredit.FOREVER)
 
     def test_a_subagent_s_skill_and_juno_s_own_lead_nothing(self) -> None:
         seg = segment(
@@ -176,6 +193,7 @@ class Names(unittest.TestCase):
              "<command-args>1.2</command-args>", "cut-release"),
             ("/juno-deploy now", "juno-deploy"),
             ("/review", "review"),
+            ("/apps/web:run-review the queue", "apps/web:run-review"),
         ):  # fmt: skip
             self.assertEqual(prompts.typed_command(prompt), name)
 
@@ -189,6 +207,8 @@ class Names(unittest.TestCase):
         call = post_tool_use.called_skill
         self.assertEqual(call("Skill", {"skill": OTHER, "args": "ABC-12"}), OTHER)
         self.assertEqual(call("Skill", {"command": "/cut-release 1.2 for Jane"}), "cut-release")
+        for name in ("apps/web:run-review", "my.plugin:deploy", "0-setup"):
+            self.assertEqual(call("Skill", {"skill": name}), name)
         self.assertEqual(call("Skill", {"skill": 3}), "")
         self.assertEqual(call("Bash", {"command": "make x"}), "")
 
@@ -246,6 +266,10 @@ class Track(Base):
         self.led("seg-led")
         firesio.record(self.cfg, "procedure-review", "tool.py", sid="seg-led", now=now)
         self.assertIn("review", proccurator.current(self.cfg, now).archive)
+        for n in range(11):  # past the window of ten rows
+            self.led(f"seg-{n}")
+            firesio.record(self.cfg, "procedure-review", "tool.py", sid=f"seg-{n}", now=now)
+        self.assertIn("review", proccurator.current(self.cfg, now).archive)
         firesio.record(self.cfg, "procedure-review", "tool.py", sid="seg-other", now=now)
         self.assertNotIn("review", proccurator.current(self.cfg, now).archive)
 
@@ -289,9 +313,44 @@ class Track(Base):
         self.assertEqual(proccurator.current(self.cfg).propose, {})
         runs = procrunio.load(self.cfg)["review"]
         ok = {"sid": "o", "t": 1.0, "outcome": "ok", "how": "skill", "src": "skill", "sha": "x"}
-        self.assertTrue(proccurate.repeats_skill(runs, None, 5))
-        self.assertFalse(proccurate.repeats_skill([*runs, ok], None, 5))
-        self.assertFalse(proccurate.repeats_skill(runs, procearn.entry(ok), 5))
+        led = procrunio.led_rows(self.cfg)["review"]
+        self.assertTrue(proccurate.repeats_skill(runs, led, None, 5))
+        self.assertFalse(proccurate.repeats_skill([*runs, ok], led, None, 5))
+        self.assertFalse(proccurate.repeats_skill(runs, led, procearn.entry(ok), 5))
+
+    def full_window(self, **src: str) -> None:
+        self.put("procedures/review.md", proc())
+        row = {"outcome": "ok", "how": "fired", "sha": skillfmt.sha(proc()), **src}
+        rows = [{"sid": f"o{n}", "t": float(n + 1), **row} for n in range(10)]
+        procrunio.save(self.cfg, runs={"review": rows})
+        skillsync.reconcile(self.cfg)
+        self.assertTrue(os.path.exists(skillsync.skill_file(self.cfg, "review")))
+
+    def test_led_runs_count_although_a_full_window_drops_them(self) -> None:
+        self.set_config("[procedures]\nled_archive_runs = 5\n")
+        self.full_window()
+        for n in range(6):
+            self.led(f"seg-{n}")
+        skillsync.reconcile(self.cfg)
+        self.assertFalse(procrunio.earned(self.cfg, "review", proc()))
+        self.assertFalse(os.path.exists(skillsync.skill_file(self.cfg, "review")))
+        self.assertEqual(proccurator.current(self.cfg).propose["review"], (OTHER, 6))
+        self.assertIn(f"6 led by {OTHER}", self.ok("procedures", "list"))
+        self.assertEqual([r["outcome"] for r in self.rows()], ["ok"] * 10)
+
+    def test_a_led_run_takes_nothing_from_clean_runs_that_name_their_source(self) -> None:
+        self.full_window(src="steps")
+        self.led("seg-0")
+        self.assertTrue(procrunio.earned(self.cfg, "review", proc()))
+
+    def test_a_restore_ends_the_proposal_until_more_runs_are_led(self) -> None:
+        self.set_config("[procedures]\nled_archive_runs = 2\n")
+        self.put("procedures/review.md", proc())
+        self.led("seg-0")
+        self.led("seg-1")
+        self.assertIn("review", proccurator.current(self.cfg).propose)
+        proccurator.touch(self.cfg, "review")
+        self.assertEqual(proccurator.current(self.cfg).propose, {})
 
     def test_old_rows_count_until_the_next_judged_run(self) -> None:
         self.put("procedures/review.md", proc(verified="user"))
@@ -352,6 +411,12 @@ class Transcript(CardCase):
             tool_response={}, **extra))  # fmt: skip
         time.sleep(0.005)
 
+    def expanded(self, name: str) -> None:
+        """What Claude Code writes to the transcript for a slash command it knows."""
+        text = f"<command-message>{name}</command-message>\n<command-name>/{name}</command-name>"
+        entry = {"type": "user", "message": {"content": text}}
+        self.lines.append(json.dumps(entry))
+
     def judged(self) -> tuple[object, ...]:
         with open(self.path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(self.lines) + "\n")
@@ -378,10 +443,48 @@ class Transcript(CardCase):
 
     def test_a_typed_plugin_command_leads_the_run_until_another_prompt(self) -> None:
         self.prompt(f"/{OTHER} the queue")
+        self.expanded(OTHER)
         for command in FIVE:
             self.bash(command)
         self.assertEqual(self.judged(), ("led", "fired", OTHER))
         self.assertEqual([r["turn"] for r in self.ledger() if r["ev"] == "skill"], [1])
+
+    def test_a_sentence_that_starts_with_a_slash_leads_nothing(self) -> None:
+        self.prompt("/checkout returns 500, run tool.py over it")
+        for command in FIVE:
+            self.bash(command)
+        self.assertEqual(self.judged(), ("ok", "fired", None))
+
+    def test_an_installed_command_leads_when_the_transcript_does_not_show_it(self) -> None:
+        folder = os.path.join(self.cfg().claude_dir, "commands")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "checkout.md"), "w", encoding="utf-8") as handle:
+            handle.write("Run the tool\n")
+        self.prompt("/checkout the queue")
+        for command in FIVE:
+            self.bash(command)
+        self.assertEqual(self.judged(), ("led", "fired", "checkout"))
+
+    def test_go_on_in_the_middle_of_a_skill_earns_nothing(self) -> None:
+        self.prompt("work the queue")
+        self.skill("apps/web:run-review")
+        for command in FIVE[:2]:
+            self.bash(command)
+        self.prompt("looks good, go on")
+        for command in FIVE[2:]:
+            self.bash(command)
+        self.assertEqual(self.judged(), ("led", "fired", "apps/web:run-review"))
+
+    def test_steps_before_the_trigger_earn_nothing_without_times_either(self) -> None:
+        self.write("procedures/review.md", proc().replace("[tool.py]", "[git push origin]"))
+        self.prompt("work the queue")
+        for command in (*FIVE, "git push origin main"):
+            self.bash(command)
+        for n, line in enumerate(self.lines):
+            entry = json.loads(line)
+            del entry["timestamp"]
+            self.lines[n] = json.dumps(entry)
+        self.assertEqual(self.judged(), ("unused", "fired", None))
 
     def test_its_own_skill_gets_the_run(self) -> None:
         self.prompt("work the queue")

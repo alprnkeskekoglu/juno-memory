@@ -172,18 +172,13 @@ def located(tokens: list[str], shape: str) -> Step:
     return "", shape
 
 
-def step_command(step: str) -> list[Step]:
-    """The commands a step runs: its backticked ones, or else the first command in its prose (a
-    script, an interpreter, or the word after `run` that is no prose word), with a prose word
-    after it dropped."""
+def step_tokens(step: str) -> list[tuple[list[str], str]]:
+    """The tokens and the shape of each command a step runs: its backticked ones, or else the
+    first command in its prose (a script, an interpreter, or the word after `run` that is no
+    prose word), with a prose word after it dropped."""
     codes = CODE_RE.findall(step)
     if codes:
-        return [
-            located(t, s)
-            for code in codes
-            for t in cmdseq.parts(code)
-            if (s := cmdseq.part_shape(t))
-        ]
+        return [(t, s) for code in codes for t in cmdseq.parts(code) if (s := cmdseq.part_shape(t))]
     tokens = [t.strip(EDGE) for t in PLACEHOLDER_RE.sub(PLACEHOLDER, step).split()]
     for i, token in enumerate(tokens):
         if not token or token.casefold() in PROSE:
@@ -196,8 +191,12 @@ def step_command(step: str) -> list[Step]:
             rest = rest[:1]
         found = cmdseq.part_shape(rest)
         if found:
-            return [located(rest, found)]
+            return [(rest, found)]
     return []
+
+
+def step_command(step: str) -> list[Step]:
+    return [located(tokens, shape) for tokens, shape in step_tokens(step)]
 
 
 def skeleton(steps: Iterable[str]) -> list[Step]:

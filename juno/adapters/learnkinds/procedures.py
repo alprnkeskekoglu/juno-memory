@@ -34,6 +34,7 @@ MIN_STEPS, MAX_STEPS = 2, 12
 STEP_CHARS = (5, 200)
 TITLE_CHARS = (5, 80)
 MAX_TRIGGERS = 5
+KNOWN = "known"  # what `place_asks` says of phrases the procedure already has
 MAX_ASKED = 3  # items that only bring phrases to a procedure that ran, per card
 
 
@@ -105,10 +106,14 @@ def ask_limits(ctx: Ctx) -> procasks.Limits:
     )
 
 
+def typed_phrases(ctx: Ctx, raw: object) -> list[str]:
+    return procasks.accepted(raw, list(ctx.seg.prompts.values()), ask_limits(ctx))
+
+
 def phrases(ctx: Ctx, raw: object, old: list[str], slug: str) -> list[str]:
     """`old` with the phrases the user typed in this segment (`procasks`, #132)."""
     limits = ask_limits(ctx)
-    new = procasks.accepted(raw, list(ctx.seg.prompts.values()), limits)
+    new = typed_phrases(ctx, raw)
     return procasks.merged(old, new, procrunio.ask_counts(ctx.cfg, slug), limits.preset)
 
 
@@ -134,7 +139,7 @@ def asks_only(item: object) -> TypeGuard[dict[str, Any]]:
 
 def place_asks(ctx: Ctx, item: dict[str, Any]) -> tuple[Placed | None, str | None]:
     """New phrases for a procedure that ran clean in this segment; its steps, `updated` day and
-    earned state stay."""
+    earned state stay. `KNOWN`: it has them all, so nothing was proposed."""
     slug = text_field(item.get("slug"))
     if slug not in procrunio.ran_clean(ctx.cfg, ctx.seg.sid):
         return None, "asks"
@@ -142,7 +147,7 @@ def place_asks(ctx: Ctx, item: dict[str, Any]) -> tuple[Placed | None, str | Non
     old = procfmt.asks_of(vaultfmt.parse_frontmatter(text)[0])
     asks = phrases(ctx, item.get("asks"), old, slug)
     if not text or asks == old:
-        return None, "asks"
+        return None, KNOWN if text and typed_phrases(ctx, item.get("asks")) else "asks"
     new = writegate.with_field(text, "asks", procfmt.asks_value(asks))
     try:
         writegate.check_length(new, "procedure")
@@ -303,11 +308,15 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     if not as_list(data.get(KEY)):
         return
     placed, dropped = propose(ctx, data)
+    known = dropped.pop(KNOWN, 0)
+    counts = ctx.result.get("proposed")
+    if known and isinstance(counts, dict):
+        counts[KEY] = max(int(counts.get(KEY) or 0) - known, 0)
     write(ctx, placed)
     reason = next(iter(dropped), None)
     if procgate.settle(ctx, sections):
         sections[KEY], reason = procfmt.CANDIDATE, None
     else:
-        sections[KEY] = status_of(1, len(placed), dropped)
+        sections[KEY] = status_of(len(placed) + len(dropped), len(placed), dropped)
     written = [slug for item in placed for slug in item.notes]
     ctx.result[KEY] = {"written": written, "dropped": reason}

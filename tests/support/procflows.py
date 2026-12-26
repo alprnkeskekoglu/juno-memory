@@ -7,8 +7,9 @@ import time
 from collections.abc import Sequence
 
 from juno import config
-from juno.adapters import proccandio
-from juno.core import proccandidate, procfmt, procmatch
+from juno.adapters import proccandio, procrunio
+from juno.core import proccandidate, procfmt, procmatch, procrun
+from juno.core.ledger import Segment
 
 TOOL = "scripts/board.py"
 # Titles and steps. N1 leaves the usage step out; N2 and copies 1-3 run all seven commands.
@@ -114,6 +115,11 @@ def transcript(folder: str, commands: Sequence[str]) -> str:
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("".join(json.dumps(row) + "\n" for row in rows))
     return path
+
+
+def track(cfg: config.Config, seg: Segment, commands: Sequence[procrun.Run]) -> str:
+    """Judge commands that all ran after what the ledger holds."""
+    return procrunio.track(cfg, seg, commands, [time.time() + 60] * len(commands))
 
 
 def seen_before(cfg: config.Config, flow: object, times: int = 0) -> None:

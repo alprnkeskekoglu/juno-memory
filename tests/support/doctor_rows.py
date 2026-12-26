@@ -125,7 +125,7 @@ def procedure_led_by_a_skill(case: WriteCase) -> None:
     head = f"---\ntitle: Deploy\nupdated: {time.strftime('%Y-%m-%d')}\n---\n\n"
     case.put("procedures/deploy.md", head + "1. Run `make deploy`\n2. Run `make smoke`\n")
     row = {"sid": "s", "t": 1.0, "outcome": "led", "led": "other:deploy", "src": "other"}
-    procrunio.save(case.cfg, runs={"deploy": [row]})
+    procrunio.save(case.cfg, runs={"deploy": [row]}, led={"deploy": [row]})
     case.set_config("[procedures]\nled_archive_runs = 1")
 
 

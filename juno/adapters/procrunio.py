@@ -7,13 +7,14 @@ the procedure text it ran. Two failed runs of the same text => `review`: the
 injected block and the skill say so, and the skill is not model-invocable. A clean run earns
 model invocation for a `verified: user|none` procedure. `last_ok` keeps the last clean run per
 slug outside those 10 rows, with the command skeleton of the text it ran, so an edit that leaves
-the commands alone keeps the skill (`core/procearn.py`, #72).
+the commands alone keeps the skill (`core/procearn.py`, #72). `led` keeps the runs another skill
+led outside them too, so a full window neither hides them nor their lapse of an old clean run.
 """
 
 import json
 import os
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from juno import config
@@ -24,6 +25,9 @@ from juno.core.redact import redact
 
 FILE = "procedures.json"
 CHARS = 160
+DAY = 86400.0
+GONE_DAYS = 30  # what is kept of a procedure whose file is gone
+LED_DAYS, LED_KEEP = 180, 200  # runs another skill led, per procedure
 Runs = dict[str, list[dict[str, Any]]]
 
 
@@ -43,7 +47,11 @@ def load(cfg: config.Config) -> Runs:
     runs = read(cfg).get("runs")
     if not isinstance(runs, dict):
         return {}
-    return {str(k): v for k, v in runs.items() if isinstance(v, list)}
+    return {
+        str(slug): [r for r in rows if isinstance(r, dict)]
+        for slug, rows in runs.items()
+        if isinstance(rows, list)
+    }
 
 
 def meta(cfg: config.Config) -> dict[str, Any]:
@@ -85,10 +93,10 @@ def last_ok(cfg: config.Config) -> dict[str, procearn.Entry]:
     a backup still has it. `keep_last_ok` writes that down once."""
     found = read(cfg).get("last_ok")
     if isinstance(found, dict):
-        return {str(k): v for k, v in found.items() if isinstance(v, dict)}
+        return {str(k): procearn.sound(v) for k, v in found.items() if isinstance(v, dict)}
     out: dict[str, procearn.Entry] = {}
     for slug, runs in load(cfg).items():
-        row = procearn.newest_ok([r for r in runs if isinstance(r, dict)])
+        row = procearn.newest_ok(runs)
         if row:
             text = text_of_sha(cfg, slug, str(row["sha"]))
             out[slug] = procearn.entry(row, steps_in(text) if text else None)
@@ -96,33 +104,89 @@ def last_ok(cfg: config.Config) -> dict[str, procearn.Entry]:
 
 
 def keep_last_ok(cfg: config.Config) -> None:
-    """Fill `last_ok` in an older file, and hand it on when a procedure was renamed: a slug
-    without one takes that of the slug whose file is gone (or archived: a rename through the
-    verbs leaves the old file) and had the same text or the same steps. The runs move along
-    only from a file that is gone, since an archived one may be restored."""
+    """Fill `last_ok` in an older file, and hand it on when a procedure was renamed: a slug with
+    no judged run of its own takes that of the slug whose file is gone (or archived: a rename
+    through the verbs leaves the old file) and had the same text or the same steps. The runs move
+    along only from a file that is gone, since an archived one may be restored. What is kept of a
+    slug whose file stays gone is dropped after `GONE_DAYS`."""
     data = read(cfg)
     if not data.get("runs") and not data.get("last_ok"):
         return
-    last, runs = last_ok(cfg), load(cfg)
-    before = json.dumps([last, runs], sort_keys=True)
     try:
         names = os.listdir(os.path.join(cfg.vault, "procedures"))
     except OSError:
-        names = []
-    texts = {n[:-3]: procedure(cfg, n[:-3]) for n in sorted(names) if n.endswith(".md")}
-    live = {
-        s for s, t in texts.items() if not vaultfmt.is_archived(vaultfmt.parse_frontmatter(t)[0])
-    }
-    for slug in sorted(live - set(last)):
+        names = None  # no folder to look at: nothing is known to be gone
+    data["last_ok"], data["runs"] = last_ok(cfg), load(cfg)
+    if names is not None:
+        texts = {n[:-3]: procedure(cfg, n[:-3]) for n in sorted(names) if n.endswith(".md")}
+        hand_over(data["last_ok"], data["runs"], data, texts)
+        prune(data, set(texts), time.time())
+    if data != read(cfg):
+        put(cfg, data)
+
+
+def hand_over(
+    last: dict[str, Any], runs: Runs, data: dict[str, Any], texts: dict[str, str]
+) -> None:
+    fields = {s: vaultfmt.parse_frontmatter(t)[0] for s, t in texts.items()}
+    live = {s for s in texts if not vaultfmt.is_archived(fields[s])}
+    led = data["led"] if isinstance(data.get("led"), dict) else {}
+    own = {s for s, rows in runs.items() if any(procrun.speaks(r) for r in rows)} | set(led)
+    for slug in sorted(live - set(last) - own):
         gone = {s: e for s, e in last.items() if s not in live}
         old = procearn.renamed(skillfmt.sha(texts[slug]), steps_in(texts[slug]), gone)
         if old is None:
             continue
         last[slug] = last[old] if old in texts else last.pop(old)
-        if old not in texts and not runs.get(slug):
-            runs[slug] = runs.pop(old, [])
-    if "last_ok" not in data or json.dumps([last, runs], sort_keys=True) != before:
-        save(cfg, runs=runs, last=last)
+        if old not in texts:
+            runs[slug] = [*runs.pop(old, []), *runs.get(slug, [])][-procrun.KEEP :]
+            if old in led:
+                led[slug] = led.pop(old)
+
+
+def prune(data: dict[str, Any], there: set[str], now: float) -> None:
+    """Forget the slugs whose file has been gone for `GONE_DAYS`; until then an undo or a rename
+    in two steps finds everything again."""
+    kept = [d for k in ("runs", "last_ok", "led", "asks") if isinstance(d := data.get(k), dict)]
+    had = data.get("gone")
+    since = had if isinstance(had, dict) else {}
+    gone = {}
+    for slug in {str(s) for d in kept for s in d} - there:
+        first = since.get(slug)
+        gone[slug] = first if isinstance(first, (int, float)) else round(now, 3)
+        if now - gone[slug] >= GONE_DAYS * DAY:
+            del gone[slug]
+            for d in kept:
+                d.pop(slug, None)
+    data.pop("gone", None)
+    if gone:
+        data["gone"] = gone
+
+
+def led_rows(cfg: config.Config) -> Runs:
+    """Per slug the runs another skill led (`sid`, `t`, `led`), oldest first: apart from the
+    window of ten runs, which drops them first (#130)."""
+    raw = read(cfg).get("led")
+    return {
+        str(slug): [
+            {"outcome": procrun.LED, "sid": str(r.get("sid")), "t": float(r["t"]), "led": r["led"]}
+            for r in rows
+            if isinstance(r, dict)
+            and isinstance(r.get("t"), (int, float))
+            and isinstance(r.get("led"), str)
+        ]
+        for slug, rows in (raw if isinstance(raw, dict) else {}).items()
+        if isinstance(rows, list)
+    }
+
+
+def keep_led(led: Runs, slug: str, row: dict[str, Any]) -> None:
+    """This segment's `led` run, once; a later card may have found another verdict."""
+    rows = [r for r in led.get(slug, []) if r["sid"] != row["sid"]]
+    if row.get("outcome") == procrun.LED:
+        rows.append({k: row.get(k) for k in ("sid", "t", "led")})
+    cut = row["t"] - LED_DAYS * DAY
+    led[slug] = [r for r in rows if r["t"] >= cut][-LED_KEEP:]
 
 
 def save(
@@ -131,16 +195,23 @@ def save(
     extra: dict[str, Any] | None = None,
     last: dict[str, procearn.Entry] | None = None,
     asks: dict[str, Any] | None = None,
+    led: Runs | None = None,
 ) -> None:
     data = read(cfg)
     if asks is not None:
         data["asks"] = asks
+    if led is not None:
+        data["led"] = {s: rows for s, rows in led.items() if rows}
     if runs is not None:
         data["runs"] = runs
     if last is not None:
         data["last_ok"] = last
     if extra is not None:
         data["meta"] = extra
+    put(cfg, data)
+
+
+def put(cfg: config.Config, data: dict[str, Any]) -> None:
     fs.ensure_private_dir(cfg.state)
     fs.atomic_write(path(cfg), json.dumps(data, sort_keys=True).encode("utf-8"), 0o600)
 
@@ -225,7 +296,33 @@ def ran_clean(cfg: config.Config, sid: str) -> list[str]:
     )
 
 
-def sources(seg: Segment, slug: str, every: set[str]) -> proccredit.Sources:
+def known_commands(
+    cfg: config.Config, seg: Segment, slash: Collection[str]
+) -> Callable[[str], bool]:
+    """Whether a typed `/name` was a command: Claude Code expanded it in the transcript, or a
+    skill or command of that name is installed (the transcript may be cut before it)."""
+    installed: set[str] | None = None
+
+    def known(name: str) -> bool:
+        nonlocal installed
+        if name in slash:
+            return True
+        if installed is None:
+            from juno.adapters import skillcatalog  # late: it reads the exported skills
+
+            try:
+                installed = skillcatalog.callable_names(cfg, seg.repos)
+            except Exception as exc:
+                store.log_error(cfg, "procrun-commands", exc)
+                installed = set()
+        return name in installed
+
+    return known
+
+
+def sources(
+    seg: Segment, slug: str, every: set[str], known: Callable[[str], bool]
+) -> proccredit.Sources:
     """What could have led a run of `slug` in this segment, with the times."""
 
     def own(name: str) -> bool:
@@ -235,7 +332,7 @@ def sources(seg: Segment, slug: str, every: set[str]) -> proccredit.Sources:
     return proccredit.Sources(
         [t for tail, t in seg.proc_uses if skillfmt.slug_of(tail, every) == slug],
         [t for fired, t in seg.proc_steps if fired == slug],
-        proccredit.others(seg, own),
+        proccredit.others(seg, own, known),
     )
 
 
@@ -246,10 +343,12 @@ def track(
     cfg: config.Config,
     seg: Segment,
     commands: Sequence[procrun.Run],
-    times: Sequence[float] = (),
+    times: Sequence[float],
+    slash: Collection[str] = (),
 ) -> str:
     """Judge this segment's runs; return the digest hint for the ones that broke and got fixed.
-    `times`: when each command was called; one without a time counts as run last."""
+    `times`: when each command was called, 0.0 when unknown: nobody is credited with that one.
+    `slash`: the slash commands Claude Code expanded in the segment."""
     if not seg.procs_fired and not seg.procs_used:
         return ""
     try:
@@ -260,8 +359,8 @@ def track(
         every = set()
     used = {skillfmt.slug_of(s, every) for s in seg.procs_used}
     how = dict.fromkeys(seg.procs_fired, "fired") | dict.fromkeys(used, "skill")
-    runs, last = load(cfg), last_ok(cfg)
-    times = [*times, *[0.0] * (len(commands) - len(times))]
+    runs, last, led = load(cfg), last_ok(cfg), led_rows(cfg)
+    known = known_commands(cfg, seg, slash)
     retired = vaultview.read_retired(cfg.state)
     lines: list[str] = []
     for slug, way in sorted(how.items()):
@@ -276,7 +375,7 @@ def track(
             checks,
             commands,
             times,
-            sources(seg, slug, every),
+            sources(seg, slug, every, known),
             cfg.get_int("procedures", "min_grounded"),
             cfg.get_float("procedures", "grounded_share"),
         )
@@ -293,16 +392,17 @@ def track(
         row: dict[str, Any] = {"sid": seg.sid, "t": round(time.time(), 3), "sha": sha}
         row |= {"outcome": result, "how": HOW.get(found.src, way), "src": found.src}
         row |= {"led": found.led} if found.led else {}
+        row = procrun.joined(runs.get(slug, []), row)
         runs[slug] = procrun.merge(runs.get(slug, []), row)
-        for kept in (r for r in runs[slug] if r.get("sid") == seg.sid):
-            clean = procearn.settle(last.pop(slug, None), kept, sha, steps)
-            if clean:
-                last[slug] = clean
+        keep_led(led, slug, row)  # the full window may have dropped it
+        clean = procearn.settle(last.pop(slug, None), row, sha, steps)
+        if clean:
+            last[slug] = clean
         for number, broke, fixed in fixes[:2]:
             lines.append(
                 f"- {rel} step {number} failed: $ {short(broke)} ; fixed by: $ {short(fixed)}"
             )
-    save(cfg, runs=runs, last=last)
+    save(cfg, runs=runs, last=last, led=led)
     here = [(s, r) for s in how for r in runs.get(s, []) if r.get("sid") == seg.sid]
     count_asks(cfg, seg, [s for s, r in here if r.get("outcome") not in procrun.NO_USE])
     if not lines:

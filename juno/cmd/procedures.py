@@ -99,7 +99,7 @@ def ok_marks(row: Mapping[str, Any]) -> list[str]:
 def rows(cfg: config.Config) -> list[dict[str, Any]]:
     plan = proccurator.current(cfg)
     review = procrunio.reviewing(cfg)
-    runs = procrunio.load(cfg)
+    runs, led = procrunio.load(cfg), procrunio.led_rows(cfg)
     exported = skillsync.load(cfg)["skills"]
     missing = procrunio.meta(cfg).get("missing") or {}
     out = []
@@ -126,7 +126,7 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
                 "skill": slug in exported,
                 **{outcome: count[outcome] for outcome in (*OUTCOMES, procrun.IRRELEVANT)},
                 **{kind: kinds[kind] for kind in OK_KINDS},
-                "led": dict(proccurate.led_by(mine)),
+                "led": dict(proccurate.led_by(led.get(slug, []))),
                 "propose_archive": plan.propose[slug].why if slug in plan.propose else "",
                 "archived_reason": procfmt.archived_reason(fields) if state == "archived" else "",
                 "covered_by": str(fields.get(procfmt.COVERED_BY) or ""),

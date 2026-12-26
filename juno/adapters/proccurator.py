@@ -26,7 +26,6 @@ from juno.core import (
     procarchive,
     proccurate,
     procfmt,
-    procrun,
     skillfmt,
     topics,
     vaultfmt,
@@ -77,9 +76,8 @@ def floors(cfg: config.Config, info: dict[str, Any], slugs: list[str]) -> dict[s
     restored = info.get("restored") or {}
     led = {
         (slug, str(run.get("sid")))
-        for slug, runs in procrunio.load(cfg).items()
+        for slug, runs in procrunio.led_rows(cfg).items()
         for run in runs
-        if run.get("outcome") == procrun.LED
     }
     fired: dict[str, float] = {}
     for row in firesio.rows(cfg):
@@ -98,8 +96,13 @@ def current(cfg: config.Config, now: float | None = None) -> proccurate.Plan:
     since = {str(k): float(v) for k, v in (info.get("review_since") or {}).items()}
     lows = floors(cfg, info, [p.slug for p in found])
     stamp = now or time.time()
-    clean = procrunio.last_ok(cfg)
-    return proccurate.plan(found, procrunio.load(cfg), since, stamp, limits(cfg), lows, clean)
+    runs, clean = procrunio.load(cfg), procrunio.last_ok(cfg)
+    kept = info.get("restored") or {}  # the user has decided about the runs before that
+    led = {
+        slug: [r for r in rows if r["t"] > float(kept.get(slug) or 0)]
+        for slug, rows in procrunio.led_rows(cfg).items()
+    }
+    return proccurate.plan(found, runs, since, stamp, limits(cfg), lows, clean, led)
 
 
 def stale(cfg: config.Config) -> frozenset[str]:

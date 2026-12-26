@@ -35,6 +35,7 @@ class SkillCall(NamedTuple):
     t: float
     turn: int
     agent: bool = False  # called inside a subagent
+    typed: bool = False  # `/name` as the user typed it: a skill only when one has that name
 
 
 def time_of(rec: Record) -> float:
@@ -435,7 +436,11 @@ class Segment:
         name, turn = str(rec.get("name") or "")[:80], rec.get("turn")
         if name:
             at = turn if isinstance(turn, int) else self.turns
-            self.skills.append(SkillCall(name, time_of(rec), at, rec.get("agent") is True))
+            agent, typed = (
+                rec.get("agent") is True,
+                rec.get("by") == "user" and not rec.get("known"),
+            )
+            self.skills.append(SkillCall(name, time_of(rec), at, agent, typed))
 
     def on_learn_cmd(self, rec: Record) -> None:
         self.learn_pid = str(rec.get("pid") or "-")[:40]

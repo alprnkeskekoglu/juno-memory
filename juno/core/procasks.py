@@ -49,15 +49,23 @@ def plain(text: str) -> str:
 
 def typed(phrase: str, sources: Sequence[str]) -> str:
     """The user's own spelling of the phrase, from the first typed prompt that has it, or ""."""
-    words = plain(phrase).split()
-    if not words:
+    wanted = [loose(w) for w in plain(phrase).split()]
+    if not wanted:
         return ""
-    wanted = re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)", re.I)
     for source in sources:
         for line in prompts.strip_pastes(source).splitlines():
-            if found := wanted.search(plain(line)):
-                return found.group(0)
+            tokens = plain(line).split()
+            said = [loose(t) for t in tokens]
+            for i in range(len(tokens) - len(wanted) + 1):
+                if said[i : i + len(wanted)] == wanted:
+                    return " ".join(tokens[i : i + len(wanted)])
     return ""
+
+
+def loose(token: str) -> str:
+    """A token to compare: any case, without the punctuation around it. Whole tokens only: `jane`
+    is not a word of `jane.roe@corp.example`, nor `ABC` of `ABC-12`."""
+    return token.strip(EDGE).casefold()
 
 
 def seen(ask: str, sources: Sequence[str]) -> bool:

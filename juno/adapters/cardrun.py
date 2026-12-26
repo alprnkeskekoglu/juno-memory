@@ -146,7 +146,8 @@ def build_with_commands(
         repeated = ""
     try:
         runs = [(e.raw or e.text, e.text, e.failed) for e in facts.events if e.kind == "bash"]
-        broke = procrunio.track(cfg, seg, runs, [e.t for e in facts.events if e.kind == "bash"])
+        times = [e.t for e in facts.events if e.kind == "bash"]
+        broke = procrunio.track(cfg, seg, runs, times, facts.slash)
         if seg.procs_fired or seg.procs_used:
             skillsync.maybe_reconcile(cfg)  # a clean run earns, two failures take it back
     except OSError as exc:
