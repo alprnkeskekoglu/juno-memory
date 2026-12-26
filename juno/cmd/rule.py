@@ -365,6 +365,9 @@ def do_pending(cfg: config.Config, args: argparse.Namespace) -> int:
 
             lines += overflow.pending_lines(i)
             continue
+        if candidates.is_guard(i):
+            lines += candidates.guard_lines(i)
+            continue
         topic = f" (new topic, triggers: {', '.join(i['triggers'])})" if i.get("triggers") else ""
         src = (
             f"src: {i.get('source')} (native memory, batch {nativememory.BATCH})"
@@ -486,6 +489,13 @@ def select(
 def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
     if args.batch:
         return settle_batch(cfg, args)
+    asked = {i["id"] for i in queues.pending(cfg, queues.RULES) if candidates.is_guard(i)}
+    if ids := [i for i in args.ids if i.strip().casefold() in asked]:
+        from juno.cmd import guard  # late: a guard is replayed first, outside the locks
+
+        rest = [i for i in args.ids if i not in ids]
+        code = do_accept(cfg, argparse.Namespace(**{**vars(args), "ids": rest})) if rest else 0
+        return guard.accept_items(cfg, queues.clean_ids(queues.RULES, ids)) or code
     seg = write.guard(cfg)
     done: list[tuple[queues.Item, Accepted]] = []
     said: list[str] = []

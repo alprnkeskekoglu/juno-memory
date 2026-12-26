@@ -8,6 +8,7 @@ import unittest
 
 from juno.adapters import learnio, ledgerio
 from juno.core import doctor_learning, procfmt, procmatch, writegate
+from tests.support import procflows
 from tests.support.cardcase import CardCase
 from tests.test_writegate_cli import Base
 
@@ -239,6 +240,7 @@ class CardRun(CardCase):
 
     def card(self, slug: str, title: str, steps: list[str], **extra: object) -> dict[str, object]:
         item = {"slug": slug, "title": title, "steps": steps, **extra}
+        procflows.seen_before(self.cfg(), item)
         raw = json.dumps({"procedures": [item]})
         result, sections = learnio.apply(self.cfg(), self.seg(), raw, self.DIGEST, [])
         return {**result, "status": sections["procedures"]}

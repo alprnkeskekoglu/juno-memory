@@ -14,6 +14,7 @@ Outcome = dict[str, Any]
 Pair = tuple[float, float]  # what was counted, and over how much
 
 SMALL_CALLS = 20  # a rate over fewer calls is unstable: such sessions are reported apart
+MIN_SESSIONS = 10  # per side: resampling fewer sessions gives an interval that means nothing
 DRAWS = 2000
 COVERAGE = 0.95
 SIDES = ("on", "off")
@@ -45,7 +46,9 @@ def bounds(values: list[float]) -> list[float] | None:
 
 
 def intervals(sides: Mapping[str, Sequence[Pair]]) -> dict[str, list[float] | None]:
-    """95% percentile intervals of each side's estimate and of `difference` (on minus off)."""
+    """95% percentile intervals of each side's estimate and of `difference` (on minus off); none
+    for a side with fewer than MIN_SESSIONS, nor for its difference."""
+    sides = {s: p if len(p) >= MIN_SESSIONS else () for s, p in sides.items()}
     rng = random.Random(0)
     draws: dict[str, list[float]] = {"on": [], "off": [], "difference": []}
     for _ in range(DRAWS):
@@ -61,7 +64,8 @@ def intervals(sides: Mapping[str, Sequence[Pair]]) -> dict[str, list[float] | No
 
 
 def units_of(name: str, rows: Mapping[str, Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """The sessions of each side that began under the arm, with their counts."""
+    """The sessions of each side that began under the arm, with their counts. One in which a
+    recall prompt showed the arm's kind of item is kept apart by the caller."""
     found: dict[str, list[dict[str, Any]]] = {side: [] for side in SIDES}
     for row in rows.values():
         side = (row.get("arms") or {}).get(name)
@@ -72,7 +76,8 @@ def units_of(name: str, rows: Mapping[str, Mapping[str, Any]]) -> dict[str, list
 
 
 def effect(code: str, name: str, data: Mapping[str, Any]) -> Outcome:
-    units = units_of(name, data.get("rows", {}))
+    every = units_of(name, data.get("rows", {}))
+    units = {s: [u for u in found if not u.get("recalled")] for s, found in every.items()}
     kept = {s: [u for u in found if u["calls"] >= SMALL_CALLS] for s, found in units.items()}
     small = {s: [u for u in found if u["calls"] < SMALL_CALLS] for s, found in units.items()}
     estimate: dict[str, dict[str, Any]] = {}
@@ -88,6 +93,7 @@ def effect(code: str, name: str, data: Mapping[str, Any]) -> Outcome:
         "code": code,
         "estimate": estimate,
         "side_intervals": {s: spread[s] for s in SIDES},
+        "recalled": {s: len(every[s]) - len(units[s]) for s in SIDES},
         "difference": None if on is None or off is None else on - off,
         "interval": spread["difference"],
         "small": {
@@ -140,13 +146,21 @@ def lines(outcome: Mapping[str, Any], min_n: object) -> list[str]:
             for side in SIDES
         )
     )
+    recalled = outcome.get("recalled") or {}
+    if any(recalled.values()):
+        out.append(
+            "left out, a recall prompt showed the withheld kind: "
+            + ", ".join(f"{side} {recalled.get(side, 0)} sessions" for side in SIDES)
+        )
     return out
 
 
 def verdict(outcome: Mapping[str, Any], min_n: object) -> str:
     interval = outcome.get("interval")
-    if arms.short_of(min_n, outcome.get("n")) or not interval:
+    if arms.short_of(min_n, outcome.get("n")):
         return f"no conclusion: min_n is {min_n} sessions per side"
+    if not interval:
+        return f"no conclusion: an interval needs {MIN_SESSIONS} sessions per side"
     if interval[0] <= 0 <= interval[1]:
         return "the interval includes zero"
     return "the interval excludes zero"

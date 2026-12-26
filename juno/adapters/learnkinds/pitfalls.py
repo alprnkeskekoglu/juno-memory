@@ -1,6 +1,6 @@
 from typing import Any
 
-from juno.adapters import cardwrite, store
+from juno.adapters import cardwrite, dupack, patternrun, store
 from juno.adapters.learnkinds.base import (
     STATE_TAIL,
     Ctx,
@@ -11,7 +11,7 @@ from juno.adapters.learnkinds.base import (
     vault_text,
 )
 from juno.adapters.topicsio import preset_of
-from juno.core import dupcand, extract_place
+from juno.core import dupcand, extract_place, guardreplay
 from juno.core.redact import redact
 from juno.core.textchecks import as_list
 
@@ -24,17 +24,24 @@ STATE_CHARS = 2400
 
 def instructions(ctx: Ctx) -> list[str]:
     return [
-        '- "pitfalls": at most 2 {"text", "evidence", "triggers"}: Claude\'s own mistakes '
-        "visible in the digest (mostly Learning moments) with the verified correct behaviour, "
-        'such as a wrong profile, branch or directory and the right one. "text": one neutral '
-        "sentence, 20-300 chars, no `·`, no second person; name the check to reuse. "
+        '- "pitfalls": at most 2 {"text", "evidence", "triggers", "error", "guard"}: Claude\'s own '
+        "mistakes visible in the digest (mostly Learning moments) with the verified correct "
+        'behaviour, such as a wrong profile, branch or directory and the right one. "text": one '
+        "neutral sentence, 20-300 chars, no `·`, no second person; name the check to reuse. "
         '"evidence": the command, result or file:line copied from the digest, 4-200 chars. '
         '"triggers": 0-5 whole words, commands or path terms that mark when the lesson applies; '
-        "use [] only for a lesson that applies to every session. Not repo facts (those are "
-        'gotchas in "knowledge"), not user preferences (rules). When an existing pitfall line in '
-        "the vault state already teaches the same lesson, in any words or for another command, "
-        'add "same_as": "<the id in its brackets>": that line is then updated instead of a copy '
-        "added. The same tool with another lesson is a new pitfall, without it."
+        'use [] only for a lesson that applies to every session. "error": when the mistake made a '
+        "tool call fail, a short regular expression for the lasting part of that error text "
+        "(3-200 chars, no file name, number or path of this case, no `·`), so the lesson comes "
+        'with the next such failure; else "". "guard": when the mistake shows in the text of the '
+        "failed Bash command itself, a regular expression for that wrong form (3-200 chars, no "
+        "name or path of this case, no `·`) that does not match the corrected command, so the "
+        "same mistake can be stopped before it runs; quoted strings read as '_' there; else "
+        '"". Not repo facts (those are gotchas in "knowledge"), not user preferences (rules). When '
+        "an existing pitfall line in the vault state already teaches the same lesson, in any words "
+        'or for another command, add "same_as": "<the id in its brackets>": that line is then '
+        'updated instead of a copy added, and takes the "guard" when it has none. The same tool '
+        "with another lesson is a new pitfall, without it."
     ]
 
 
@@ -60,7 +67,15 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
         return [], {"path": len(items)}
     old = store.read_text(path)
     text, written, dropped = extract_place.apply_pitfalls(
-        old, items, ctx.digest or "", ctx.seg.seg8, today(), shown_ids(ctx, old.splitlines())
+        old,
+        items,
+        ctx.digest or "",
+        ctx.seg.seg8,
+        today(),
+        shown_ids(ctx, old.splitlines()),
+        dupack.read(ctx.cfg, "pitfalls.md"),
+        patternrun.quietly,
+        lambda raw: guardreplay.proposed(raw, [c for c, _ in ctx.failures], patternrun.quietly),
     )
     if text is None:
         return [], dropped

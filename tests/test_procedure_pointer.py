@@ -7,6 +7,7 @@ from juno import config
 from juno.adapters import ledgerio, procrunio, skillsync
 from juno.core import procfmt, skillfmt
 from tests.support.hooks import HookCase
+from tests.support.procflows import track
 from tests.test_writegate_cli import Base
 
 STEPS = ["Run `make deploy-staging`", "Run `./scripts/smoke.sh` against staging"]
@@ -89,6 +90,6 @@ class Tracked(Base):
         ledgerio.append(self.cfg, "seg-p-1", {"ev": "proc_fired", "slug": "deploy"})
         ledgerio.append(self.cfg, "seg-p-1", {"ev": "proc_used", "slug": "deploy"})
         commands = [(c, c, False) for c in ("make deploy-staging", "./scripts/smoke.sh")]
-        procrunio.track(self.cfg, ledgerio.fold(self.cfg, "seg-p-1"), commands)
+        track(self.cfg, ledgerio.fold(self.cfg, "seg-p-1"), commands)
         row = procrunio.load(self.cfg)["deploy"][0]
         self.assertEqual((row["outcome"], row["how"]), ("ok", "skill"))

@@ -22,6 +22,7 @@ from tests.support import REPO, decision_vault, fakeclaude
 from tests.support import legacy_vault as legacy
 from tests.support.doctor_literals import COMMAND_RE, literals
 from tests.support.doctor_rows import EXTRA_ROWS, QUOTE, Row
+from tests.support.judge_rows import JUDGE_ROWS
 from tests.support.write import WriteCase
 
 LISTS_RE = re.compile(r"\b(lists?|shows?|pending)\b")
@@ -51,6 +52,7 @@ SCANNED = (
     "juno/core/doctor_empty.py",
     "juno/core/doctor_links.py",
     "juno/core/doctor_pinned.py",
+    "juno/core/doctor_pitfalls.py",
     "juno/core/doctor_profiles.py",
     "juno/core/doctor_ruledup.py",
     "juno/core/doctor_tickets.py",
@@ -266,6 +268,7 @@ def unkeyed_passages(case: WriteCase) -> None:
 
 ROWS = (
     *EXTRA_ROWS,
+    *JUDGE_ROWS,
     # install and config: `juno init` writes them back
     Row(
         "interpreter",

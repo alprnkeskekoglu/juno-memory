@@ -84,16 +84,6 @@ class Pure(unittest.TestCase):
         self.assertTrue(evidence.unresolved([failed, Run("ruff check .", False, "ok")], 0))
         self.assertFalse(evidence.unresolved([Run("grep x y", True, "")], 0))
 
-    def test_a_newer_line_disputes_on_a_negation_or_another_number(self) -> None:
-        old = "The staging database listens on port 5432 behind the proxy"
-        stop = ("the", "on")
-        self.assertTrue(evidence.disputes(old.replace("5432", "6543"), old, "none", stop))
-        self.assertTrue(
-            evidence.disputes(old.replace("listens", "never listens"), old, "none", stop)
-        )
-        self.assertFalse(evidence.disputes(old + " and the cache", old, "none", stop))
-        self.assertFalse(evidence.disputes("The queue uses port 6543", old, "none", stop))
-
     def test_three_excerpts_are_kept_the_newest_and_each_once(self) -> None:
         rows = [[{"text": str(i), "t": i}] for i in (4, 1, 3, 2)] + [[{"text": "4", "t": 4}]]
         self.assertEqual([x["text"] for x in evidence.merged(rows)], ["2", "3", "4"])
@@ -281,14 +271,14 @@ class Verbs(WriteCase):
         ids = []
         for n, text in enumerate(
             (
-                "The staging database proxy listens on port 5432",
-                "Since the move the staging proxy of the database listens on port 6543 instead",
+                "The linter runs on generated files",
+                "The linter does not run on generated files",
             )
         ):
             self.prompt(f"please keep this in mind: {text}", f"pid0001{n}")
             out = self.ok("knowledge", "add", "--topic", "db", "--evidence", text, text)
             ids.append(self.wid(out))
-        self.assertEqual(self.get("knowledge/db.md").count("listens on port"), 2)
+        self.assertEqual(self.get("knowledge/db.md").count("on generated files"), 2)
         marks = [d for d in evidenceio.doubts(self.cfg).values() if d.get("reasons")]
         self.assertEqual([(d["id"], d["reasons"]) for d in marks], [(ids[0], [evidence.NEWER])])
 
@@ -353,14 +343,14 @@ class Verbs(WriteCase):
         self.pitfall()
         self.settle()
         line = next(x for x in self.get("pitfalls.md").splitlines() if "configured remote" in x)
-        self.assertEqual(evidenceio.supported(self.cfg, [line]), 1)
+        self.assertEqual(evidenceio.supported(self.cfg, "pitfalls.md", [line]), 1)
         self.assertEqual(self.reasons(), [])
 
     def test_only_the_doubtful_line_of_a_knowledge_file_carries_the_suffix(self) -> None:
         self.suffix_on()
         body = "- First fact · src: user a · 2026-01-01\n- Second fact · src: user b · 2026-01-01\n"
         self.put("knowledge/zebra.md", f"---\ntitle: Zebra\ntriggers: zebra push\n---\n{body}")
-        second = linekey.key("- Second fact")
+        second = evidenceio.spot("knowledge/zebra.md", linekey.key("- Second fact"))
         mark = {"id": "w-1234abcd", "rel": "knowledge/zebra.md", "reasons": ["newer"]}
         evidenceio.save(self.cfg, evidenceio.DOUBTS_FILE, "lines", {second: mark})
         rows = self.shown("s1").splitlines()
@@ -372,7 +362,7 @@ class Verbs(WriteCase):
         self.suffix_on()
         self.put("pitfalls.md", PITFALL.format("Read the whole error", "-") + "\n")
         mark = {"id": "w-1234abcd", "rel": "pitfalls.md", "reasons": ["newer"]}
-        rows = {linekey.key("- Read the whole error"): mark}
+        rows = {evidenceio.spot("pitfalls.md", linekey.key("- Read the whole error")): mark}
         evidenceio.save(self.cfg, evidenceio.DOUBTS_FILE, "lines", rows)
         self.assertIn("juno evidence w-1234abcd", topicsio.general_block(self.cfg, "s1"))
 

@@ -1,12 +1,13 @@
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from juno.core import (
     autolinks,
     dupcand,
     fold,
+    patterns,
     pitfalldup,
     pitfallfmt,
     privacy,
@@ -239,20 +240,47 @@ def apply_facts(
 
 
 def repeated_line(
-    lines: list[str], item: object, value: dict[str, Any], shown: Mapping[str, int]
+    lines: list[str],
+    item: object,
+    value: dict[str, Any],
+    shown: Mapping[str, int],
+    apart: Collection[int],
 ) -> tuple[int | None, str]:
     """The line a proposed pitfall says it repeats (`same_as`), and what became of the claim:
-    `merged`, `unknown` (an id the prompt did not show), `unrelated` (the two lines have nothing
-    in common, `dupcand.related`) or empty without one. A refused claim is judged as new."""
+    `merged`, `unknown` (an id the prompt did not show), `distinct` (the user said the two differ),
+    `unrelated` (they have nothing in common, `dupcand.related`) or empty without one. A refused
+    claim is judged as new."""
     name = dupcand.clean_id(text_field(item.get("same_as"))) if isinstance(item, dict) else ""
     if not name:
         return None, ""
     if name not in shown:
         return None, "unknown"
     index = shown[name]
+    if index in apart:
+        return None, "distinct"
     if not dupcand.related(lines[index], value["text"], value["triggers"], value["evidence"]):
         return None, "unrelated"
     return index, "merged"
+
+
+def merge_note(old: str, new: str, value: dict[str, Any]) -> dict[str, str]:
+    """What a merge left out of the vault, for the run row: the line it went into, and the text
+    and evidence that are not on it."""
+    before, after = dupcand.text_of(old), dupcand.text_of(new)
+    if after != before:
+        return {"into": after, "replaced": before}
+    return {"into": after, "text": value["text"], "evidence": value["evidence"]}
+
+
+def general_line(line: str) -> bool:
+    """A pitfall without triggers, shown at every session start; a first trigger would end that."""
+    parts = pitfalldup.split(line)
+    return parts is not None and not parts[1]
+
+
+def no_guard(lines: list[str], index: int | None) -> bool:
+    found = pitfallfmt.parse(lines[index]) if index is not None else None
+    return found is not None and not found.guard
 
 
 def apply_pitfalls(
@@ -262,8 +290,15 @@ def apply_pitfalls(
     sid8: str,
     today: str,
     shown: Mapping[str, int] | None = None,
+    acked: Collection[dupcand.Pair] = (),
+    search: patterns.Search = patterns.search,
+    guard_of: Callable[[object], str] = lambda _: "",
 ) -> tuple[str | None, list[dict[str, Any]], dict[str, int]]:
-    """`shown`: the ids of the lines in the prompt, to their index in `text` (`same_as`)."""
+    """`shown`: the ids of the lines in the prompt, to their index in `text` (`same_as`);
+    `acked`: the pairs of texts said to be different lessons; `guard_of`: the proposed guard when
+    a failed command of this segment confirms it. A guard may fill an empty place on a line that is
+    there; an `error`, or the first trigger, comes only with a new line, since it changes how the
+    line is delivered (no longer at every start)."""
     written: list[dict[str, Any]] = []
     dropped: Counter[str] = Counter()
     if len(items) > PITFALLS_CONSIDERED:
@@ -271,35 +306,58 @@ def apply_pitfalls(
     lines = text.splitlines()
     known = {fold.fold(f["text"].rstrip(".")) for f in topics.pitfall_lines(text)}
     for item in items[:PITFALLS_CONSIDERED]:
-        problem, value = pitfall_item(item, digest)
+        problem, value = pitfall_item(item, digest, search)
         key = fold.fold(value["text"].rstrip(".")) if value else ""
-        if problem is None and key in known:
+        guard = guard_of(item.get("guard")) if value and isinstance(item, dict) else ""
+        apart = dupcand.apart(lines, value["text"], acked) if value else {}
+        same = (
+            dupcand.find(lines, value["text"], value["triggers"], value["evidence"], skip=apart)
+            if value
+            else None
+        )
+        if problem is None and key in known and not (guard and no_guard(lines, same)):
             problem = "duplicate"
         elif problem is None and len(written) >= PITFALLS_PER_RUN:
             problem = "capped"
         if problem or value is None:
             dropped[problem or "invalid"] += 1
             continue
-        near, claim = repeated_line(lines, item, value, shown or {})
+        near, claim = repeated_line(lines, item, value, shown or {}, apart)
+        if key in known:  # the text of a line that is there: its guard belongs to that line
+            near = same
         note = {"text": value["text"][:160], "triggers": value["triggers"]}
         note |= {"same_as": claim} if claim else {}
-        if near is None:
-            near = pitfalldup.find(lines, value["text"], value["evidence"])
+        only_claimed = near is not None and near != same
+        near = same if near is None else near
         if near is not None:
+            old = lines[near]
             lines[near] = pitfalldup.merge(
-                lines[near], value["text"], value["triggers"], value["evidence"], sid8, today
+                old,
+                value["text"],
+                [] if general_line(old) else value["triggers"],
+                value["evidence"],
+                sid8,
+                today,
+                guard=guard,
+                keep_text=only_claimed,
             )
+            note |= merge_note(old, lines[near], value)
             known.add(key)
             written.append(note)
             continue
         trig = ", ".join(value["triggers"]) or "-"
-        lines.append(
-            pitfallfmt.render(
-                pitfallfmt.Fields(
-                    value["text"], trig, f"{value['evidence']}; segment {sid8}", today
-                )
-            )
+        fields = pitfallfmt.Fields(
+            value["text"],
+            trig,
+            f"{value['evidence']}; segment {sid8}",
+            today,
+            guard=guard,
+            error=value["error"],
         )
+        line = pitfallfmt.render(fields)
+        if len(line) > topics.PITFALL_LINE_CHARS:  # the lesson matters more than its patterns
+            line = pitfallfmt.render(fields._replace(guard="", error=""))
+        lines.append(line)
         known.add(key)
         written.append(note)
     if not written:

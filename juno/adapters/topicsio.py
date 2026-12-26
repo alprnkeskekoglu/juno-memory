@@ -1,7 +1,7 @@
 import contextlib
 import json
 import os
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from juno import config
@@ -151,8 +151,10 @@ def claimer(
     hook: str = "",
     cwd: str = "",
     pointers: Collection[str] = (),
+    lines: Mapping[str, list[str]] | None = None,
 ) -> Any:
-    """`pointers`: the procedures whose block names their skill instead of the steps."""
+    """`pointers`: the procedures whose block names their skill instead of the steps; `lines`:
+    what `topics.render` fills with the lines a knowledge block shows."""
 
     def attempt(name: str) -> bool:
         if agent and name.startswith(topics.PITFALL_PREFIX) and main_holds(cfg, sid, name):
@@ -173,6 +175,7 @@ def claimer(
                 agent_id=str(agent or ""),
                 cwd=cwd,
                 weak=weak,
+                lines=(lines or {}).get(base),
             )
             if not agent and name.startswith("topic-") and not name.endswith(".again"):
                 ledgerio.append(cfg, sid, {"ev": "topic_fired", "slug": name[len("topic-") :]})
@@ -268,6 +271,16 @@ def invocable_skills(
     return out
 
 
+def failing_open[T](cfg: config.Config, what: str, step: Callable[[], T], without: T) -> T:
+    """A step of `itemgate` only measures or marks: when it fails, the hook goes on as `without`
+    it, and the error log has one line."""
+    try:
+        return step()
+    except Exception as exc:
+        store.log_error(cfg, f"itemgate.{what}", exc)
+        return without
+
+
 def for_text(
     cfg: config.Config,
     sid: object,
@@ -287,7 +300,10 @@ def for_text(
     preset = preset_of(cfg)
     view = view or DiskVault(cfg)
     judge = topicgate.judge(view)
-    hits = topics.matches(index(cfg), text, preset, execs, paths, judge, judge_text)
+    entries = index(cfg)
+    if hook == "PreToolUse":  # one with an error pattern comes with the failure (#126)
+        entries = [e for e in entries if len(e) <= 5 or not e[5]]
+    hits = topics.matches(entries, text, preset, execs, paths, judge, judge_text)
     hits = in_scope(cfg, view, hits, cwd, paths, known) if hits else hits
     if not hits:
         return ""
@@ -296,15 +312,21 @@ def for_text(
     haystack = topics.search_text(text, preset)
     views = topics.path_views(paths, preset)
     found = {h[0]: fired_by(h, haystack, views, execs) for h in hits}
-    hits = itemgate.screen(cfg, sid, agent, hits, found, hook)
+    every = hits
+    hits = failing_open(
+        cfg, "screen", lambda: itemgate.screen(cfg, sid, agent, every, found, hook), every
+    )
     hits = [h for h in hits if not held_knowledge(cfg, sid, agent, h[0])]
     review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
     skills = invocable_skills(cfg, view, hits, agent, review or frozenset())
+    none: dict[str, Any] = {}
+    marks = failing_open(cfg, "marks", lambda: itemgate.marks(cfg, hits), none)
+    lines: dict[str, list[str]] = {}
     shown = topics.render(
-        view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd, skills), budget, 0,
-        again, review or frozenset(), skills, found, itemgate.marks(cfg, hits),
+        view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd, skills, lines),
+        budget, 0, again, review or frozenset(), skills, found, marks, lines,
     )  # fmt: skip
-    itemgate.note_shown(cfg, sid, shown)
+    failing_open(cfg, "note_shown", lambda: itemgate.note_shown(cfg, sid, shown), None)
     return shown
 
 
@@ -347,5 +369,9 @@ def for_subagent(cfg: config.Config, sid: object, agent: object, budget: int) ->
 
 def general_block(cfg: config.Config, sid: object = None) -> str:
     """`sid`: the session it is shown to; without one (doctor's dry render) no arm applies."""
-    text = topics.general_block(DiskVault(cfg), preset_of(cfg), itemgate.general_marks(cfg))
-    return itemgate.general(cfg, sid, text) if sid else text
+    none: dict[str, str] = {}
+    marks = failing_open(cfg, "general_marks", lambda: itemgate.general_marks(cfg), none)
+    text = topics.general_block(DiskVault(cfg), preset_of(cfg), marks)
+    if not sid:
+        return text
+    return failing_open(cfg, "general", lambda: itemgate.general(cfg, sid, text), text)

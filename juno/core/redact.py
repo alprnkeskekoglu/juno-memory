@@ -7,8 +7,19 @@ from collections.abc import Callable
 
 CHUNK_BYTES = 3000
 
+# A private key with its body: up to the END line, else (a cut or unfinished block) the lines and
+# long runs that can be key material. `\n` may be a line break or its two-character escape.
+PEM_NL = r"(?:\r?\n|\\r?\\n|\\n)"
+PEM_KIND = r"[A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+PRIVATE_KEY = (
+    rf"-----BEGIN {PEM_KIND}(?:"
+    rf"(?:(?!-----BEGIN)[\s\S]){{0,20000}}?-----END {PEM_KIND}"
+    rf"|(?:{PEM_NL}[ \t]*(?:[A-Za-z0-9+/=]+|(?:Proc-Type|DEK-Info|Version|Comment):[^\n\\]*)?"
+    rf"(?=[ \t]*[\"']?[ \t]*(?:{PEM_NL}|\Z)))*"
+    r"(?:\s+(?:[A-Za-z0-9+/=]{16,}|(?:MI|b3Bl)[A-Za-z0-9+/=]+))*(?:\s+[A-Za-z0-9+/]{2,}={1,2})?)"
+)
 SECRET_PATTERNS = [
-    ("private-key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    ("private-key", PRIVATE_KEY),
     ("github", r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,})"),
     ("aws", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     ("slack", r"\bxox[abposr]-[A-Za-z0-9-]{10,}|hooks\.slack\.com/services/[A-Za-z0-9/]{20,}"),

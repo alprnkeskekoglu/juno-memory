@@ -14,10 +14,11 @@ numbers are normalised. Measured on the labelled pairs in tests/fixtures/dup_pai
 import hashlib
 import json
 import re
+import shlex
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from juno.core import fold, pitfalldup, ruledup, selfmodel, topics
+from juno.core import fold, patterns, pitfalldup, pitfallfmt, ruledup, selfmodel, topics, writegate
 
 ACK_FILE = ".duplicate-ack.jsonl"
 # A trigger on more lines than this names a tool or a repo of the user's work, not one lesson.
@@ -55,7 +56,7 @@ def line_id(letter: str, text: str) -> str:
 
 
 def digest(text: str) -> str:
-    return hashlib.sha256(fold.fold(text).encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256(fold.fold(text.rstrip(".")).encode("utf-8")).hexdigest()[:12]
 
 
 def stems(text: str, preset: str = "none", filler: Collection[str] = FILLER) -> frozenset[str]:
@@ -83,12 +84,19 @@ def error_keys(evidence: str, preset: str = "none") -> list[str]:
     keys = []
     for piece in evidence.split("; "):
         key = normalised(piece, preset)
-        real = [w for w in key.split() if "<v>" not in w and any(c.isalpha() for c in w)]
-        if GENERIC_ERROR_RE.search(key) or len(real) < ERROR_WORDS:
-            continue
-        if ERROR_CUE_RE.search(key):
+        if error_like(key):
             keys.append(key)
     return keys
+
+
+def error_like(key: str) -> bool:
+    """Whether a normalised piece of evidence is an error message that says something."""
+    real = [w for w in key.split() if "<v>" not in w and any(c.isalpha() for c in w)]
+    return len(real) >= ERROR_WORDS and names_error(key)
+
+
+def names_error(key: str) -> bool:
+    return ERROR_CUE_RE.search(key) is not None and not GENERIC_ERROR_RE.search(key)
 
 
 def specific_triggers(triggers: Iterable[str]) -> set[str]:
@@ -112,9 +120,88 @@ def related(line: str, text: str, triggers: list[str], evidence: str, preset: st
     return bool(shared and (stems(old_text, preset) & stems(text, preset)) - names)
 
 
+def same_failure(
+    line: str, text: str, triggers: list[str], evidence: str, preset: str = "none"
+) -> bool:
+    """Whether the engine may merge the two on its own: most words shared, or one error message
+    quoted by both and a lesson with something in common. Neither the same evidence without an
+    error in it (a prompt, a result) nor one error alone joins two lessons."""
+    have = pitfalldup.split(line) if line.startswith("- ") else None
+    if have is None:
+        return False
+    old_text, old_triggers, old_evidence = have
+    if pitfalldup.near_text(old_text, text, preset):
+        return True
+    old, new = (
+        "; ".join(p for p in proof.split("; ") if names_error(normalised(p, preset)))
+        for proof in (old_evidence, evidence)
+    )
+    if not pitfalldup.same_error(old, new, preset):
+        return False
+    shared = {fold.fold(t, preset) for t in old_triggers} & {fold.fold(t, preset) for t in triggers}
+    names = stems(" ".join([*old_triggers, *triggers]), preset)
+    lesson = (stems(old_text, preset) & stems(text, preset)) - names
+    return bool(lesson or specific_triggers(shared))
+
+
+def same_lines(x: str, y: str, preset: str = "none") -> bool:
+    """`same_failure` for two lines of the file: the engine's own rule, so that no list calls two
+    lessons copies that a session end would keep apart."""
+    parts = pitfalldup.split(y) if y.startswith("- ") else None
+    return parts is not None and same_failure(x, *parts, preset)
+
+
+def pairs(text: str, preset: str = "none") -> list[tuple[int, int]]:
+    """1-based file line numbers of every near-duplicate pair among the pitfall lines."""
+    rows = [(n, row) for n, row in enumerate(text.splitlines(), 1) if row.startswith("- ")]
+    return [
+        (a, b)
+        for i, (a, x) in enumerate(rows)
+        for b, y in rows[i + 1 :]
+        if same_lines(x, y, preset)
+    ]
+
+
+def keeper(lines: Sequence[str]) -> tuple[int | None, bool]:
+    """(index of the line a merge must keep as it is, whether several have a guard). A pattern was
+    written for the text of its line, and a guard may be active: the line with a guard stays, else
+    the first with an `error` pattern. With several guards none may go unseen."""
+    fields = [pitfallfmt.parse(line) for line in lines]
+    guarded = [i for i, f in enumerate(fields) if f and patterns.usable(f.guard)]
+    held = guarded or [i for i, f in enumerate(fields) if f and patterns.usable(f.error)]
+    return (held[0] if held else None), len(guarded) > 1
+
+
+def merge_command(ref: str, was: str, lines: Sequence[str]) -> str:
+    """The command that makes one lesson of the lines, ready to run; with a pattern on one of them
+    it keeps that line. `ref`: the quoted `<file>:<a>,<b>`; `was`: its `--was` arguments."""
+    index, several = keeper(lines)
+    if several:
+        return "several have a guard: keep the line that `juno guard list` shows as active"
+    text = '"<one new line>"' if index is None else shlex.quote(lines[index])
+    return f"juno fix --merge {ref} {was} --evidence E {text}"
+
+
+def find(
+    lines: Sequence[str],
+    text: str,
+    triggers: list[str],
+    evidence: str,
+    preset: str = "none",
+    skip: Collection[int] = (),
+) -> int | None:
+    """The first line that describes the same failure; `skip`: lines said to be another lesson."""
+    for index, row in enumerate(lines):
+        if index not in skip and same_failure(row, text, triggers, evidence, preset):
+            return index
+    return None
+
+
 def related_self(old: str, new: str, preset: str = "none") -> bool:
-    """The same for two self lines: a word in common that is about the subject."""
-    return bool(stems(old, preset, SELF_FILLER) & stems(new, preset, SELF_FILLER))
+    """The same for two self lines: a word in common that is about the subject, and no opposite
+    words (`selfmodel.opposed`)."""
+    shared = stems(old, preset, SELF_FILLER) & stems(new, preset, SELF_FILLER)
+    return bool(shared) and not selfmodel.opposed(old, new, preset)
 
 
 def pair_key(a: str, b: str) -> Pair:
@@ -199,9 +286,33 @@ def clean_id(value: str) -> str:
     return value.strip().strip("[]").casefold()
 
 
+def apart(rows: Sequence[str], text: str, acked: Collection[Pair]) -> dict[int, str]:
+    """The rows a `--distinct` said are not the same as `text`, by index, with their texts."""
+    if not acked:
+        return {}
+    texts = {i: text_of(row) for i, row in enumerate(rows) if row.startswith("- ")}
+    return {i: have for i, have in texts.items() if pair_key(have, text) in acked}
+
+
+def partner(
+    rows: Sequence[str], index: int, acked: Collection[Pair] = (), preset: str = "none"
+) -> tuple[int, str] | None:
+    """(row, what they share) of the line most like the pitfall at `index` in its groups."""
+    own = stems(text_of(rows[index]), preset)
+    best: tuple[int, int, str] | None = None
+    for sign, numbers in groups(list(enumerate(rows)), acked, preset):
+        for other in numbers if index in numbers else []:
+            if other == index or pair_key(text_of(rows[index]), text_of(rows[other])) in acked:
+                continue
+            score = len(own & stems(text_of(rows[other]), preset))
+            if best is None or (score, other) > best[:2]:
+                best = (score, other, sign)
+    return best[1:] if best else None
+
+
 def text_of(line: str) -> str:
     parts = pitfalldup.split(line) if line.startswith("- ") else None
-    return parts[0] if parts else line.removeprefix("- ").strip()
+    return parts[0] if parts else writegate.core_text(line)
 
 
 def groups(

@@ -61,19 +61,6 @@ def duplicate_rules(case: WriteCase) -> None:
     )
 
 
-def muted_item(case: WriteCase) -> None:
-    from juno.adapters import judgeio
-
-    case.set_config("[judge]\nmute = true\n")
-    body = "- typed prompt queue is drained at night"
-    case.put("knowledge/queue.md", f"---\ntitle: Queue\ntriggers: queue drain\n---\n{body}\n")
-    name = "knowledge-queue"
-    item = judgeio.items(case.cfg, [name])[name]
-    row = {"run": "mute-1234abcd", "sha": item.sha, "rel": item.rel, "text": item.text, "t": 1.0}
-    counts = {"reason": "not_relevant", "shown": 20, "not_relevant": 20}
-    judgeio.save(case.cfg, judgeio.MUTES_FILE, {"muted": {name: row | counts}})
-
-
 PITFALL_TEXT = "Use the lease flag"
 PITFALL_TAIL = "x; segment abcd1234 · 2026-01-01"
 
@@ -169,7 +156,7 @@ def procedure_led_by_a_skill(case: WriteCase) -> None:
     head = f"---\ntitle: Deploy\nupdated: {time.strftime('%Y-%m-%d')}\n---\n\n"
     case.put("procedures/deploy.md", head + "1. Run `make deploy`\n2. Run `make smoke`\n")
     row = {"sid": "s", "t": 1.0, "outcome": "led", "led": "other:deploy", "src": "other"}
-    procrunio.save(case.cfg, runs={"deploy": [row]})
+    procrunio.save(case.cfg, runs={"deploy": [row]}, led={"deploy": [row]})
     case.set_config("[procedures]\nled_archive_runs = 1")
 
 
@@ -184,7 +171,38 @@ def literal_run_id(case: WriteCase) -> None:
     )
 
 
+OLD_PROCEDURE = "---\ntitle: Old flow\nstatus: archived\n{}---\n\n1. Run `tool go`\n"
+
+
+def archived_without_reason(case: WriteCase) -> None:
+    case.put("procedures/old-flow.md", OLD_PROCEDURE.format(""))
+
+
+def held_back_flow(case: WriteCase) -> None:
+    """#82: a session-end flow was not written, since the archived file calls it a copy."""
+    import json
+    import os
+    import time
+
+    case.put("procedures/old-flow.md", OLD_PROCEDURE.format("archived_reason: copy\n"))
+    os.makedirs(os.path.join(case.sb.state, "cards"), exist_ok=True)
+    row = {
+        "t": time.time(),
+        "status": "ok",
+        "sections": {"procedures": "dropped:archived_copy"},
+        "archived_copy": {"slug": "new-flow", "archived": "old-flow", "reason": "copy"},
+    }
+    with open(os.path.join(case.sb.state, "cards", "runs.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(row) + "\n")
+
+
 OVERFLOW_ID = "r0f0f0f"
+
+
+def waiting_flow(case: WriteCase) -> None:
+    from tests.support import procflows
+
+    procflows.seen_before(case.cfg, procflows.item("new-flow", procflows.NEW_ONE), 1)
 
 
 def queued_overflow(case: WriteCase) -> None:
@@ -239,6 +257,21 @@ def twin_text_pitfalls(case: WriteCase) -> None:
     case.put("pitfalls.md", line.format(GLOB_A) + line.format(GLOB_A + " twice"))
 
 
+def guarded_pitfalls(*guards: str) -> Setup:
+    """Near-duplicate pitfalls, one per guard; an empty one has none."""
+
+    def setup(case: WriteCase) -> None:
+        texts = (f"{GLOB_A} of the shop export", f"{GLOB_A} twice of the shop export")
+        rows = [
+            f"- {text} · triggers: export{f' · guard: {g}' if g else ''} · evidence; segment a "
+            "· 2026-11-01\n"
+            for text, g in zip(texts, guards, strict=True)
+        ]
+        case.put("pitfalls.md", "".join(rows))
+
+    return setup
+
+
 def pair_argv(flag: str, *more: str) -> tuple[str, ...]:
     was = ("--was", GLOB_A, "--was", GLOB_B)
     return ("fix", flag, "pitfalls.md:1,2", *was, "--evidence", QUOTE, *more)
@@ -280,6 +313,23 @@ EXTRA_ROWS = (
             *("--evidence", QUOTE),
         ),
         twin_text_pitfalls,
+    ),
+    Row(
+        "near duplicate beside a guard",
+        "juno forget",
+        "pitfalls",
+        "keep 2, it has a pattern: juno forget pitfalls.md:1 ",
+        ("forget", "pitfalls.md:1", "--was", GLOB_A, "--evidence", QUOTE),
+        guarded_pitfalls("", "--include="),
+    ),
+    Row(
+        "near duplicates with two guards",
+        "juno guard list",
+        "pitfalls",
+        "both have a guard, keep the one `juno guard list`",
+        ("guard", "list"),
+        guarded_pitfalls("--exclude=", "--include="),
+        lists=True,
     ),
     Row(
         "skill listing",
@@ -477,15 +527,42 @@ EXTRA_ROWS = (
         "juno procedures archive",
         "procedures",
         "repeats another skill",
-        ("procedures", "archive", "deploy", "--evidence", QUOTE),
+        (
+            "procedures",
+            "archive",
+            "deploy",
+            "--reason",
+            "copy",
+            "--covered-by",
+            "other:deploy",
+            "--evidence",
+            QUOTE,
+        ),
         procedure_led_by_a_skill,
     ),
     Row(
-        "muted item",
-        "juno undo --run",
-        "injected items",
-        "muted (not relevant",
-        ("undo", "--run", "mute-1234abcd"),
-        muted_item,
+        "archive reason",
+        "juno procedures archive",
+        "procedures",
+        "archived with no reason",
+        ("procedures", "archive", "old-flow", "--reason", "copy", "--evidence", QUOTE),
+        archived_without_reason,
+    ),
+    Row(
+        "held back flow",
+        "juno procedures restore",
+        "learning drops",
+        "copies of archived files",
+        ("procedures", "restore", "old-flow", "--evidence", QUOTE),
+        held_back_flow,
+    ),
+    Row(
+        "flows that wait",
+        "juno procedures candidates",
+        "procedures",
+        "wait to repeat",
+        ("procedures", "candidates"),
+        waiting_flow,
+        lists=True,
     ),
 )

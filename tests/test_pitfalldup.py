@@ -63,9 +63,18 @@ class Near(unittest.TestCase):
 
     def test_find_by_text_or_evidence(self) -> None:
         lines = ["# Pitfalls", "", line(REAL_OTHERS[0]), line(ZSH_A, evidence=ZSH_ERR)]
-        self.assertEqual(pitfalldup.find(lines, ZSH_B, "other ev"), 3)
-        self.assertEqual(pitfalldup.find(lines, "something else entirely new", ZSH_ERR), 3)
-        self.assertIsNone(pitfalldup.find(lines, "something else entirely new", "other ev"))
+        self.assertEqual(dupcand.find(lines, ZSH_B, [], "other ev"), 3)
+        reworded = "An unquoted separator is expanded to a command path"
+        self.assertFalse(pitfalldup.near_text(ZSH_A, reworded))
+        self.assertEqual(dupcand.find(lines, reworded, [], ZSH_ERR), 3)
+        self.assertIsNone(dupcand.find(lines, reworded, [], "other ev"))
+
+    def test_the_same_evidence_does_not_join_lessons_with_nothing_in_common(self) -> None:
+        other = "Run the deploy script with elevated rights"
+        self.assertIsNone(dupcand.find([line(ZSH_A, evidence=ZSH_ERR)], other, [], ZSH_ERR))
+        said = "this is the first typed prompt"  # one prompt, or one result, can prove two lessons
+        rows = [line("Name the namespace of a pod", "pods", said)]
+        self.assertIsNone(dupcand.find(rows, "Print the pod after the start", ["pods"], said))
 
 
 class Merge(unittest.TestCase):
@@ -112,13 +121,13 @@ class Pairs(unittest.TestCase):
                 line(CLAUDE_B, evidence=CLAUDE_ERR),
             ]
         )
-        self.assertEqual(pitfalldup.pairs(text), [(4, 7), (6, 8)])
+        self.assertEqual(dupcand.pairs(text), [(4, 7), (6, 8)])
 
     def test_real_distinct_lines_have_no_pairs(self) -> None:
         text = "\n".join(
             line(t, evidence=f"evidence number {i}") for i, t in enumerate(REAL_OTHERS)
         )
-        self.assertEqual(pitfalldup.pairs(text), [])
+        self.assertEqual(dupcand.pairs(text), [])
 
 
 def shown_lines(rows: list[str], query: str, limit: int) -> str:

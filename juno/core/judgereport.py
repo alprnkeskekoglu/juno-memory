@@ -72,6 +72,19 @@ def lines(view: Row | None) -> list[str]:
     return [*out, f"- {share_line(view['runs'])}"]
 
 
+def contradicted_line(row: Row) -> str:
+    if row["fixer"]:
+        return f"contradicted in a session, first on the stale fixer's list: {row['rel']}"
+    ref = f"{row['rel']}:{row['line'] or '<line>'}"
+    text = (
+        "contradicted in a session, and the stale fixer has no code to check it against: "
+        f"{ref} · {row['text']}; if it is wrong, correct it with `juno fix {ref}`"
+    )
+    if not row["id"]:
+        return text
+    return text + f"; if it is right, `juno evidence {row['id']} --confirm --evidence E` settles it"
+
+
 def state_lines(view: Row) -> list[str]:
     """What is muted, what would be, and what only a person can narrow or correct."""
     out = [
@@ -89,8 +102,5 @@ def state_lines(view: Row) -> list[str]:
         f"proposed: {r['proposal']}"
         for r in view["topics"]
     ]
-    out += [
-        f"contradicted in a session, first on the stale fixer's list: {rel}"
-        for rel in view["contradicted"]
-    ]
+    out += [contradicted_line(r) for r in view["contradicted"]]
     return [*out, view["precision"]]

@@ -10,6 +10,7 @@ from juno.core import procfmt, procrun, prompts, skillfmt, topics
 from juno.handlers import post_tool_use
 from tests.support.cardcase import CardCase
 from tests.support.hooks import HookCase
+from tests.support.procflows import track
 from tests.test_writegate_cli import Base
 
 STEPS = ["Run make deploy-staging", "Run ./scripts/smoke.sh against staging"]
@@ -129,7 +130,7 @@ class Tracking(Base):
         self, commands: list[tuple[str, str, bool]], sid: str, ev: str = "proc_fired"
     ) -> str:
         ledgerio.append(self.cfg, sid, {"ev": ev, "slug": "deploy"})
-        return procrunio.track(self.cfg, ledgerio.fold(self.cfg, sid), commands)
+        return track(self.cfg, ledgerio.fold(self.cfg, sid), commands)
 
     def skill(self) -> str:
         with open(os.path.join(self.cfg.claude_dir, "skills", "juno-deploy", "SKILL.md")) as handle:
@@ -156,7 +157,7 @@ class Tracking(Base):
     def test_slash_juno_checks_reaches_the_juno_checks_procedure(self) -> None:
         self.put("procedures/juno-deploy.md", proc("user"))
         ledgerio.append(self.cfg, "seg-j-1", {"ev": "proc_used", "slug": "deploy"})  # /juno-deploy
-        procrunio.track(self.cfg, ledgerio.fold(self.cfg, "seg-j-1"), OK)
+        track(self.cfg, ledgerio.fold(self.cfg, "seg-j-1"), OK)
         self.assertEqual(procrunio.load(self.cfg)["juno-deploy"][0]["how"], "skill")
 
     def test_two_failures_mark_review(self) -> None:

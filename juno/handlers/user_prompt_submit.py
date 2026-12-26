@@ -1,7 +1,17 @@
 from typing import Any
 
 from juno import config, hookcore
-from juno.adapters import ledgerio, recall, repos, shadowio, status, store, topicsio, voiceio
+from juno.adapters import (
+    itemgate,
+    ledgerio,
+    recall,
+    repos,
+    shadowio,
+    status,
+    store,
+    topicsio,
+    voiceio,
+)
 from juno.adapters.vaultview import DiskVault
 from juno.core import correctioncue, fold, inject, pinned, prompts, replylang
 from juno.core.ledger import Segment
@@ -106,7 +116,10 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     synthetic = prompts.is_synthetic(prompt)
     if command:
         turn = seg.turns + (not synthetic)  # a typed one is part of the turn recorded below
-        ledgerio.record(cfg, seg, {"ev": "skill", "name": command, "by": "user", "turn": turn})
+        call = {"ev": "skill", "name": command, "by": "user", "turn": turn}
+        if prompts.expanded_command(prompt):  # Claude Code knows it; a typed `/word` may be prose
+            call["known"] = True
+        ledgerio.record(cfg, seg, call)
     if synthetic:
         status.update(cfg, seg)
         head = "\n\n".join(t for t in (pins, drift) if t)
@@ -148,6 +161,9 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     )  # fmt: skip
     left = budget - len(delivered) - len(topic_text) - 4
     recalled = recall.block(cfg, typed, left) if main_session(payload) else ""
+    topicsio.failing_open(
+        cfg, "note_recall", lambda: itemgate.note_recall(cfg, sid, recalled), None
+    )
     status.update(cfg, seg)
     shadowio.observe(cfg, seg, view, typed, own, nosave, tickets, before, delivered)
     parts = (pins, drift, notice, cue, voice, delivered, topic_text, recalled)

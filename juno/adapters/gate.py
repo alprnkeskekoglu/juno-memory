@@ -67,6 +67,7 @@ def anchor(
     if len(text) >= cfg.get_int("caps", "quote_min_chars"):
         for pid, source in seg.quote_sources():
             if folded in fold.fold(source, preset):
+                seg.quoted[pid] = text  # the excerpt behind the line keeps this sentence (14.6)
                 return f"user {pid}"
     if user_only:
         short = len(text) < cfg.get_int("caps", "quote_min_chars")

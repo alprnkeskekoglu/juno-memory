@@ -5,10 +5,11 @@ The session-end run answers one word per item it saw injected: `used`, `not_rele
 (`fingerprint`), so an edit starts them again. The limits are starting values, not measured."""
 
 import hashlib
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
-from juno.core import topics, vaultfmt
+from juno.core import fold, linekey, topics, vaultfmt
 
 USED, NOT_RELEVANT, CONTRADICTED = VERDICTS = ("used", "not_relevant", "contradicted")
 SHOWN = "shown"  # a session's mark on an item while it has no judgement
@@ -20,6 +21,9 @@ MUTE_NOT_RELEVANT = 20
 MUTE_SESSIONS = 5
 MAX_ITEMS = 12
 ITEM_CHARS = 120
+TITLE_CHARS = 40  # of a knowledge title in front of the lines that were shown
+READ_CHARS = 40  # of a line that must stand in the list for the judge to have read it
+FLAG_DAYS = 90
 SIDS_KEPT = 60
 # The judge's part of the card prompt stays under a tenth of it (measured in tests): 8% of the
 # fixed prompt text (about 11,000 characters with an empty vault) and the digest.
@@ -28,6 +32,16 @@ PROMPT_FIXED = 11000
 MIN_LABELS = 50
 MIN_PRECISION = 0.9
 RUN_PREFIX = "mute-"
+
+# What a user types to label a judgement. "not used" is no verdict: it may mean either of two.
+SAID_RE = re.compile(
+    r"(?<![a-z0-9])(?:(?P<id>j[0-9a-f]{6})(?![a-z0-9])"
+    r"|(?P<unclear>(?:not|never|isn't|wasn't|un)[\s-]*(?:\w+\s+)?(?:used|contradicted)"
+    r"|kullanilma\w*|(?:used|relevant|kullanildi|ilgisiz|alakasiz)\s+degil)"
+    r"|(?P<not_relevant>(?:not|isn't|wasn't)[\s_-]+relevant|irrelevant|ilgisiz|alakasiz)"
+    r"|(?P<used>used|kullanildi)|(?P<contradicted>contradicted|celisti|celisiyor))(?![a-z])"
+)
+CLAUSE_RE = re.compile(r"[;\n]+|\.(?=\s|$)")
 
 INSTRUCTION = (
     '- "judgements": an object {"<id>": "<word>"} for the "Injected notes" of the vault state, '
@@ -71,6 +85,19 @@ def headline(entry: topics.Entry, body: str) -> str:
     return "; ".join(x for x in lines if x)
 
 
+def shown_text(title: str, lines: Sequence[str]) -> tuple[str, list[str]]:
+    """What the judge reads of a knowledge block: a short title and the lines the session saw.
+    Also the lines that stand in the list far enough to be read, since its text is cut."""
+    head = title if len(title) <= TITLE_CHARS else title[: TITLE_CHARS - 1] + "…"
+    text, read = head, []
+    for line in lines:
+        said = linekey.statement(line) if line.startswith("- ") else line.lstrip("# ")
+        if len(text) + 2 + min(len(said), READ_CHARS) <= ITEM_CHARS:
+            read.append(line)
+        text += f"; {said}"
+    return text, read
+
+
 def room(digest: str) -> int:
     return int(PROMPT_SHARE * (PROMPT_FIXED + len(digest))) - len(INSTRUCTION) - len(HEAD) - 3
 
@@ -97,13 +124,15 @@ def judged(entry: Mapping[str, Any]) -> int:
     return sum(int(entry.get(v) or 0) for v in VERDICTS)
 
 
-def note(entry: dict[str, Any], sid8: str, verdict: str, now: float) -> bool:
+def note(entry: dict[str, Any], sid8: str, verdict: str, now: float, asked: bool = True) -> bool:
     """Count one session for an item, once: later runs of the same session change nothing.
-    `verdict` is "" for an item without a judgement. True when a judgement counted."""
+    `verdict` is "" for an item without a judgement. An item the prompt had no room for (`asked`
+    false) is noted but not counted: the limits are over sessions the judge was asked about.
+    True when a judgement counted."""
     sids = entry["sids"]
     if sid8 in sids:
         return False
-    entry["shown"] += 1
+    entry["shown"] += asked
     entry["t"] = now
     sids[sid8] = verdict or SHOWN
     for old in list(sids)[:-SIDS_KEPT]:
@@ -138,6 +167,34 @@ def counts(entry: Mapping[str, Any]) -> str:
 
 def judgement_id(sid8: str, name: str) -> str:
     return "j" + hashlib.sha256(f"{sid8}:{name}".encode()).hexdigest()[:6]
+
+
+def typed_labels(text: str) -> dict[str, str]:
+    """Judgement id -> the verdict a typed text gives it. The word must stand with the id: after
+    it (`j1 used, j2 and j3 not relevant`) or, when the clause starts with the word, before it
+    (`used: j1, j2`). A clause that leaves a word without an id, or an id without a word,
+    says nothing: it can be read in two ways. The last word on an id counts."""
+    found: dict[str, str] = {}
+    for clause in CLAUSE_RE.split(fold.nfc(text)):
+        said = [(str(m.lastgroup), m["id"]) for m in SAID_RE.finditer(fold.fold(clause, "tr"))]
+        if not said:
+            continue
+        words = [kind for kind, _ in said if kind != "id"]
+        if said[0][0] != "id":
+            said.reverse()
+        pairs: dict[str, str] = {}
+        waiting: list[str] = []
+        used = 0
+        for kind, item_id in said:
+            if kind == "id":
+                waiting.append(item_id)
+            elif waiting:
+                pairs |= dict.fromkeys(waiting, kind)
+                waiting = []
+                used += 1
+        if used == len(words) and not waiting:
+            found |= pairs
+    return {i: word for i, word in found.items() if word in VERDICTS}
 
 
 def precision(labels: Mapping[str, Mapping[str, Any]], verdict: str) -> tuple[int, int]:

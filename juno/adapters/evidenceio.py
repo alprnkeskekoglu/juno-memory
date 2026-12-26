@@ -2,24 +2,26 @@
 excerpts per write id, `evidence-doubts.json` the doubtful lines. The vault never holds either.
 
 `gate.commit` calls `follow` after every write, so an excerpt goes where its line goes: a changed
-or merged line inherits it, a forgotten one archives it, an undo brings it back."""
+or merged line inherits it, a forgotten one archives it, an undo brings it back. The doubtful
+marks follow their lines the same way. Both name a line by its file and its `linekey.key`: two
+files may hold the same sentence."""
 
 import contextlib
 import json
 import os
 import time
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from juno import config
 from juno.adapters import fs, ledgerio, store, usageio, writelog
-from juno.core import evidence, linekey, sessionkey, writegate
+from juno.core import doubt, evidence, linekey, sessionkey, writegate
 from juno.core.ledger import Segment
 
 FILE = "evidence.json"
 DOUBTS_FILE = "evidence-doubts.json"
 LOCK_FILE = "evidence.lock"
-LOCK_SECONDS = 2.0
+LOCK_SECONDS = 0.5  # a write waits this long, then logs one line and keeps no excerpt
 TAIL_BYTES = 2 * 1024 * 1024  # of the transcript a write looks at
 RUNS_KEPT = 400
 SAID = ("pitfall", "knowledge", "project", "fix", "merge")  # verbs whose text a session vouches for
@@ -39,9 +41,36 @@ def writes(cfg: config.Config) -> dict[str, Entry]:
     return {w: e for w, e in found.items() if isinstance(e.get("lines"), dict)}
 
 
+def spot(rel: str, k: str) -> str:
+    """The name of a mark: the line and its file."""
+    return f"{k}:{rel}"
+
+
 def doubts(cfg: config.Config) -> dict[str, Entry]:
-    """Line key -> `{id, rel, reasons, t}`, or `{confirmed}` after the user confirmed the line."""
+    """`spot` -> `{id, rel, reasons, t}`, or `{confirmed, rel}` after the user confirmed the line;
+    with `by` (the write that took the line away) the mark waits for an undo."""
     return load(cfg, DOUBTS_FILE, "lines")
+
+
+def reasons_of(marks: Mapping[str, Entry], rel: object, k: str) -> list[str]:
+    entry = marks.get(spot(str(rel), k)) or {}
+    return [] if entry.get("by") else [str(r) for r in entry.get("reasons") or ()]
+
+
+def live_doubts(cfg: config.Config) -> dict[str, Entry]:
+    """The marks whose line is in the vault now, for counts and lists."""
+    marks = {s: d for s, d in doubts(cfg).items() if d.get("reasons") and not d.get("by")}
+    held = keys_now(cfg, {str(d.get("rel")) for d in marks.values()})
+    return {s: d for s, d in marks.items() if s in held}
+
+
+def keys_now(cfg: config.Config, rels: Collection[str]) -> set[str]:
+    return {
+        spot(rel, k)
+        for rel in rels
+        if evidence.tracked(rel) and (path := store.vault_file(cfg, rel))
+        for k in evidence.lines_of(store.read_text(path))
+    }
 
 
 def save(cfg: config.Config, name: str, key: str, rows: dict[str, Entry]) -> None:
@@ -96,14 +125,18 @@ def excerpt_of(cfg: config.Config, seg: Segment, line: str, proof: str) -> Entry
     if at is not None:
         found = evidence.run_excerpt(runs[at], prefixes, home)
         return {"text": found} | ({"failed": True} if runs[at].failed else {})
-    folded = " ".join(text.casefold().split())
+    preset = cfg.get_str("language", "preset")
     for source_pid, typed in sources:
-        flat = " ".join(typed.casefold().split())
-        if (len(folded) >= 8 and folded in flat) or (not text and pid and pid[1] == source_pid):
-            return {"text": evidence.words_excerpt(typed, text, prefixes, home)}
-    if not text:
-        return None
-    return {"text": evidence.clip(evidence.clean(text, prefixes, home), evidence.EXCERPT_CHARS)}
+        mine = pid is not None and pid[1] == source_pid
+        if text and not (len(text) >= 8 and evidence.supporting(typed, text)):
+            continue
+        if not text and not mine:
+            continue
+        quote = text or seg.quoted.get(source_pid) or evidence.closest(typed, line, preset)
+        words = evidence.words_excerpt(typed, quote, prefixes, home)
+        return {"text": words} if words else None
+    found = evidence.given(text, prefixes, home) if text else ""
+    return {"text": found} if found else None
 
 
 def vouched(seg: Segment, verb: str, extra: dict[str, Any], proof: str) -> bool:
@@ -138,19 +171,20 @@ def follow(
     if not gone and not changed and not undone:
         return
     fresh = {k: excerpt_of(cfg, seg, after[k], proof) for k in changed} if vouch else {}
-    now = round(time.time(), 3)
+    now, link = round(time.time(), 3), str(extra.get("link") or "")
     with locked(cfg):
         rows = writes(cfg)
         if undone:
             undo(rows, wid, undone)
             save(cfg, FILE, "writes", rows)
+            undo_doubts(cfg, rel, wid, undone, gone)
             return
         parents = ancestry(old, new, verb)
         inherited = {
-            k: [x for p in {k, *parents.get(k, ())} for x in held(rows, p, str(extra.get("link")))]
+            k: [x for p in {k, *parents.get(k, ())} for x in held(rows, rel, p, link)]
             for k in changed
         }
-        archive(rows, gone, wid)
+        archive(rows, rel, gone, wid)
         lines: dict[str, Entry] = {}
         for k in changed:
             item = fresh.get(k)
@@ -160,12 +194,13 @@ def follow(
             kept = evidence.merged([*inherited[k], own])
             if kept:
                 text = evidence.clip(linekey.statement(after[k]), evidence.TEXT_CHARS)
-                archive(rows, [k], wid)  # the newer write carries the line from here on
+                archive(rows, rel, [k], wid)  # the newer write carries the line from here on
                 lines[k] = {"text": text, "excerpts": kept}
         if lines:
             rows[wid] = {"t": now, "sid8": seg.seg8, "rel": rel, "lines": lines}
         save(cfg, FILE, "writes", rows)
-        carry_doubts(cfg, rel, changed, parents, vouch and extra.get("actor") == "job:card")
+        reworded = parents if vouch and extra.get("actor") == "job:card" else {}
+        carry_doubts(cfg, rel, wid, link, gone, changed, reworded, lines)
         if vouch:
             newer(cfg, rows, rel, [after[k] for k in changed if k not in before], after)
 
@@ -184,20 +219,25 @@ def ancestry(old: str, new: str, verb: str) -> dict[str, set[str]]:
     return found
 
 
-def held(rows: dict[str, Entry], k: str, link: str) -> list[list[Entry]]:
-    """The excerpts of a live line, or of one the linked write just took out of another file."""
+def held(rows: dict[str, Entry], rel: str, k: str, link: str) -> list[list[Entry]]:
+    """The excerpts of a live line of `rel`, or of one the linked write just took out of another
+    file."""
     out = []
     for entry in rows.values():
         line = entry["lines"].get(k)
-        if isinstance(line, dict) and line.get("by") in (None, link):
+        if not isinstance(line, dict):
+            continue
+        by = line.get("by")
+        if (not by and entry.get("rel") == rel) or (link and by == link):
             out.append([x for x in line.get("excerpts") or [] if isinstance(x, dict)])
     return out
 
 
-def archive(rows: dict[str, Entry], gone: Iterable[str], wid: str) -> None:
+def archive(rows: dict[str, Entry], rel: str, gone: Iterable[str], wid: str) -> None:
     for k in gone:
         for entry in rows.values():
-            if isinstance(line := entry["lines"].get(k), dict) and not line.get("by"):
+            line = entry["lines"].get(k)
+            if entry.get("rel") == rel and isinstance(line, dict) and not line.get("by"):
                 line["by"] = wid
 
 
@@ -213,53 +253,91 @@ def undo(rows: dict[str, Entry], wid: str, undone: str) -> None:
 
 
 def carry_doubts(
-    cfg: config.Config, rel: str, changed: list[str], parents: dict[str, set[str]], job: bool
+    cfg: config.Config,
+    rel: str,
+    wid: str,
+    link: str,
+    gone: Collection[str],
+    changed: Collection[str],
+    reworded: Mapping[str, Collection[str]],
+    kept: Collection[str],
 ) -> None:
-    """A moved line keeps its mark in the new file, and a rewording by the card run does not clear
-    one; a correction by the user or the stale fixer does."""
+    """A mark goes with its line. A line moved here by the linked write keeps its mark, and so
+    does one the card run worded anew (`reworded`: key -> the keys it replaced); a correction by
+    the user or the stale fixer ends it. `kept`: the lines whose excerpts `wid` holds now."""
     marks = doubts(cfg)
-    touched = False
+    before = json.dumps(marks, sort_keys=True)
     for k in changed:
-        source = marks.get(k) or next(
-            (marks[p] for p in sorted(parents.get(k, ())) if job and p in marks), None
-        )
-        if source and source.get("reasons") and (k not in marks or source.get("rel") != rel):
-            marks[k] = {**source, "rel": rel}
-            touched = True
-    if touched:
+        here = marks.get(spot(rel, k))
+        if here and here.get("by"):
+            del marks[spot(rel, k)]  # learned again: the old mark says nothing about it
+            here = None
+        moved = [d for s, d in marks.items() if link and d.get("by") == link and s[:16] == k]
+        old = [d for p in sorted(reworded.get(k, ())) if (d := marks.get(spot(rel, p)))]
+        source = next((d for d in [*moved, *old] if d.get("reasons")), None)
+        if source and not here:
+            entry = {x: v for x, v in source.items() if x != "by"} | {"rel": rel}
+            marks[spot(rel, k)] = entry | ({"id": wid} if k in kept else {})
+    for k in gone:
+        if (left := marks.get(spot(rel, k))) and not left.get("by"):
+            left["by"] = wid
+    if json.dumps(marks, sort_keys=True) != before:
         save(cfg, DOUBTS_FILE, "lines", marks)
 
 
-def id_of(cfg: config.Config, rows: dict[str, Entry], k: str) -> str:
-    """The write that a line comes from: by its excerpt, else by the write log."""
-    live = [w for w, e in rows.items() if k in e["lines"] and not e["lines"][k].get("by")]
+def undo_doubts(cfg: config.Config, rel: str, wid: str, undone: str, gone: Iterable[str]) -> None:
+    marks = doubts(cfg)
+    back = [d for d in marks.values() if d.get("by") == undone]
+    away = [d for k in gone if (d := marks.get(spot(rel, k))) and not d.get("by")]
+    for entry in back:
+        del entry["by"]
+    for entry in away:
+        entry["by"] = wid
+    if back or away:
+        save(cfg, DOUBTS_FILE, "lines", marks)
+
+
+def id_of(cfg: config.Config, rows: dict[str, Entry], rel: str, k: str) -> str:
+    """The write that a line comes from: by its excerpt, else by the write log, where a write to
+    another file counts when none to `rel` added it (the line was moved by hand)."""
+    live = [
+        w
+        for w, e in rows.items()
+        if e.get("rel") == rel and k in e["lines"] and not e["lines"][k].get("by")
+    ]
     if live:
         return max(live, key=lambda w: float(rows[w].get("t") or 0))
+    elsewhere = ""
     for rec in reversed(writelog.read(cfg)):
         if rec.get("verb") == "undo" or not evidence.tracked(str(rec.get("file"))):
             continue
+        if elsewhere and rec.get("file") != rel:
+            continue
         for hunk in writegate.decode(rec.get("hunks")):
             if k in evidence.lines_of("\n".join(hunk.new)):
-                return str(rec.get("id"))
-    return ""
+                if rec.get("file") == rel:
+                    return str(rec.get("id"))
+                elsewhere = str(rec.get("id"))
+    return elsewhere
 
 
 def mark(
     cfg: config.Config, rows: dict[str, Entry], rel: str, k: str, reason: str, again: bool = True
 ) -> bool:
-    """Call the line with the key `k` doubtful. A profile line is not marked: packs inject it
-    without a suffix. `again`: also after the user confirmed it, because this is news."""
+    """Call the line of `rel` with the key `k` doubtful. A profile line is not marked: packs
+    inject it without a suffix. `again`: also after the user confirmed it, because this is news."""
     if rel.startswith("projects/"):
         return False
     marks = doubts(cfg)
-    entry = marks.get(k) or {}
+    entry = marks.get(spot(rel, k)) or {}
+    entry = {} if entry.get("by") else entry
     if reason in (entry.get("reasons") or ()) or (entry.get("confirmed") and not again):
         return False
-    wid = str(entry.get("id") or "") or id_of(cfg, rows, k)
+    wid = str(entry.get("id") or "") or id_of(cfg, rows, rel, k)
     if not wid:
         return False
     reasons = [*(entry.get("reasons") or ()), reason]
-    marks[k] = {"id": wid, "rel": rel, "reasons": reasons, "t": round(time.time(), 3)}
+    marks[spot(rel, k)] = {"id": wid, "rel": rel, "reasons": reasons, "t": round(time.time(), 3)}
     save(cfg, DOUBTS_FILE, "lines", marks)
     return True
 
@@ -267,12 +345,12 @@ def mark(
 def newer(
     cfg: config.Config, rows: dict[str, Entry], rel: str, added: list[str], after: dict[str, str]
 ) -> None:
-    preset, stop = cfg.get_str("language", "preset"), cfg.language_list("stopwords")
+    preset = cfg.get_str("language", "preset")
     fresh = {linekey.key(x) for x in added}
     for line in added:
         for k, other in after.items():
-            if k not in fresh and evidence.disputes(
-                linekey.statement(line), linekey.statement(other), preset, stop
+            if k not in fresh and doubt.disputes(
+                linekey.statement(line), linekey.statement(other), preset
             ):
                 mark(cfg, rows, rel, k, evidence.NEWER)
 
@@ -286,38 +364,44 @@ def settle(cfg: config.Config, seg: Segment) -> None:
     if not mine:
         return
     said = typed_after(cfg, seg.sid)
-    preset, stop = cfg.get_str("language", "preset"), cfg.language_list("stopwords")
-    prefixes, home = cfg.privacy_prefixes(), os.path.expanduser("~")
-    runs: list[evidence.Run] | None = None
-    from juno.core import digest, fold
-
-    cues = cfg.language_list("user_cues")
-    with locked(cfg):
+    preset, cues = cfg.get_str("language", "preset"), cfg.language_list("correction_cues")
+    found: list[tuple[str, str, bool, bool | None]] = []  # rel, key, denied, still failing
+    for wid, entry in mine.items():
+        for k, line in entry["lines"].items():
+            if not line.get("by"):
+                text = str(line.get("text"))
+                denied = any(doubt.denies(p, text, cues, preset) for p in said.get(wid, ()))
+                found.append((str(entry["rel"]), k, denied, failing(cfg, seg, wid, line)))
+    with locked(cfg):  # the transcript was read before: a verb waits for this lock
         rows = writes(cfg)
-        for wid, entry in mine.items():
-            for k, line in entry["lines"].items():
-                if line.get("by"):
-                    continue
-                text, own = str(line.get("text")), line.get("excerpts") or []
-                about = evidence.words(text, preset, stop)
-                if any(
-                    fold.has_cue(p, cues, preset)
-                    and len(about & evidence.words(p, preset, stop)) >= 2
-                    for p in said.get(wid, ())
-                ):
-                    mark(cfg, rows, entry["rel"], k, evidence.CORRECTED, again=False)
-                broke = [x["text"] for x in own if x.get("failed") and x.get("id") == wid]
-                if not broke:
-                    continue
-                runs = runs_of(seg, whole=True) if runs is None else runs
-                shown = [evidence.run_excerpt(r, prefixes, home) if r.failed else "" for r in runs]
-                at = [i for i, x in enumerate(shown) if x == broke[-1]]
-                if not at or digest.DENIAL_RE.search(runs[at[-1]].output[:300]):
-                    continue  # a refused call is no failure that a later one resolves
-                if evidence.unresolved(runs, at[-1]):
-                    mark(cfg, rows, entry["rel"], k, evidence.UNRESOLVED, again=False)
-                else:
-                    clear(cfg, [k], evidence.UNRESOLVED)
+        for rel, k, denied, broken in found:
+            if denied:
+                mark(cfg, rows, rel, k, evidence.CORRECTED, again=False)
+            if broken:
+                mark(cfg, rows, rel, k, evidence.UNRESOLVED, again=False)
+            elif broken is False:
+                clear(cfg, [spot(rel, k)], evidence.UNRESOLVED)
+
+
+def failing(cfg: config.Config, seg: Segment, wid: str, line: Entry) -> bool | None:
+    """Whether the failure the line was learned from stands at the end of the session; None when
+    it came from no failure, or from a refused call: no later run resolves that."""
+    from juno.core import digest
+
+    own = line.get("excerpts") or []
+    broke = [x["text"] for x in own if x.get("failed") and x.get("id") == wid]
+    if not broke:
+        return None
+    prefixes, home = cfg.privacy_prefixes(), os.path.expanduser("~")
+    runs = runs_of(seg, whole=True)
+    at = [
+        i
+        for i, r in enumerate(runs)
+        if r.failed and evidence.run_excerpt(r, prefixes, home) == broke[-1]
+    ]
+    if not at or digest.DENIAL_RE.search(runs[at[-1]].output[:300]):
+        return None
+    return evidence.unresolved(runs, at[-1], str(line.get("text")), cfg.language_list("stopwords"))
 
 
 def typed_after(cfg: config.Config, sid: str) -> dict[str, list[str]]:
@@ -341,7 +425,7 @@ def typed_after(cfg: config.Config, sid: str) -> dict[str, list[str]]:
 
 def disputed(cfg: config.Config, rel: str, shown: Collection[str]) -> None:
     """The session-end judge saw these injected lines of `rel` contradicted (#125)."""
-    if not cfg.get_bool("evidence", "store"):
+    if not shown or not cfg.get_bool("evidence", "store"):
         return
     with locked(cfg):
         rows = writes(cfg)
@@ -349,21 +433,22 @@ def disputed(cfg: config.Config, rel: str, shown: Collection[str]) -> None:
             mark(cfg, rows, rel, linekey.key(line), evidence.CONTRADICTED)
 
 
-def clear(cfg: config.Config, keys: Collection[str], reason: str = "") -> int:
+def clear(cfg: config.Config, spots: Collection[str], reason: str = "") -> int:
     """Take the mark (or one reason of it) off lines. The caller holds the lock."""
     marks = doubts(cfg)
     done = 0
-    for k in keys:
-        reasons = marks.get(k, {}).get("reasons") or []
+    for s in spots:
+        entry = marks.get(s) or {}
+        reasons = [] if entry.get("by") else entry.get("reasons") or []
         if not reasons or (reason and reason not in reasons):
             continue
         left = [r for r in reasons if reason and r != reason]
         if left:
-            marks[k]["reasons"] = left
+            entry["reasons"] = left
         elif reason:
-            del marks[k]
+            del marks[s]
         else:
-            marks[k] = {"confirmed": round(time.time(), 3), "rel": marks[k].get("rel")}
+            marks[s] = {"confirmed": round(time.time(), 3), "rel": entry.get("rel")}
         done += not left
     if done or reason:
         save(cfg, DOUBTS_FILE, "lines", marks)
@@ -372,17 +457,17 @@ def clear(cfg: config.Config, keys: Collection[str], reason: str = "") -> int:
 
 def confirm(cfg: config.Config, wid: str) -> int:
     with locked(cfg):
-        return clear(cfg, [k for k, d in doubts(cfg).items() if d.get("id") == wid])
+        return clear(cfg, [s for s, d in doubts(cfg).items() if d.get("id") == wid])
 
 
-def supported(cfg: config.Config, lines: Collection[str]) -> int:
-    """The stale fixer found these lines true in the repo's default branch."""
+def supported(cfg: config.Config, rel: str, lines: Collection[str]) -> int:
+    """The stale fixer found these lines of `rel` true in the repo's default branch."""
     marks = doubts(cfg)
-    keys = [k for x in lines if (k := linekey.key(x)) in marks]
-    if not keys:
+    spots = [s for x in lines if (s := spot(rel, linekey.key(x))) in marks]
+    if not spots:
         return 0
     with locked(cfg):
-        return clear(cfg, keys)
+        return clear(cfg, spots)
 
 
 def suffixes(cfg: config.Config) -> dict[str, dict[str, str]]:
@@ -390,9 +475,10 @@ def suffixes(cfg: config.Config) -> dict[str, dict[str, str]]:
     `[evidence] suffix` is on."""
     found: dict[str, dict[str, str]] = {}
     if cfg.get_bool("evidence", "suffix"):
-        for k, d in doubts(cfg).items():
-            if d.get("reasons") and writegate.WRITE_ID_RE.match(str(d.get("id"))):
-                found.setdefault(str(d.get("rel")), {})[k] = linekey.suffix(str(d["id"]))
+        for s, d in doubts(cfg).items():
+            wid = str(d.get("id"))
+            if d.get("reasons") and not d.get("by") and writegate.WRITE_ID_RE.match(wid):
+                found.setdefault(str(d.get("rel")), {})[s[:16]] = linekey.suffix(wid)
     return found
 
 
@@ -411,15 +497,30 @@ def rate(cfg: config.Config, now: float) -> tuple[int, int]:
 
 
 def prune(cfg: config.Config, now: float) -> None:
-    """Drop entries whose lines all left the vault more than `[retention] evidence_days` ago."""
+    """Drop the excerpts and marks of lines that left the vault, once they are older than
+    `[retention] evidence_days`. A line edited away by hand counts as gone too."""
+    if not os.path.isdir(cfg.vault):
+        return  # a vault that is not mounted holds no line, and lost none
     cutoff = now - cfg.get_int("retention", "evidence_days") * 86400
+
+    def old(entry: Entry) -> bool:
+        return float(entry.get("t") or entry.get("confirmed") or 0) < cutoff
+
     with locked(cfg):
-        rows = writes(cfg)
+        rows, marks = writes(cfg), doubts(cfg)
+        rels = {str(e.get("rel")) for e in (*rows.values(), *marks.values()) if old(e)}
+        here = keys_now(cfg, rels) if rels else set()
         kept = {
             w: e
             for w, e in rows.items()
-            if float(e.get("t") or 0) >= cutoff
-            or any(isinstance(x, dict) and not x.get("by") for x in e["lines"].values())
+            if not old(e)
+            or any(
+                isinstance(x, dict) and not x.get("by") and spot(str(e.get("rel")), k) in here
+                for k, x in e["lines"].items()
+            )
         }
         if len(kept) != len(rows):
             save(cfg, FILE, "writes", kept)
+        left = {s: d for s, d in marks.items() if not old(d) or (s in here and not d.get("by"))}
+        if len(left) != len(marks):
+            save(cfg, DOUBTS_FILE, "lines", left)

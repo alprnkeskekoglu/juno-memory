@@ -104,11 +104,11 @@ BUILTIN_COMMANDS = frozenset(
 ROOT_DIRS = frozenset(
     "tmp var usr etc bin sbin opt home dev proc sys lib root srv mnt private".split()
 )
-SKILL_NAME_RE = re.compile(r"[A-Za-z][\w:-]{0,79}")
-TYPED_COMMAND_RE = re.compile(
-    r"^\s*/([A-Za-z][\w:-]{0,79})(?=\s|$)"
-    r"|<command-name>\s*/?([A-Za-z][\w:-]{0,79})\s*</command-name>"
-)
+# `apps/web:run-review` is a folder's own skill; only there does a name hold a `/`.
+SKILL_NAME_RE = re.compile(r"(?=.{1,80}\Z)(?:\w[\w.-]*(?:/\w[\w.-]*)*:)?\w[\w.:-]*")
+EXPANDED_RE = re.compile(r"<command-name>\s*/?(\w[\w:./-]{0,79})\s*</command-name>")
+# Typed, a `/` or `.` needs the `:` of a folder's or plugin's skill: `/usr/bin` is a path.
+TYPED_COMMAND_RE = re.compile(r"^\s*/((?:\w[\w./-]*:)?[A-Za-z][\w:-]*)(?=\s|$)")
 
 
 def skill_name(raw: object) -> str:
@@ -120,9 +120,20 @@ def skill_name(raw: object) -> str:
 def typed_command(prompt: object) -> str:
     """The skill or custom command the user typed (`/name ...`, raw or in the slash-command
     wrapper), or `""`; not a command Claude Code answers itself, nor a path such as `/tmp`."""
-    found = TYPED_COMMAND_RE.search(prompt[:2000]) if isinstance(prompt, str) else None
-    name = (found.group(1) or found.group(2)) if found else ""
+    if not isinstance(prompt, str):
+        return ""
+    if name := expanded_command(prompt):
+        return name
+    found = TYPED_COMMAND_RE.search(prompt[:2000])
+    name = found.group(1)[:80] if found else ""
     return "" if name.casefold() in BUILTIN_COMMANDS | ROOT_DIRS else name
+
+
+def expanded_command(prompt: str) -> str:
+    """The command in the wrapper Claude Code puts around one it knows, or `""`."""
+    found = EXPANDED_RE.search(prompt[:2000])
+    name = found.group(1) if found else ""
+    return "" if name.casefold() in BUILTIN_COMMANDS else name
 
 
 LEARN_RE = re.compile(

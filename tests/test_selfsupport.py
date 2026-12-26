@@ -130,8 +130,12 @@ class Learner(CardCase):
     def rows(self) -> list[str]:
         return [x for x in self.read("self/values.md").splitlines() if x.startswith("- ")]
 
+    def seed(self) -> None:
+        """A line that another segment wrote: `seen` counts segments."""
+        self.write("self/values.md", f"# Values\n\n{line(TEXT, '2026-11-01')}\n")
+
     def test_near_duplicate_bumps_instead_of_dropping(self) -> None:
-        self.learn({"self": [self.entry(TEXT, Q1)]}, Q1)
+        self.seed()
         out = self.learn({"self": [self.entry(TEXT2, Q2)]}, Q2)
         self.assertEqual(out["dropped"], {})
         rows = self.rows()
@@ -168,7 +172,7 @@ class Learner(CardCase):
         self.assertIn('self line already says, in any words, add "same_as"', text)
 
     def test_supports_bumps_the_named_line_in_its_own_file(self) -> None:
-        self.learn({"self": [self.entry(TEXT, Q1)]}, Q1)
+        self.seed()
         item = {"file": "decisions", "supports": TEXT.lower(), "quote": Q2}
         out = self.learn({"self": [item]}, Q2)
         self.assertEqual((out["written"], out["dropped"]), (["values"], {}))
@@ -209,9 +213,12 @@ class Cli(WriteCase):
     def test_near_duplicate_bumps(self) -> None:
         self.prompt(Q1, "pid00002")
         self.prompt(Q2, "pid00003")
-        self.say("--evidence", Q1, TEXT)
+        self.put("self/values.md", f"# Values\n\n{line(TEXT, '2026-11-01')}\n")
         out = self.say("--evidence", Q2, TEXT2)
         self.assertIn("revert with `juno undo", out)
+        again = "we said it before: the small fix first, the refactor after that"
+        self.prompt(again, "pid00004")
+        self.assertIn("nothing written", self.say("--evidence", again, TEXT))  # one per segment
         self.assertEqual(len(self.rows()), 1)
         self.assertEqual(selfmodel.parse(self.rows()[0]).seen, 2)
         self.assertIn(f'"{Q1}"', self.rows()[0])
@@ -256,7 +263,7 @@ class Cli(WriteCase):
     def test_doctor_line(self) -> None:
         self.prompt(Q1, "pid00002")
         self.prompt(Q2, "pid00003")
-        self.say("--evidence", Q1, TEXT)
+        self.put("self/values.md", f"# Values\n\n{line(TEXT, '2026-11-01')}\n")
         self.say("--evidence", Q2, TEXT2)
         _, out = self.juno("doctor", "--json", *self.sb.install_args())
         found = [c for c in json.loads(out)["checks"] if c["name"] == "self"]

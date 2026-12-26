@@ -280,7 +280,7 @@ def process_file(
     ]
     true = [c.text for c in scan.candidates if c.line in {v.line for v in accepted if ok(v)}]
     if true and not row["dry"]:
-        settle_true(cfg, true)
+        settle_true(cfg, scan.rel, true)
     plan = core.plan_file(
         len(scan.candidates),
         accepted,
@@ -326,10 +326,10 @@ def ok(verdict: core.Verdict) -> bool:
     return verdict.verdict == "OK"
 
 
-def settle_true(cfg: config.Config, lines: list[str]) -> None:
+def settle_true(cfg: config.Config, rel: str, lines: list[str]) -> None:
     """The repo supports these lines: a doubtful one among them is confirmed (#129)."""
     try:
-        evidenceio.supported(cfg, lines)
+        evidenceio.supported(cfg, rel, lines)
     except (OSError, TimeoutError) as exc:
         store.log_error(cfg, "evidence.supported", exc)
 

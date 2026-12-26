@@ -43,11 +43,13 @@ def do_label(cfg: config.Config, args: argparse.Namespace) -> int:
     unknown = [i for i in wanted if i not in rows]
     if unknown:
         raise Refused(f"no judgement {', '.join(unknown)}; see `juno judge list`", MISSING)
-    untyped = [i for i in wanted if not write.chosen(cfg, seg, i)]
+    said = [judge.typed_labels(text) for _, text in seg.quote_sources()]
+    untyped = [f"{i}={word}" for i, word in wanted.items() if word not in (s.get(i) for s in said)]
     if untyped:
         raise Refused(
             f"the user did not label {', '.join(untyped)} in this segment: only the user's own "
-            "answer counts, so each id must appear in a prompt they typed or an answer they chose",
+            "answer counts, so each id must stand with its word in a prompt they typed or an "
+            f"answer they chose, as in `{next(iter(wanted))} used` or `... not relevant`",
             EVIDENCE,
         )
     now = time.time()

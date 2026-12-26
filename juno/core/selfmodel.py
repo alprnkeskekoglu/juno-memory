@@ -1,5 +1,5 @@
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -163,16 +163,58 @@ def supersede_text(text: str, old: str, preset: str, today: str) -> str | None:
     return None
 
 
-def record(text: str, line: str, preset: str, today: str, base: str = "") -> tuple[str, str]:
-    """Add a self line, or bump the support of an active near-duplicate. Returns (text, status)."""
-    lines = (text or base).splitlines()
-    live = [i for i in range(len(lines)) if active(i, lines)]
-    found = writegate.duplicate(
-        [writegate.core_text(lines[i]) for i in live], writegate.core_text(line), preset
+OPPOSITES = tuple(
+    (frozenset(a.split()), frozenset(b.split()))
+    for a, b in (
+        ("short shorter brief concise terse", "long longer lengthy detailed verbose"),
+        ("fast faster quick quickly", "slow slower slowly"),
+        ("small smaller", "large larger big bigger"),
+        ("more", "fewer less"),
+        ("always", "never"),
+        ("before", "after"),
+        ("automatic automatically", "manual manually"),
     )
+)
+
+
+def opposed(a: str, b: str, preset: str = "none") -> bool:
+    """Whether one text has a word and the other only its opposite: `short answers` and `long
+    answers` are two wishes, however alike the rest is. A text with both words says neither."""
+    one, two = (set(re.findall(r"\w+", fold.fold(t, preset))) for t in (a, b))
+    return any(
+        (one & x and two & y and not one & y and not two & x)
+        or (one & y and two & x and not one & x and not two & y)
+        for x, y in OPPOSITES
+    )
+
+
+def record(
+    text: str,
+    line: str,
+    preset: str,
+    today: str,
+    base: str = "",
+    counted: Collection[str] = (),
+    apart: Collection[str] = (),
+) -> tuple[str, str]:
+    """Add a self line, or bump the support of an active near-duplicate. Returns (text, status).
+
+    `counted`: the lines this segment added or bumped already; `seen` counts segments, so one of
+    them stays as it is (`same`). `apart`: the lines said to be different from this one."""
+    lines = (text or base).splitlines()
+    new = writegate.core_text(line)
+    live = [
+        i
+        for i in range(len(lines))
+        if active(i, lines)
+        and (have := writegate.core_text(lines[i])) not in apart
+        and not opposed(have, new, preset)
+    ]
+    found = writegate.duplicate([writegate.core_text(lines[i]) for i in live], new, preset)
     if found:
         at = live[found[0]]
-        if parse(lines[at]).quote == parse(line).quote:
+        known = writegate.core_text(lines[at]) in counted
+        if known or parse(lines[at]).quote == parse(line).quote:
             return text, "same"
         lines[at] = bump(lines[at], today)
         return writegate.join(lines), "bumped"

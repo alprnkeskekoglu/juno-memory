@@ -3,10 +3,18 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from juno.core import fold, linekey, pitfallfmt, procblock, trigshape, vaultfmt
+from juno.core import (
+    fold,
+    knowblock,
+    linekey,
+    patterns,
+    pitfallfmt,
+    procblock,
+    trigshape,
+    vaultfmt,
+)
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
-from juno.core.knowblock import FILE_CHARS, KNOWLEDGE_CHARS
 from juno.core.knowblock import SUMMARY_LINES as SUMMARY_LINES
 from juno.core.knowblock import knowledge_block as knowledge_block
 from juno.core.procblock import PROCEDURE_BLOCK_CHARS as PROCEDURE_BLOCK_CHARS
@@ -206,7 +214,9 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
     for relpath, text in files:
         if relpath == PITFALLS_FILE:
             for found in pitfall_lines(text, preset):
-                if found["triggers"] or found["error"] or found["guard"]:
+                # A pattern that may not run counts as absent; `juno doctor` names it.
+                error, guard = patterns.usable(found["error"]), patterns.usable(found["guard"])
+                if found["triggers"] or error or guard:
                     entries.append(
                         [
                             pitfall_name(found["text"], preset),
@@ -214,8 +224,8 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
                             found["triggers"],
                             found["text"],
                             found["evidence"],
-                            found["error"],
-                            found["guard"],
+                            error,
+                            guard,
                         ]
                     )
             continue
@@ -493,7 +503,11 @@ def general_block(
     text = view.read(PITFALLS_FILE)
     if not text or view.hidden(PITFALLS_FILE, text):
         return ""
-    found = [f for f in pitfall_lines(text, preset) if not f["triggers"]]
+    found = [
+        f
+        for f in pitfall_lines(text, preset)
+        if not f["triggers"] and not patterns.usable(f["error"])
+    ]
     ranked = sorted(enumerate(found), key=lambda p: (p[1]["date"], p[0]), reverse=True)
     head = f"[Pitfalls · {PITFALLS_FILE}]"
     lines: list[str] = []
@@ -519,15 +533,19 @@ def render(
     skills: Mapping[str, str] | None = None,
     found: Mapping[str, list[str]] | None = None,
     marks: Mapping[str, Any] | None = None,
+    lines: dict[str, list[str]] | None = None,
 ) -> str:
     """`skills`: procedure slug -> the model-invocable skill that holds its current steps.
     `found`: item name -> the triggers that matched; `marks`: item name -> a suffix its text
-    carries, or line key -> suffix for a knowledge file (`adapters/itemgate`)."""
+    carries, or line key -> suffix for a knowledge file (`adapters/itemgate`). `lines` is filled
+    before the claim: knowledge item -> the keys of the vault lines its block shows."""
     rules: list[str] = []
     notes: list[str] = []
     pitfalls = 0
     files = sum(h[0].startswith(KNOWLEDGE_PREFIX) for h in hits)
-    room = KNOWLEDGE_CHARS  # for all knowledge files of the call; one leaves its rest to the next
+    room = (
+        knowblock.KNOWLEDGE_CHARS
+    )  # for all knowledge files of the call; one leaves its rest to the next
     for hit in hits:
         name, relpath = hit[0], hit[1]
         if len(hit) > 3 and pitfalls >= PITFALL_CAP:
@@ -545,9 +563,11 @@ def render(
         else:
             fired = (found or {}).get(name, ())
             doubts = (marks or {}).get(name)
-            share = min(budget - used, max(FILE_CHARS, room // max(files, 1)))
-            block = knowledge_block(view, relpath, fired, doubts, budget=share)
+            share = min(budget - used, max(knowblock.FILE_CHARS, room // max(files, 1)))
+            block, keys = knowblock.block(view, relpath, fired, doubts, budget=share)
             files -= 1
+            if lines is not None:
+                lines[name] = keys
         if block and len(hit) > 3 and (marks or {}).get(name):
             block += f" ({(marks or {})[name]})"
         label = RULES_LABEL if is_topic else CONTEXT_LABEL

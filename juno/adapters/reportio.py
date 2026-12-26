@@ -66,7 +66,7 @@ def pitfall_repeats(cfg: config.Config, start: float, end: float) -> list[dict[s
     sessions: dict[str, set[str]] = {}
     for name in names:
         sid, _, rest = name.partition(".")
-        marker = rest.partition(".")[2]
+        marker = rest.partition(".")[2].removeprefix("fail-")  # shown with a failed call (#126)
         try:
             stamp = os.path.getmtime(os.path.join(directory, name))
         except OSError:
@@ -178,7 +178,7 @@ def judge_view(cfg: config.Config, start: float, end: float) -> dict[str, Any] |
 def doubt_view(cfg: config.Config, now: float) -> dict[str, int] | None:
     """Doubtful lines (#129), and how often their evidence was opened after an injection."""
     try:
-        lines = sum(bool(d.get("reasons")) for d in evidenceio.doubts(cfg).values())
+        lines = len(evidenceio.live_doubts(cfg))
         checked, shown = evidenceio.rate(cfg, now)
     except Exception as exc:
         store.log_error(cfg, "report.evidence", exc)

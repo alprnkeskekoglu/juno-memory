@@ -29,35 +29,41 @@ def section_of(lines: list[str], index: int) -> str:
 
 
 def same_fact(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
-    """Whether pitfalldup counts two lines as one: by their words, or by the error two pitfall
-    lines quote."""
+    """Whether two lines count as one: pitfall lines by the engine's own rule
+    (`dupcand.same_failure`), others by their words."""
     if acked and dupcand.pair_key(dupcand.text_of(x), dupcand.text_of(y)) in acked:
         return False
-    a, b = pitfalldup.split(x), pitfalldup.split(y)
-    if a and b:
-        return pitfalldup.near_text(a[0], b[0], preset) or pitfalldup.same_error(a[2], b[2], preset)
+    if pitfalldup.split(x) and pitfalldup.split(y):
+        return dupcand.same_lines(x, y, preset)
     return pitfalldup.near_text(writegate.core_text(x), writegate.core_text(y), preset)
+
+
+def kept_apart(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
+    """Whether two lines may not share a group through a third one: said to be different, or two
+    pitfalls the engine does not call one."""
+    if acked and dupcand.pair_key(dupcand.text_of(x), dupcand.text_of(y)) in acked:
+        return True
+    both = pitfalldup.split(x) and pitfalldup.split(y)
+    return bool(both) and not dupcand.same_lines(x, y, preset)
 
 
 def near_groups(
     items: list[tuple[int, str]], preset: str, acked: Collection[dupcand.Pair] = ()
 ) -> list[list[int]]:
-    """Groups (size 2+) of line numbers whose texts pitfalldup counts as the same fact."""
-    parent = {n: n for n, _ in items}
-
-    def root(n: int) -> int:
-        while parent[n] != n:
-            n = parent[n]
-        return n
-
+    """Groups (size 2+) of line numbers whose texts count as the same fact."""
+    group = {n: [n] for n, _ in items}
+    lines = dict(items)
     for i, (a, x) in enumerate(items):
         for b, y in items[i + 1 :]:
-            if same_fact(x, y, preset, acked):
-                parent[root(b)] = root(a)
-    found: dict[int, list[int]] = {}
-    for n, _ in items:
-        found.setdefault(root(n), []).append(n)
-    return [g for g in found.values() if len(g) > 1]
+            one, two = group[a], group[b]
+            if one is two or not same_fact(x, y, preset, acked):
+                continue
+            if any(kept_apart(lines[m], lines[n], preset, acked) for m in one for n in two):
+                continue
+            joined = sorted([*one, *two])
+            for n in joined:
+                group[n] = joined
+    return [g for n, g in group.items() if len(g) > 1 and g[0] == n]
 
 
 MOVE_RE = re.compile(

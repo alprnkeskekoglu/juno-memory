@@ -7,12 +7,12 @@ import os
 import secrets
 import time
 from collections.abc import Collection, Iterable
-from typing import Any
+from typing import Any, NamedTuple
 
 from juno import config
 from juno.adapters import firesio, fs, store, topicsio, usageio
 from juno.adapters.vaultview import DiskVault
-from juno.core import judge, knowblock, sessionkey, topics
+from juno.core import judge, linekey, sessionkey, topics, vaultfmt
 
 STATE_FILE = "judge.json"
 LABELS_FILE = "judge-labels.json"
@@ -21,6 +21,13 @@ LOCK_FILE = "judge.lock"
 LOCK_SECONDS = 5.0
 GONE_DAYS = 180
 Entry = dict[str, Any]
+
+
+class Fire(NamedTuple):
+    first: float
+    last: float
+    trigger: str  # the last one
+    lines: set[str]  # keys (`firesio.LINE_KEY`) of the knowledge lines the session was shown
 
 
 def load(cfg: config.Config, name: str, key: str) -> dict[str, Entry]:
@@ -68,53 +75,75 @@ def items(cfg: config.Config, names: Collection[str]) -> dict[str, judge.Item]:
     return found
 
 
-def lines_of(cfg: config.Config, item: judge.Item) -> list[str]:
-    """The vault lines an item shows: a pitfall's own, the lines of a knowledge file's block; none
-    for a rule topic, which is never doubted."""
-    body = DiskVault(cfg).read(item.rel)
+def block_lines(cfg: config.Config, rel: str, keys: Collection[str]) -> tuple[str, list[str]]:
+    """The title of a knowledge file and those of its lines that a block showed."""
+    fields, body = vaultfmt.parse_frontmatter(DiskVault(cfg).read(rel))
+    lines = [x.strip() for x in body.splitlines()]
+    title = str(fields.get("title") or "").strip() or rel.rsplit("/", 1)[-1][:-3]
+    return title, [x for x in lines if x and linekey.key(x)[: firesio.LINE_KEY] in keys]
+
+
+def lines_of(cfg: config.Config, item: judge.Item, sid: str = "") -> list[str]:
+    """The vault lines a judgement of this session speaks about: a pitfall's own; of a knowledge
+    file the lines its block showed and the judge could read, none when its `summary:` stood in
+    for them; none for a rule topic, which is never doubted."""
     if item.name.startswith(topics.PITFALL_PREFIX):
         preset = cfg.get_str("language", "preset")
         return [
             f"- {f['text']}"
-            for f in topics.pitfall_lines(body, preset)
+            for f in topics.pitfall_lines(DiskVault(cfg).read(item.rel), preset)
             if topics.pitfall_name(f["text"], preset) == item.name
         ]
-    if not item.name.startswith(topics.KNOWLEDGE_PREFIX):
+    fire = fired(cfg, sid).get(item.name) if sid else None
+    if fire is None or not item.name.startswith(topics.KNOWLEDGE_PREFIX):
         return []
-    return [x for x in body.splitlines() if x.startswith("- ")][: knowblock.SUMMARY_LINES]
+    read = judge.shown_text(*block_lines(cfg, item.rel, fire.lines))[1]
+    return [x for x in read if x.startswith("- ")]
 
 
-def fired(cfg: config.Config, sid: str) -> dict[str, tuple[float, float, str]]:
-    """The judged kinds the main session was shown: name -> (first, last time, last trigger). A
-    subagent's items are left out: the digest the judge reads has only the main chain."""
-    found: dict[str, tuple[float, float, str]] = {}
+def fired(cfg: config.Config, sid: str) -> dict[str, Fire]:
+    """The judged kinds the main session was shown. A subagent's items are left out: the digest
+    the judge reads has only the main chain."""
+    found: dict[str, Fire] = {}
     for row in firesio.rows(cfg):
-        name = row["name"]
+        name, t = row["name"], float(row["t"])
         if row.get("agent") != "main" or not name.startswith(judge.JUDGED):
             continue
         if sessionkey.key(row.get("sid")) != sid:
             continue
-        first = found[name][0] if name in found else float(row["t"])
-        found[name] = (first, float(row["t"]), str(row.get("trigger") or ""))
+        old = found.get(name) or Fire(t, t, "", set())
+        keys = row.get("lines")
+        lines = old.lines | {str(k) for k in keys} if isinstance(keys, list) else old.lines
+        found[name] = Fire(old.first, t, str(row.get("trigger") or ""), lines)
     return found
 
 
 def shown(cfg: config.Config, sid: str) -> list[judge.Item]:
     """The items this session was shown and still has as shown (a file changed since is not
-    judged on its new text), least judged first, then in the order they were shown."""
+    judged on its new text), least judged first, then in the order they were shown. The text of a
+    knowledge file is what its block showed, not its first lines."""
     fires = fired(cfg, sid)
     if not fires:
         return []
     view = DiskVault(cfg)
     state = counters(cfg)
     found = [
-        item
+        with_shown(cfg, item, fires[name].lines)
         for name, item in items(cfg, fires).items()
-        if name.startswith(topics.PITFALL_PREFIX) or view.mtime(item.rel) <= fires[name][1]
+        if name.startswith(topics.PITFALL_PREFIX) or view.mtime(item.rel) <= fires[name].last
     ]
     return sorted(
-        found, key=lambda i: (judge.judged(state.get(i.name, {})), fires[i.name][0], i.name)
+        found, key=lambda i: (judge.judged(state.get(i.name, {})), fires[i.name].first, i.name)
     )
+
+
+def with_shown(cfg: config.Config, item: judge.Item, keys: Collection[str]) -> judge.Item:
+    if not item.name.startswith(topics.KNOWLEDGE_PREFIX):
+        return item
+    title, lines = block_lines(cfg, item.rel, keys)
+    summary = str(vaultfmt.parse_frontmatter(DiskVault(cfg).read(item.rel))[0].get("summary") or "")
+    lines = lines or [x for x in (summary.strip(),) if x]
+    return item._replace(text=judge.shown_text(title, lines)[0]) if lines else item
 
 
 def uncounted(cfg: config.Config, sid: str) -> list[judge.Item]:
@@ -130,10 +159,15 @@ def uncounted(cfg: config.Config, sid: str) -> list[judge.Item]:
 
 
 def record(
-    cfg: config.Config, sid: str, seen: Iterable[judge.Item], answers: dict[str, str], now: float
+    cfg: config.Config,
+    sid: str,
+    seen: Iterable[judge.Item],
+    answers: dict[str, str],
+    now: float,
+    asked: Collection[str] | None = None,
 ) -> dict[str, int]:
-    """Count this session for every item it was shown and store the judgements (`answers`: item
-    name -> verdict)."""
+    """Count this session for every item the judge was asked about (`asked`: their names; None is
+    all of `seen`) and store the judgements (`answers`: item name -> verdict)."""
     sid8 = sessionkey.seg8(sid)
     triggers = fired(cfg, sid)
     done = dict.fromkeys(judge.VERDICTS, 0)
@@ -145,14 +179,15 @@ def record(
             if entry is None or entry["sha"] != item.sha:
                 entry = state[item.name] = judge.fresh(item.sha, item.rel)
             verdict = answers.get(item.name, "")
-            if not judge.note(entry, sid8, verdict, now):
+            listed = asked is None or item.name in asked
+            if not judge.note(entry, sid8, verdict, now, listed):
                 continue
             done[verdict] += 1
             if verdict == judge.CONTRADICTED:
                 entry["flagged"] = now
             rows.append(
                 {"rel": item.rel, "verdict": verdict, "item": item.name, "sha": item.sha}
-                | {"trigger": triggers[item.name][2][:120] if item.name in triggers else ""}
+                | {"trigger": triggers[item.name].trigger[:120] if item.name in triggers else ""}
             )
         save(cfg, STATE_FILE, {"items": state})
     usageio.append_judgements(cfg.state, sid, rows)
@@ -162,10 +197,18 @@ def record(
 def contradicted_files(cfg: config.Config) -> set[str]:
     """Knowledge files with a line a session contradicted, for the stale fixer's list. An edit
     or a finished check (`checked`) takes a file off it."""
-    flagged = {n: e for n, e in counters(cfg).items() if e.get("flagged")}
-    knowledge = [n for n in flagged if n.startswith(topics.KNOWLEDGE_PREFIX)]
-    now = items(cfg, knowledge) if knowledge else {}
-    return {i.rel for n, i in now.items() if i.sha == flagged[n]["sha"]}
+    return {i.rel for i, _ in flagged(cfg) if i.name.startswith(topics.KNOWLEDGE_PREFIX)}
+
+
+def flagged(cfg: config.Config) -> list[tuple[judge.Item, float]]:
+    """The pitfalls and knowledge files a session contradicted and that say the same since, each
+    with the time. The weekly run forgets one after FLAG_DAYS."""
+    state = counters(cfg)
+    names = [n for n, e in state.items() if e.get("flagged") and judge.mutable(n)]
+    now = items(cfg, names) if names else {}
+    return [
+        (i, float(state[n]["flagged"])) for n, i in sorted(now.items()) if i.sha == state[n]["sha"]
+    ]
 
 
 def checked(cfg: config.Config, rel: str) -> None:
@@ -249,13 +292,19 @@ def weekly(cfg: config.Config, now: float | None = None) -> str:
 
 
 def drop_gone(cfg: config.Config, now: float) -> None:
-    """Forget the counters of items that left the vault and were not shown for half a year."""
+    """Forget the counters of items that left the vault and were not shown for half a year, and
+    contradictions nobody acted on for FLAG_DAYS."""
     with locked(cfg):
         state = counters(cfg)
         cutoff = now - GONE_DAYS * 86400
         old = [n for n, e in state.items() if float(e.get("t") or 0) < cutoff]
         gone = set(old) - set(items(cfg, old)) if old else set()
-        if gone:
+        stale = [
+            e for e in state.values() if (e.get("flagged") or now) < now - judge.FLAG_DAYS * 86400
+        ]
+        for entry in stale:
+            del entry["flagged"]
+        if gone or stale:
             save(cfg, STATE_FILE, {"items": {n: e for n, e in state.items() if n not in gone}})
 
 

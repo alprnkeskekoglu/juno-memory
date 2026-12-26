@@ -6,7 +6,7 @@ import json
 import os
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from juno import config
@@ -18,6 +18,7 @@ DAY = 86400
 DAYS = 7
 SHOWN = 5
 PRUNE_BYTES = 256 * 1024
+LINE_KEY = 8  # characters of a line key: enough to tell the lines of one file apart
 
 
 def path(cfg: config.Config) -> str:
@@ -59,9 +60,11 @@ def record(
     cwd: str = "",
     weak: bool = False,
     withheld: str = "",
+    lines: Sequence[str] | None = None,
 ) -> None:
     """Append one fire, with the hook, the subagent's id and the cwd that caused it; a state dir
-    that cannot be written never fails the hook. `withheld`: the arm that kept the item back."""
+    that cannot be written never fails the hook. `withheld`: the arm that kept the item back;
+    `lines`: the keys of the lines a knowledge block showed (`core/linekey`), no text."""
     stamp = time.time() if now is None else now
     row = {"t": round(stamp, 3), "name": name, "trigger": trigger, "agent": agent, "sid": sid}
     row |= {"hook": hook, "agent_id": agent_id[:64], "cwd": cwd[:300]}
@@ -69,6 +72,8 @@ def record(
         row["weak"] = True  # a procedure fired on one plain word: no sign of use (#73)
     if withheld:
         row["withheld"] = withheld
+    if lines is not None:
+        row["lines"] = [k[:LINE_KEY] for k in lines]
     data = (json.dumps(row) + "\n").encode()
     with contextlib.suppress(OSError):
         store.state_dir(cfg)

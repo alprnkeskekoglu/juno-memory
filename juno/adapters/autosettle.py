@@ -223,6 +223,8 @@ def rule_kind(item: Item) -> str:
         return "triggers"
     if candidates.is_overflow(item):
         return "overflow"
+    if candidates.is_guard(item):
+        return "guard"  # no handler: only the user makes a guard active
     return "import" if candidates.in_import_batch(item) else "prefs"
 
 
