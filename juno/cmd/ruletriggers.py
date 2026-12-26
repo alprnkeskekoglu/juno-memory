@@ -50,17 +50,16 @@ def sentence(text: str, quote: str) -> str:
 def check_order(
     cfg: config.Config, seg: Segment, quote: str, old: list[str], new: list[str], whole: bool
 ) -> None:
-    """The quote is typed words about the triggers that name the change, or a part of an option
-    the user chose that shows it."""
+    """The quote, typed words or an option the user chose, speaks about the triggers or the rule
+    and names the change."""
     preset = write.preset(cfg)
     write.match_quote(cfg, seg, quote, quote)
     folded = fold.fold(quote, preset)
-    for typed, texts in ((True, seg.prompts.values()), (False, seg.answers.values())):
-        for text in (fold.fold(x, preset) for x in texts):
-            if folded not in text or not orders(sentence(text, folded), old, new, whole):
-                continue
-            if not typed or ABOUT_RE.search(fold.ascii_fold(quote, preset)):
-                return
+    sources = [fold.fold(text, preset) for _, text in seg.quote_sources()]
+    if ABOUT_RE.search(fold.ascii_fold(quote, preset)) and any(
+        folded in text and orders(sentence(text, folded), old, new, whole) for text in sources
+    ):
+        return
     raise Refused(
         "the quote does not ask for these triggers: it must speak about the triggers or the rule "
         "and name each one that comes or goes. Ask the user with AskUserQuestion, with an option "

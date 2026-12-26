@@ -176,6 +176,19 @@ class RuleTriggers(Base):
         self.assertEqual(self.said(half, "--set", "kubectl")[0], 2)
         self.assertEqual(self.said(half, "--set", "kubectl, b-c")[0], 0)
 
+    def test_a_chosen_option_about_something_else_is_no_order(self) -> None:
+        for n, (label, argv) in enumerate(
+            (
+                ("deploy with kubectl to staging", ("--set", "release-train")),
+                ("run release-train on staging", ("--set", "release-train")),
+                ("run zz-y on the staging box", ("--add", "zz-y")),
+            )
+        ):
+            with self.subTest(label=label):
+                self.put(TOPIC, topic("deploy, release-train, kubectl"))
+                self.answer(label, f"toolu_other{n:03d}")
+                self.assertEqual(self.said(label, *argv)[0], 2)
+
     def test_a_chosen_option_that_shows_the_new_list_is_an_order(self) -> None:
         self.put(TOPIC, topic("deploy, kubectl, b-c"))
         self.answer("Set the triggers to: kubectl, b-c")
