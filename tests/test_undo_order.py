@@ -138,6 +138,73 @@ class Order(Base):
             self.ok("undo", wid)
         self.assertEqual(self.get(KNOW), text)
 
+    def add(self, *words: str) -> list[str]:
+        """A line for the section or file each, and the ids of the writes."""
+        verb = ("project", "gotchas", "--repo", "app", "--evidence", QUOTE)
+        if words[0] == "fact":
+            verb = ("knowledge", "add", "--topic", "app-batch", "--evidence", QUOTE)
+        return [self.wid(self.ok(*verb, x)) for x in words[1:]]
+
+    def test_the_heading_a_write_brought_stays_for_the_lines_below_it(self) -> None:
+        new = ("Run make first", "The mock server needs port 8080", "Backups go to a second disk")
+        shop = "# app\n\n## Purpose\n- a shop for tea\n- and for cups\n"
+        staging = f"{HEAD}Only on staging:\n- drop the tables\n"
+        for kind, rel, text, head in (
+            ("line", "projects/app.md", shop, "## Gotchas"),
+            ("fact", KNOW, staging, "## More"),
+        ):
+            for order in itertools.permutations(range(3)):
+                with self.subTest(rel=rel, order=order):
+                    self.put(rel, text)
+                    ids = self.add(kind, *new)
+                    left = set(range(3))
+                    for n in order:
+                        self.ok("undo", ids[n])
+                        left.discard(n)
+                        now = self.get(rel)
+                        self.assertEqual([x in now for x in new], [n in left for n in range(3)])
+                        if left:
+                            self.assertTrue(now.startswith(text), now)
+                            below = now[len(text) :].partition(head)[2].strip().split("\n")
+                            self.assertEqual(len(below), len(left), now)
+                    self.assertEqual(self.get(rel), text)
+
+    def test_a_heading_goes_with_its_last_line_although_another_write_stands(self) -> None:
+        text = "# app\n\n## Purpose\n- a shop for tea\n"
+        rel = "projects/app.md"
+        self.put(rel, text)
+        first, second = self.add("line", "Run make first", "The mock server needs port 8080")
+        fix = ("fix", f"{rel}:4", "--was", "a shop for tea", "--evidence", QUOTE)
+        self.ok(*fix, "a shop for tea and cups")
+        for wid in (first, second):
+            self.ok("undo", wid)
+        self.assertEqual(self.get(rel), text.replace("tea", "tea and cups"))
+
+    def test_the_first_of_several_lines_goes_where_all_items_stand_under_a_heading(self) -> None:
+        text = f"{HEAD}## Never\n- drop the tables\n"
+        for order in itertools.permutations(range(3)):
+            with self.subTest(order=order):
+                self.put(KNOW, text)
+                ids = self.add("fact", *(f"{x} runs at night" for x in ("One", "Two", "Three")))
+                for n in order:
+                    self.ok("undo", ids[n])
+                self.assertEqual(self.get(KNOW), text)
+
+    def test_a_line_somebody_put_under_the_written_one_keeps_it(self) -> None:
+        self.put(KNOW, f"{HEAD}- drop the tables\n")
+        (first,) = self.add("fact", "One runs at night")
+        self.put(KNOW, self.get(KNOW) + "  - but not on sundays\n")
+        before = self.raw(KNOW)
+        code, out = self.juno("undo", first)
+        self.assertEqual((code, self.raw(KNOW)), (2, before), out)
+
+    def test_a_file_made_anew_names_the_write_that_made_it(self) -> None:
+        self.put(KNOW, f"{HEAD}{FACTS[0]}\n")
+        gone = self.wid(self.forget())
+        (new,) = self.add("fact", "Two runs at noon")
+        code, out = self.juno("undo", gone)
+        self.assertEqual((code, f"`juno undo {new}` first" in out), (2, True), out)
+
     def test_a_fact_added_between_two_undos_stays(self) -> None:
         self.put(KNOW, HEAD + "\n".join(FACTS[:2]) + "\n")
         first, second = self.forget_all(KNOW, FACTS[:2])
