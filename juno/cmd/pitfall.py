@@ -2,9 +2,9 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate, triggervet
-from juno.cmd import gateio, write
-from juno.core import pitfalldup, pitfallfmt, topics, writegate
+from juno.adapters import dupack, gate, triggervet
+from juno.cmd import dupnotice, gateio, write
+from juno.core import dupcand, pitfalldup, pitfallfmt, topics, writegate
 from juno.core.errors import FORMAT, Refused
 
 REL = "pitfalls.md"
@@ -34,18 +34,28 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     )
     with write.locked(cfg):
         current = gate.read(cfg, REL)
-        rows = current.splitlines()
-        near = pitfalldup.find(rows, text, evidence, write.preset(cfg))
+        rows, preset, acked = current.splitlines(), write.preset(cfg), dupack.read(cfg, REL)
+        apart = dupcand.apart(rows, text, acked)
+        near = dupcand.find(rows, text, found, evidence, preset, skip=apart)
         if near is not None:
             rows[near] = pitfalldup.merge(
                 rows[near], text, found, evidence, seg.seg8, write.today(), write.preset(cfg)
             )
             new = writegate.join(rows)
+        elif apart:  # a line said to be another lesson is not replaced by its look-alike
+            near = max(i for i, row in enumerate(rows) if row.startswith("- ")) + 1
+            rows.insert(near, line)
+            new = writegate.join(rows)
         else:
             new, _ = writegate.add_item(current, line, write.preset(cfg), base="# Pitfalls\n\n")
+        written = dupcand.text_of(line if near is None else new.splitlines()[near])
         res = gate.commit(cfg, seg, "pitfall", REL, new, evidence)
     triggervet.report(vetted)
-    return gateio.report(res, "pitfall written to")
+    code = gateio.report(res, "pitfall written to")
+    notice = dupnotice.line(REL, gate.read(cfg, REL).splitlines(), written, acked, preset)
+    if notice:
+        print(notice)
+    return code
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:

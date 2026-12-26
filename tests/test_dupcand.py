@@ -3,12 +3,14 @@ session-end model decides, and what the engine refuses to believe."""
 
 import json
 import os
+import shlex
 import time
 import unittest
 from typing import Any
+from unittest import mock
 
 from juno.adapters import learnio
-from juno.core import doctor_dups, doctor_vault, dupcand, pitfalldup, selfmodel, writegate
+from juno.core import doctor_dups, doctor_vault, dupcand, pitfalldup, selfmodel, topics, writegate
 from juno.core.redact import redact
 from tests.support import REPO
 from tests.support.cardcase import CardCase
@@ -99,6 +101,51 @@ class Pitfalls(Learn):
         self.learn("pitfalls", self.item("Print the current context before an apply", ["kubectl"]))
         self.assertEqual(len(self.rows()), 2)
 
+    def test_a_claim_alone_keeps_the_old_text_and_records_the_new_one(self) -> None:
+        old = "An unquoted glob that matches nothing aborts the zsh command line; quote it"
+        new = (
+            "An unquoted variable with several names is passed as one word by zsh, so rm and "
+            "docker exec see one long file name; keep the names in an array"
+        )
+        proof = "zsh: no matches found: *.txt; segment abcd1234"
+        self.seed(
+            f"- {old} · triggers: zsh, glob · guard: rm \\*.txt · error: no matches · {proof} · "
+            "2026-11-01"
+        )
+        item = self.item(new, ["zsh", "word-split"], same_as=self.pid(old))
+        out = self.learn("pitfalls", item)
+        self.assertEqual(
+            self.rows(),
+            [
+                f"- {old} · triggers: zsh, glob, word-split · guard: rm \\*.txt · error: no matches"
+                f" · {proof} · {time.strftime('%Y-%m-%d')}"
+            ],
+        )
+        (note,) = out["written"]
+        self.assertEqual((note["into"], note["text"], note["evidence"]), (old, new, "ev seen"))
+
+    def test_a_claim_on_a_line_with_no_room_for_triggers_still_sets_the_date(self) -> None:
+        old = "Old lesson about word-split " + "a" * 120
+        triggers = ", ".join(["word-split", *(f"trigger-number-{i}-{'x' * 30}" for i in range(4))])
+        self.seed(line(old, triggers, "e" * 260))
+        item = self.item("New lesson about a loop", ["word-split", "l" * 38], same_as=self.pid(old))
+        with mock.patch.object(topics, "PITFALL_LINE_CHARS", len(self.rows()[0]) + 10):
+            self.learn("pitfalls", item)
+        (kept,) = self.rows()
+        self.assertIn(old, kept)
+        self.assertTrue(kept.endswith(time.strftime(" · %Y-%m-%d")), kept)
+
+    def test_a_pair_said_to_be_different_is_not_merged_at_session_end(self) -> None:
+        near = "zsh passes an unquoted variable that holds several file names to a loop as one"
+        self.assertTrue(pitfalldup.near_text(EXEC, near))
+        for new, claim in ((LOOP, self.pid(EXEC)), (near, self.pid(EXEC)), (near, "")):
+            with self.subTest(new=new, claim=claim):
+                self.seed(line(EXEC, "zsh, word-split"))
+                self.write(dupcand.ACK_FILE, dupcand.add_acks("", "pitfalls.md", [EXEC, new], {}))
+                out = self.learn("pitfalls", self.item(new, ["word-split"], same_as=claim))
+                self.assertEqual(len(self.rows()), 2)
+                self.assertEqual(out["written"][0].get("same_as"), "distinct" if claim else None)
+
     def test_a_merge_keeps_the_guard_and_the_error_pattern(self) -> None:
         self.seed(
             f"- {EXEC} · triggers: zsh, word-split · guard: docker exec · error: cannot remove · "
@@ -153,10 +200,50 @@ class Self(Learn):
         claim = self.say(self.NEW, same_as=dupcand.line_id("s", self.OLD))
         self.assertEqual(claim["same_as"], {"unknown": 1})
 
+    def test_one_segment_counts_a_line_once_however_often_the_run_repeats(self) -> None:
+        self.seed_self(self.OLD)
+        key = dupcand.line_id("s", self.OLD)
+        for quote in (self.Q2, self.Q2, "and once more: general, not for my machine only"):
+            item = {"file": "values", "text": self.NEW, "quote": quote, "same_as": key}
+            out = self.learn("self", item, said=quote)
+            self.assertEqual(self.seen(), [2])
+        self.assertEqual(out["dropped"], {"duplicate": 1})
+        joined = {"into": self.OLD, "text": self.NEW, "quote": quote}
+        self.assertEqual(out["merged"], [joined])
+
+    def test_a_private_text_of_a_claim_is_not_copied_into_the_run_row(self) -> None:
+        self.seed_self(self.OLD)
+        text = "Wants it general, ask jane.doe@example.com"
+        out = self.say(text, same_as=dupcand.line_id("s", self.OLD))
+        self.assertNotIn("jane.doe", json.dumps(out))
+        self.assertEqual(self.seen(), [2])
+
+    def test_opposite_wishes_are_not_one_line(self) -> None:
+        old, new = "Wants short answers in the terminal", "Wants long answers in review documents"
+        self.seed_self(old)
+        out = self.say(new, same_as=dupcand.line_id("s", old))
+        self.assertEqual((self.seen(), out["same_as"]), ([1, 1], {"unrelated": 1}))
+        self.seed_self(old)
+        twin = old.replace("short", "long")
+        self.assertIsNotNone(writegate.duplicate([old], twin, "none"))
+        self.say(twin)
+        self.assertEqual(self.seen(), [1, 1])
+
+    def test_a_self_pair_said_to_be_different_is_not_merged(self) -> None:
+        for new, claim in ((self.NEW, "distinct"), (self.OLD + " only", None)):
+            self.seed_self(self.OLD)
+            acks = dupcand.add_acks("", self.REL, [self.OLD, new], {})
+            self.write(dupcand.ACK_FILE, acks)
+            more = {"same_as": dupcand.line_id("s", self.OLD)} if claim else {}
+            out = self.say(new, **more)
+            self.assertEqual(self.seen(), [1, 1])
+            self.assertEqual(out.get("same_as"), {claim: 1} if claim else None)
+
     def test_the_same_quote_again_does_not_raise_the_count(self) -> None:
         self.seed_self(self.OLD)
         key = dupcand.line_id("s", self.OLD)
         self.say(self.NEW, same_as=key)
+        self.assertEqual(self.seen(), [2])
         item = {"file": "values", "text": self.NEW, "quote": self.Q1, "same_as": key}
         out = self.learn("self", item, said=self.Q1)
         self.assertEqual((self.seen(), out["dropped"]), ([2], {"duplicate": 1}))
@@ -329,6 +416,34 @@ class Verbs(WriteCase):
         )  # fmt: skip
         self.assertIn("no near-duplicate lines", self.ok("consolidate", "pitfalls.md"))
 
+    def test_a_pitfall_written_by_hand_names_its_possible_duplicate(self) -> None:
+        self.put("pitfalls.md", f"# Pitfalls\n\n{line(EXEC, 'zsh, word-split')}\n")
+        said = "the loop printed one line for three files"
+        self.prompt(said, "pid00002")
+        argv = ("pitfall", LOOP, "--triggers", "zsh,word-split", "--evidence", said)
+        out = self.ok(*argv)
+        notice = out.strip().splitlines()[-1]
+        self.assertIn("line 4 may repeat line 3 (trigger: word-split)", notice)
+        self.assertEqual(len([x for x in out.splitlines() if "may repeat" in x]), 1)
+        command = notice.split("two lessons: juno ")[1].replace("--evidence E", "")
+        self.ok(*shlex.split(command), "--evidence", said)
+        self.assertNotIn("Possible duplicates", self.ok("consolidate", "pitfalls.md"))
+        merge = notice.split("One lesson: juno ")[1].split("; two lessons")[0]
+        self.ok(*shlex.split(merge.replace("--evidence E", ""))[:-1], "--evidence", said, "- One")
+        self.assertIn("- One", self.get("pitfalls.md"))
+
+    def test_a_hand_written_pitfall_is_not_merged_into_one_said_to_be_different(self) -> None:
+        near = "zsh passes an unquoted variable that holds several file names to a loop as one"
+        said = "the loop printed one line for three files"
+        self.prompt(said, "pid00002")
+        text = f"# Pitfalls\n\n{line(EXEC, 'zsh, word-split')}\n"
+        argv = ("pitfall", near, "--triggers", "word-split", "--evidence", said)
+        self.put("pitfalls.md", text)
+        self.put(dupcand.ACK_FILE, dupcand.add_acks("", "pitfalls.md", [EXEC, near], {}))
+        self.assertNotIn("may repeat", self.ok(*argv))
+        self.assertIn(line(EXEC, "zsh, word-split"), self.get("pitfalls.md"))
+        self.assertIn(f"- {near} ·", self.get("pitfalls.md"))
+
     def test_wrong_arguments_are_refused_and_write_nothing(self) -> None:
         self.assertEqual(self.distinct("some new text")[0], 2)
         argv = self.moved()
@@ -359,8 +474,8 @@ class Labelled(unittest.TestCase):
     def got(self, kind: str, half: str, step: str) -> Score:
         rows = [p for p in self.pairs() if (p["kind"], p["half"]) == (kind, half)]
         steps = {
-            ("pitfall", "auto"): lambda a, b: pitfalldup.matches(
-                line(a["text"], ", ".join(a["triggers"]), a["evidence"]), b["text"], b["evidence"]
+            ("pitfall", "auto"): lambda a, b: dupcand.same_failure(
+                line(a["text"], ", ".join(a["triggers"]), a["evidence"]), b["text"], b["triggers"], b["evidence"]
             ),
             ("pitfall", "listed"): lambda a, b: bool(
                 dupcand.groups(
@@ -397,7 +512,7 @@ class Labelled(unittest.TestCase):
         """Recall is what counts here; the wrong pairs it lets through are the model's to refuse."""
         self.assertEqual(self.got("pitfall", "tune", "believed"), Score(6, 4, 0))
         self.assertEqual(self.got("pitfall", "check", "believed"), Score(6, 4, 0))
-        self.assertEqual(self.got("self", "tune", "believed"), Score(4, 3, 0))
+        self.assertEqual(self.got("self", "tune", "believed"), Score(4, 2, 0))
         self.assertEqual(self.got("self", "check", "believed"), Score(2, 1, 1))
 
 

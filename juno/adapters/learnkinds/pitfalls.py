@@ -1,6 +1,6 @@
 from typing import Any
 
-from juno.adapters import cardwrite, store
+from juno.adapters import cardwrite, dupack, store
 from juno.adapters.learnkinds.base import (
     STATE_TAIL,
     Ctx,
@@ -60,7 +60,13 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
         return [], {"path": len(items)}
     old = store.read_text(path)
     text, written, dropped = extract_place.apply_pitfalls(
-        old, items, ctx.digest or "", ctx.seg.seg8, today(), shown_ids(ctx, old.splitlines())
+        old,
+        items,
+        ctx.digest or "",
+        ctx.seg.seg8,
+        today(),
+        shown_ids(ctx, old.splitlines()),
+        dupack.read(ctx.cfg, "pitfalls.md"),
     )
     if text is None:
         return [], dropped
