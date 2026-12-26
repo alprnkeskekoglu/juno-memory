@@ -76,7 +76,7 @@ class Marked(unittest.TestCase):
         for raw in ("(cd web; make lint)", "(cd web; make lint; make build)", "cd web; make lint",
                     "cd web && make lint", "make lint | tail -5", "make lint | tail", "make lint || true",
                     "make lint &", "make lint; echo done", "make lint\necho done", "env -C web make lint",
-                    "if cd web; then make lint; fi", "{ cd web\nmake lint\n}", "export CI=1 && make lint",
+                    "if cd web; then make lint; fi", "{ cd web\nmake lint\n}", "export CI=1 && make lint", "make lint && ls || true", "make lint && ls; ls", "make lint && ls | wc -l",
                     "CI=1 make lint", "make lint > log", "for d in a b; do cd $d\nmake lint\ndone"):  # fmt: skip
             self.assertFalse(procscript.fits(lint, raw), raw)
         for raw in ("make lint", "make lint;", "make lint\n", "make lint 2>&1", "make lint && echo ok",

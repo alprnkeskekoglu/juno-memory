@@ -143,10 +143,10 @@ MOVES = (
 
 
 def plain_parts(command: str) -> list[list[str]]:
-    """The arguments of each part that ran like a step on its own: joined by `&&`, or the last
-    one, since only then its exit code was seen. A pipe hides it too. Reading stops at a part
-    that is no simple command (`(cd web`, `make lint || true`) or that changes where or how the
-    next ones run."""
+    """The arguments of each part that ran like a step on its own: those of the last `&&` chain,
+    since the exit code of whatever stands before a `;` or in a pipe was not seen. None when any
+    part is no simple command (`(cd web`, `make lint || true`) or changes where or how the next
+    ones run."""
     out: list[list[str]] = []
     quote, start = "", 0
     ends: list[tuple[str, bool]] = []
@@ -161,12 +161,13 @@ def plain_parts(command: str) -> list[list[str]]:
     ends.append((command[start:], True))
     while ends and not ends[-1][0].strip():
         ends.pop()  # a trailing `;` or line end hides nothing
-    for n, (part, seen) in enumerate(ends):
+    for n, (part, chained) in enumerate(ends):
         argv = cmdlocal.simple(re.sub(r"\s2>&1\s*$", "", part).strip())
         if part.strip() and (not argv or argv[0] in MOVES):
-            break
-        if argv and (seen or n == len(ends) - 1):
-            out.append(argv)
+            return []
+        out += [argv] if argv else []
+        if not chained and n < len(ends) - 1:
+            out = []
     return out
 
 
