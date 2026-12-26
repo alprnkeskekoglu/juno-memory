@@ -1,12 +1,15 @@
 """`juno procedures`: list, pin, unpin, archive, restore, merges and sync.
 
 `list`, `merges` and `sync` write nothing to the vault. `pin`, `unpin`, `archive` and `restore`
-change one front matter field through the gate and need the user's own words as evidence.
+change front matter through the gate and need the user's own words as evidence; `archive` also
+stores why (`--reason`) and what covers the flow (`--covered-by`), which the session-end run
+follows (#82).
 """
 
 import argparse
 import json
 import os
+import re
 from collections import Counter
 from collections.abc import Mapping
 from typing import Any
@@ -14,11 +17,12 @@ from typing import Any
 from juno import config
 from juno.adapters import gate, proccurator, procpool, procrunio, skillsync, store
 from juno.cmd import gateio, write
-from juno.core import procmatch, procrun, skillfmt, vaultfmt, writegate
-from juno.core.errors import FORMAT, MISSING, Refused
+from juno.core import procfmt, procmatch, procpurpose, procrun, skillfmt, vaultfmt, writegate
+from juno.core.errors import CONFLICT, FORMAT, MISSING, Refused
 
 FIELDS = {"pin": ("pinned", "true"), "unpin": ("pinned", "false")}
 FIELDS |= {"archive": ("status", "archived"), "restore": ("status", "active")}
+SKILL_RE = re.compile(r"^[A-Za-z0-9][\w.:-]{0,99}$")
 OUTCOMES = ("ok", "failed", "repaired", "unused")
 
 
@@ -27,10 +31,25 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     lst = sub.add_parser("list", help="every procedure with its level, state and runs")
     lst.add_argument("--json", action="store_true")
     for name in FIELDS:
-        one = sub.add_parser(name, help=f"{name} one procedure")
-        one.add_argument("slug")
+        one = sub.add_parser(name, help=f"{name} a procedure")
+        one.add_argument("slug", nargs="+" if name == "archive" else 1)
+        if name == "archive":
+            one.add_argument(
+                "--reason",
+                choices=procfmt.CHOSEN_REASONS,
+                help="copy (default) or obsolete: the session end does not write this flow again; "
+                "other: it may. On an archived file it only sets the reason",
+            )
+            one.add_argument(
+                "--covered-by",
+                metavar="NAME",
+                help="the live procedure or skill that covers the flow; when it is a procedure, "
+                "the session end updates that one from the next run of the flow",
+            )
         gateio.evidence_option(one, "your words asking for it (20+ characters)")
-    sub.add_parser("merges", help="pairs of procedures alike enough to merge (read-only)")
+    sub.add_parser(
+        "merges", help="pairs alike enough to merge, and pairs with the same purpose (read-only)"
+    )
     sub.add_parser("sync", help="bring the exported skills in step with the vault now")
 
 
@@ -104,37 +123,82 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
 def change(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=True)
-    if not args.slug.replace("-", "").isalnum():
-        raise Refused("give a procedure slug: juno procedures list shows them", FORMAT)
-    rel = f"procedures/{args.slug}.md"
-    text = store.read_text(gate.vault_file(cfg, rel))
-    if not text:
-        raise Refused(f"{rel} does not exist", MISSING)
+    texts: dict[str, str] = {}
+    for slug in args.slug:
+        if not slug.replace("-", "").isalnum():
+            raise Refused("give a procedure slug: juno procedures list shows them", FORMAT)
+        rel = f"procedures/{slug}.md"
+        text = store.read_text(gate.vault_file(cfg, rel))
+        if not text:
+            raise Refused(f"{rel} does not exist", MISSING)
+        texts[rel] = text
+    archiving = args.action == "archive"
+    fields = archive_fields(cfg, args) if archiving else {}
     name, value = FIELDS[args.action]
-    with write.locked(cfg):
-        res = gate.commit(
-            cfg, seg, "procedure", rel, writegate.set_field(text, name, value), evidence
-        )
-    if args.action == "restore":
-        proccurator.touch(cfg, args.slug)  # a fresh signal: not archived again tomorrow
-    return gateio.report(res, f"{args.action}: ")
+    for rel, text in texts.items():
+        new = writegate.set_field(text, name, value)
+        if args.action == "restore":
+            new = writegate.without_fields(new, procfmt.REASON, procfmt.COVERED_BY)
+        for key, given in reasons(text, fields).items() if archiving else ():
+            new = writegate.set_field(new, key, given)
+        with write.locked(cfg):
+            res = gate.commit(cfg, seg, "procedure", rel, new, evidence)
+        gateio.report(res, f"{args.action}: ")
+        if args.action == "restore":  # a fresh signal: not archived again tomorrow
+            proccurator.touch(cfg, args.slug[0])
+    if archiving and "" in fields.values():
+        print("Juno: reason copy: the session end will not write this flow again "
+              "(`--reason other` lets it)")  # fmt: skip
+    return 0
+
+
+def archive_fields(cfg: config.Config, args: argparse.Namespace) -> dict[str, str]:
+    """The front matter `--reason` and `--covered-by` ask for; an empty reason when none is."""
+    out = {procfmt.REASON: args.reason or ""}
+    cover = " ".join((args.covered_by or "").split())
+    if not cover:
+        return out
+    if not SKILL_RE.match(cover):
+        raise Refused("--covered-by is a procedure slug or a skill name", FORMAT)
+    if cover in args.slug:
+        raise Refused(f"{cover} cannot cover itself", CONFLICT)
+    if cover not in procpool.pool(cfg):
+        if store.read_text(gate.vault_file(cfg, f"procedures/{cover}.md")):
+            raise Refused(f"procedures/{cover}.md is archived; name a live one", CONFLICT)
+        print(f"Juno: no procedure named {cover}: stored as the name of a skill")
+    return {**out, procfmt.COVERED_BY: cover}
+
+
+def reasons(text: str, fields: dict[str, str]) -> dict[str, str]:
+    """`copy` when no reason is given, but never over the one an archived file already has."""
+    had = vaultfmt.parse_frontmatter(text)[0]
+    kept = vaultfmt.is_archived(had) and bool(had.get(procfmt.REASON))
+    given = fields[procfmt.REASON] or ("" if kept else "copy")
+    return {k: v for k, v in {**fields, procfmt.REASON: given}.items() if v}
 
 
 def merges(cfg: config.Config, args: argparse.Namespace) -> int:
     live = list(procpool.pool(cfg).items())  # in file name order
-    pairs = []
+    pairs, same = [], []
     for i, (one, a) in enumerate(live):
         for two, b in live[i + 1 :]:
             found = procmatch.verdict(a, b)
             if found:
                 pairs.append((procmatch.Near(two, *found), one))
+            elif purpose := procpurpose.shared(a, b):
+                same.append((one, two, purpose))
     if not pairs:
         print("no procedures alike enough to merge")
     for near, one in sorted(pairs, key=lambda p: -p[0].score):
         print(
             f"procedures/{one}.md ~ procedures/{near.slug}.md ({procmatch.why(near)}): merge "
-            "with /juno:learn into one slug, then `juno procedures archive` the other"
+            "with /juno:learn into one slug, then `juno procedures archive <the other> "
+            "--covered-by <that slug>`"
         )
+    if same:
+        print("same purpose, other commands (listed only; archive one when the other is enough):")
+    for one, two, purpose in same:
+        print(f"procedures/{one}.md ~ procedures/{two}.md ({purpose})")
     return 0
 
 

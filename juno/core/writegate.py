@@ -214,6 +214,16 @@ def set_field(text: str, name: str, value: str) -> str:
     return join(lines)
 
 
+def without_fields(text: str, *names: str) -> str:
+    """The text without the one-line front matter keys in `names`."""
+    lines = text.splitlines()
+    if not lines or lines[0].rstrip() != "---":
+        return text
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), 0)
+    heads = tuple(name + ":" for name in names)
+    return join([x for i, x in enumerate(lines) if not (0 < i < end and x.startswith(heads))])
+
+
 def with_field(text: str, name: str, value: str) -> str:
     """The text with front matter key `name` set to `value` (one line): replaced in place with
     any list lines under it, added before the closing `---`, or the front matter made."""

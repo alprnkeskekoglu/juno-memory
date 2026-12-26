@@ -467,6 +467,7 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         + dv.learning_checks(rows, pending, now, writes)
         + doctor_learning.drop_checks(rows, now)
         + doctor_skills.skill_checks(cfg)
+        + doctor_skills.archive_checks(cfg, rows, now)
         + review_checks(cfg)
         + literal_id_checks(cfg)
         + dv.staged_checks(held, now)

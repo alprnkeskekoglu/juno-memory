@@ -1,12 +1,11 @@
 from typing import Any
 
-from juno.adapters import gate, procpool, store, vaultview
-from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today
+from juno.adapters import gate, proccurator, procpool, procroute, vaultview
+from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today
 from juno.core import (
     privacy,
     procfmt,
     procids,
-    procmatch,
     procverify,
     topics,
     trigshape,
@@ -54,7 +53,7 @@ def instructions(ctx: Ctx) -> list[str]:
 
 
 def state(ctx: Ctx) -> str:
-    names = [n[:-3] for n in list_md(ctx.cfg, "procedures")]
+    names = list(procpool.pool(ctx.cfg))  # an archived one covers nothing (#82)
     return "Procedure files: " + (", ".join(names) or "-")
 
 
@@ -125,36 +124,19 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     }
 
 
-def carried(found: dict[str, Any], slug: str, old: str) -> dict[str, Any]:
-    """The new item under the existing slug, keeping what the existing file has and the model
-    did not see: its triggers, repos, `when`, pitfalls and checks, where the item brings none."""
-    fields, body = vaultfmt.parse_frontmatter(old)
-    had = {
-        "triggers": [str(v) for v in as_list(fields.get("triggers"))],
-        "repos": [str(v) for v in as_list(fields.get("repos"))],
-        "when": str(fields.get("when") or ""),
-        "pitfalls": procfmt.section(body, "Pitfalls"),
-        "checks": procfmt.section(body, "Verification"),
-    }
-    return {**found, "slug": slug, **{k: v for k, v in had.items() if not found.get(k)}}
-
-
 def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
     cfg = ctx.cfg
+    way = procroute.route(ctx, found)
+    if way.problem:
+        return None, way.problem
+    found, old = way.found, way.old
     rel = f"procedures/{found['slug']}.md"
-    old = store.read_text(gate.vault_file(cfg, rel))
-    if not old:
-        mine = procmatch.Proc([found["title"], *found["steps"]], found["repos"], found["triggers"])
-        near = procmatch.nearest(mine, procpool.pool(cfg, found["slug"]))
-        if near and near.reason != "words":
-            ctx.result["procedure_alike"] = near.slug  # the same commands, maybe another flow:
-            return None, "alike"  # never overwritten on that alone
-        if near:  # a copy under a new slug updates the one the vault has (#82)
-            rel = f"procedures/{near.slug}.md"
-            old = store.read_text(gate.vault_file(cfg, rel))
-            found = carried(found, near.slug, old)
-    if old and vaultfmt.hidden_reason(rel, old, vaultview.read_retired(cfg.state)):
+    kept = procroute.unarchived(old)  # an archived file only gets here to come back
+    if old and vaultfmt.hidden_reason(rel, kept, vaultview.read_retired(cfg.state)):
+        ctx.result.pop(procroute.RESTORED_KEY, None)
         return None, "path"
+    if way.text:
+        return Placed(rel, way.text, "procedure", notes=(found["slug"],)), None
     try:
         title = gate.scan_line(cfg, found["title"], "title")
         steps = [gate.scan_line(cfg, s, "step") for s in found["steps"]]
@@ -190,6 +172,8 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
 def write(ctx: Ctx, placed: list[Placed]) -> None:
     for item in placed:
         commit(ctx, item)
+    if placed and procroute.RESTORED_KEY in ctx.result:
+        proccurator.touch(ctx.cfg, *placed[0].notes)  # a fresh signal: not archived again tomorrow
 
 
 def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:

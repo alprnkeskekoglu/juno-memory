@@ -31,10 +31,10 @@ Arguments: $ARGUMENTS
 10. Save it with one plain Bash command, no pipes, redirects, `$(...)`, `;` or `&&`:
    `juno procedure --learn --slug S --title "T" --when "W" [--origin notes | --origin "web <url>" | --origin "folder <path>"] [--triggers a,b] [--repos r] [--pitfall "P"]... [--verify "V"]... "step 1" "step 2" ...`
    When the user asked in their own words instead of typing `/juno:learn`, add `--evidence "<their words, verbatim, 20+ characters>"`.
-11. If the command says another procedure is alike, update that one (`--slug` it names). Pass `--new` only when the user confirms they are different flows.
+11. If the command says another procedure is alike, update that one (`--slug` it names). Pass `--new` only when the user confirms they are different flows. If it names an archived one, the write is done: tell the user, with the restore command it prints.
 
 ## Report
 
 One or two lines: the file, the write id and `juno undo <id>`, and how sure it is (`verified: user` for this session or notes, `verified: none` for a web page or folder, or when a step's last run failed). A `verified: none` procedure is still injected; it is not offered as a skill until a run proves it.
 
-The user's procedures: `juno procedures list` (state, level, runs), `juno procedures pin|unpin|archive|restore <slug> --evidence "<their words>"` when they ask for it, `juno procedures merges` for near-duplicates.
+The user's procedures: `juno procedures list` (state, level, runs), `juno procedures pin|unpin|archive|restore <slug> --evidence "<their words>"` when they ask for it, `juno procedures merges` for near-duplicates. `archive` takes `--reason copy|obsolete|other` (a copy or obsolete one is not written again at session end) and `--covered-by <procedure or skill>`.

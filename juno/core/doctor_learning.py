@@ -14,6 +14,7 @@ from juno.core.doctor_runs import number as num
 Check = tuple[str, str, str]
 WINDOW = 7 * 86400
 STALL = 3  # proposals with no write before a kind counts as stalled
+SETTLED = frozenset({"archived_copy"})  # a decision on the item, not a failed proposal
 
 
 def skill_checks(owned: Sequence[str], skipped: Sequence[str], export: bool) -> list[Check]:
@@ -67,6 +68,50 @@ def literal_id_checks(repeated: Mapping[str, Sequence[str]]) -> list[Check]:
     ]
 
 
+SHOWN = 10
+
+
+def files_of(slugs: Sequence[str]) -> str:
+    more = f" and {len(slugs) - SHOWN} more" if len(slugs) > SHOWN else ""
+    return ", ".join(f"procedures/{s}.md" for s in slugs[:SHOWN]) + more
+
+
+def unexplained_checks(slugs: Sequence[str]) -> list[Check]:
+    """Files archived before an archive had a reason (#82): they count as copies until reviewed."""
+    if not slugs:
+        return []
+    return [
+        (
+            "INFO",
+            "procedures",
+            "archived with no reason, so the session end treats an alike flow as a copy and does "
+            f"not write it: {files_of(slugs)}; confirm with juno procedures archive <slug>... "
+            "--reason copy (other: it may be written again)",
+        )
+    ]
+
+
+def blocked_checks(
+    rows: Sequence[Mapping[str, Any]], archived: Mapping[str, str], now: float
+) -> list[Check]:
+    """The flows of the last 7 days an archived file held back, while it still does. `archived`:
+    slug -> reason of the archived files."""
+    logged = [r["archived_copy"] for r in rows if now - num(r.get("t")) <= WINDOW
+              and isinstance(r.get("archived_copy"), dict)]  # fmt: skip
+    held = Counter(str(x.get("archived")) for x in logged)
+    names = [s for s in sorted(held) if archived.get(s) in ("copy", "obsolete")]
+    if not names:
+        return []
+    return [
+        (
+            "INFO",
+            "learning drops",
+            f"not written at session end, copies of archived files: {files_of(names)}; "
+            "juno procedures restore <slug> brings one back",
+        )
+    ]
+
+
 def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
     recent = [r for r in rows if now - num(r.get("t")) <= WINDOW]
     drops: dict[str, Counter[str]] = {}
@@ -84,7 +129,10 @@ def drop_checks(rows: Sequence[Mapping[str, Any]], now: float) -> list[Check]:
             if status == "ok":
                 written[kind] += 1
             elif status.startswith("dropped:"):
-                drops.setdefault(kind, Counter())[status.split(":", 1)[1]] += 1
+                reason = status.split(":", 1)[1]
+                drops.setdefault(kind, Counter())[reason] += 1
+                if reason in SETTLED and counts:
+                    proposed[kind] -= int(num(counts.get(kind)))
     if not drops:
         return [("PASS", "learning drops", "nothing proposed at session end was dropped (7 days)")]
     parts = [

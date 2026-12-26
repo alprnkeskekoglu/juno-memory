@@ -4,6 +4,10 @@
 `verified` how sure Juno is that it works (`test`, `user`, `none`). `origin` stays out of a file
 the card run writes; the card run always writes `verified` (`test` when a check passed, else
 `none`). Exported skills key off `verified`.
+
+An archived file says why in `archived_reason` (`copy`, `obsolete`, `other`, `idle`; none counts as
+`copy`) and may name what covers its flow in `covered_by`: archiving is a decision that lasts, so
+the session-end run reads both before it writes an alike flow (`core/procarchive.py`, #82).
 """
 
 import re
@@ -13,6 +17,9 @@ ORIGINS = ("session", "notes", "web", "folder")
 VERIFIED = ("test", "user", "none")
 WHEN_CHARS = (20, 200)
 MAX_PITFALLS, MAX_CHECKS = 5, 3
+REASON, COVERED_BY = "archived_reason", "covered_by"  # front matter of an archived file
+CHOSEN_REASONS = ("copy", "obsolete", "other")  # what the user may give; `idle` is the curator's
+REASONS = (*CHOSEN_REASONS, "idle")
 HEADING_RE = re.compile(r"^##\s+(\w+)", re.M)
 
 
@@ -89,3 +96,9 @@ def kept(fields: Mapping[str, object]) -> tuple[str, str, bool]:
 def rewritten(was: str, now: str) -> str:
     """The level of a rewritten text: a user's word carries over, a test only when rerun."""
     return stronger("user" if was == "test" else was, now)
+
+
+def archived_reason(fields: Mapping[str, object]) -> str:
+    """Why it was archived; `copy` when the file does not say (archived before #82)."""
+    found = str(fields.get(REASON) or "").strip().casefold()
+    return found if found in REASONS else "copy"
