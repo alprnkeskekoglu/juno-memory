@@ -87,18 +87,20 @@ class Trace:
         return Place(at, hit)
 
     def parent(self, row: int, later: Sequence[Row], now: Sequence[str]) -> Row | None:
-        """The later write that stands and took away what the lines of `row` belonged to: without
-        it "  but never on the replica" would come back under another bullet. `now`: the lines of
-        the file; blank ones may stand between the two."""
+        """The later write that stands and took away what the lines of `row` belonged to, or put a
+        new item between the two: "  but never on the replica" would come back under another
+        bullet. `now`: the lines of the file; blank ones may stand above ours."""
         last = [blanks(now[: p.at]) for p in self.places(row, len(self.rows))]
         for by in (self.index[x.get("id")] for x in later if x.get("verb") != "undo"):
             for mine, place, gap in zip(self.hunks[row], self.places(row, by), last, strict=True):
                 first = next((n for n, x in enumerate(mine.old) if x.strip()), -1)
                 for h in self.hunks[by] if first >= 0 and not mine.new else []:
                     at = place.at - h.start
-                    if not 0 < at <= len(h.old) + gap or len(h.new) >= len(h.old):
+                    if not 0 < at <= len(h.old) + gap or (h.old and len(h.new) >= len(h.old)):
                         continue  # not from there, or as many lines as before: they were corrected
                     block = [*h.old, *[""] * gap]
+                    if not h.old:  # a new item, and only blank lines between it and ours
+                        block, at = [*h.new, *[""] * at], len(h.new) + at
                     block[at:at] = mine.old
                     if itemblock.hangs(block, at + first):
                         return self.rows[by]

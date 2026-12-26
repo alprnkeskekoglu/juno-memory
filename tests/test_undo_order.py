@@ -111,6 +111,19 @@ class Order(Base):
         self.assertTrue(self.get(KNOW).startswith(text), self.get(KNOW))
         self.assertIn("A new fact here", self.get(KNOW))
 
+    def test_a_paragraph_does_not_come_back_below_a_new_item(self) -> None:
+        text = f"{HEAD}{FACTS[0]}\n\n  But never on the replica.\n\n## Later\n- x\n"
+        self.put(KNOW, text)
+        was = ("--was", "But never on", "--evidence", QUOTE)
+        first = self.wid(self.ok("forget", f"{KNOW}:12", *was))
+        fact = ("--topic", "app-batch", "--evidence", QUOTE, "A new fact here")
+        second = self.wid(self.ok("knowledge", "add", *fact))
+        code, out = self.juno("undo", first)
+        self.assertEqual((code, f"`juno undo {second}` first" in out), (2, True), out)
+        for wid in (second, first):
+            self.ok("undo", wid)
+        self.assertEqual(self.get(KNOW), text)
+
     def test_a_line_of_a_merged_item_waits_for_the_undo_of_the_merge(self) -> None:
         text = f"{HEAD}{FACTS[0]}\n  but never on the replica\n{FACTS[1]}\n"
         self.put(KNOW, text)
