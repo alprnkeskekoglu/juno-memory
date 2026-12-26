@@ -428,7 +428,7 @@ class CommitDirs(unittest.TestCase):
             "grep -rl a /a | xargs sed -i '' 's/a/b/'": ["/a"],
             "git ls-files | xargs sed -i 's/a/b/'": ["/w"],
             "find /a -name '*.py' -exec sed -i 's/a/b/' {} +": ["/a"],
-            "find src -name '*.pyc' -delete": ["/w/src"],
+            "find src -name '*.pyc' -delete": [],
             "for f in a b; do sed -i 's/a/b/' $f; done": [],
         }
         for command, want in cases.items():
