@@ -21,6 +21,7 @@ from typing import Any, NamedTuple
 from juno import config
 from juno.adapters import fs, procscripts, store, vaultview
 from juno.core import (
+    commandmask,
     proccredit,
     proccurate,
     procearn,
@@ -297,7 +298,7 @@ def earned(cfg: config.Config, slug: str, text: str) -> bool:
 
 
 def short(command: str) -> str:
-    return " ".join(command.split())[:CHARS]
+    return commandmask.shown(command)[:CHARS]
 
 
 def ask_rows(cfg: config.Config) -> dict[str, dict[str, dict[str, Any]]]:

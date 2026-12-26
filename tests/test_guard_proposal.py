@@ -172,7 +172,7 @@ class Proposal(Count):
         lines = [x for x in prompt.splitlines() if "· command:" in x]
         self.assertEqual(len(lines), 1)
         self.assertIn("command: PGPASSWORD=[masked]", lines[0])
-        self.assertNotIn(secret, lines[0])
+        self.assertNotIn(secret, prompt)  # nor in the commands, the moments and the flows
 
     def test_a_partial_reading_alone_does_not_hold_the_proposal_back(self) -> None:
         def stop(cfg: Any, scan: Any, since: float, seconds: float) -> Any:

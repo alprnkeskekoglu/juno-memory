@@ -169,6 +169,23 @@ class Verbs(WriteCase):
         with open(os.path.join(self.sb.state, evidenceio.FILE), encoding="utf-8") as handle:
             self.assertNotIn("a1B2a1B2", handle.read())
 
+    def test_a_short_password_in_a_command_reaches_neither_state_nor_vault(self) -> None:
+        typed = "PGPASSWORD=hunter2 psql -h db"
+        self.say(call("b2", typed, "+ mysql -phunter2 db\nlogin was refused by policy", True))
+        self.prompt(f"{typed} says login was refused by policy, note it down", "pid00003")
+        wid = self.pitfall("Log in with a fresh password", "login was refused by policy")
+        shown = "PGPASSWORD=[masked] psql -h db"
+        self.assertIn(f"$ {shown} -> + mysql -p[masked] db", self.ok("evidence", wid))
+        self.pitfall("Name the host of the database first", f"{typed} says login was refused")
+        self.assertIn(f"{shown} says login was refused", self.get("pitfalls.md"))
+        self.assertNotIn("hunter2", self.get("pitfalls.md"))
+        with open(os.path.join(self.sb.state, evidenceio.FILE), encoding="utf-8") as handle:
+            self.assertNotIn("hunter2", handle.read())
+
+    def test_a_quote_from_the_digest_finds_its_masked_command(self) -> None:
+        runs = [Run("PGPASSWORD=hunter2 psql -h db", True, "refused"), Run("ls", False, "a b")]
+        self.assertEqual(evidence.match(runs, "PGPASSWORD=[masked] psql -h db", ""), 0)
+
     def test_a_deleted_transcript_leaves_the_excerpt(self) -> None:
         wid = self.pitfall()
         os.unlink(self.transcript)
