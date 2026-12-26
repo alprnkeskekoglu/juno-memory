@@ -120,6 +120,17 @@ def split(text: str, old_way: bool) -> list[str]:
     return text.splitlines() if old_way else mdscan.rows(text)
 
 
+def line_ends(text: str, lines: Sequence[str]) -> list[str]:
+    """What ends each of the lines `split` made of the text: not always "\\n" the old way."""
+    ends, at = [], 0
+    for line in lines:
+        at += len(line)
+        size = 2 if text.startswith("\r\n", at) else 1
+        ends.append(text[at : at + size])
+        at += size
+    return ends
+
+
 def odd(text: str) -> bool:
     """Whether a line of the text holds a character `str.splitlines` ends a line at."""
     return any(x in text for x in "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")

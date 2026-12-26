@@ -44,8 +44,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         first = min(numbers) - 1
         gone = [lines[first]]
         original = gate.read(cfg, rel)
-        bullet = lines[first].startswith("- ") and not text.startswith("- ")
-        lines[first] = ("- " if bullet else "") + text
+        lines[first] = itemblock.reworded(lines[first], text)
         fix.check_patterns(rel, lines[first])
         for n in sorted(numbers, reverse=True):
             if n - 1 != first:  # with the lines that belong to it, as `forget` takes it

@@ -98,8 +98,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         )
     with write.locked(cfg):
         rel, lines, index = locate(cfg, args.ref, args.was[0], forget=False)
-        bullet = lines[index].startswith("- ") and not text.startswith("- ")
-        new = ("- " if bullet else "") + text
+        new = itemblock.reworded(lines[index], text)
         check_marks(lines, index, new)
         lines[index : vaultfmt.item_end(lines, index, text)] = [new]
         check_patterns(rel, new)

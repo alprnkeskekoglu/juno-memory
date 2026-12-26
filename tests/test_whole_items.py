@@ -118,6 +118,22 @@ class Added(Base):
         self.assertEqual(self.get("threads.md"), f"# Threads\n\n{one} b\n")
         self.assertRegex(self.archive(), re.escape(one) + " · closed .*\n  after the freeze only")
 
+    def test_a_corrected_line_keeps_its_indent_and_its_bullet(self) -> None:
+        head = "- never run these\n"
+        for old, text, new in (
+            ("  - drop the old tables", "drop the ledger tables", "  - drop the ledger tables"),
+            ("  - drop the old tables", "- drop the ledger tables", "  - drop the ledger tables"),
+            ("  1. drop the old tables", "drop the ledger tables", "  1. drop the ledger tables"),
+            ("  but the old tables stay", "but all tables stay", "  but all tables stay"),
+            ("* drop the old tables", "drop the ledger tables", "* drop the ledger tables"),
+        ):
+            with self.subTest(old=old, text=text):
+                self.put(KNOW, f"{HEAD}{head}{old}\n  - turn off the backups\n")
+                at = self.get(KNOW).split("\n").index(old) + 1
+                self.ok("fix", f"{KNOW}:{at}", "--was", "the old tables", *EVIDENCE, text)
+                want = f"{HEAD}{head}{new}\n  - turn off the backups\n"
+                self.assertEqual(self.get(KNOW), want)
+
     def test_a_task_line_goes_after_the_last_item(self) -> None:
         body = "## Log\n- [a] one\n  more\n\nAll of these hold on staging only.\n\n## Notes\n"
         new, how = taskdigest.put_line(body, ["Log"], "Log", "b", "- [b] two")

@@ -4,12 +4,14 @@ other words, and undo gives the bytes back.
 Random files hold bullets with nested ones, wrapped lines, lead-ins, headings, tables, fences and
 comments. Every written line ends in a word of its own (`tok12`) or in one that several items share
 (`tok7` in "only on staging tok7"), and `chains` reads what each of them stands under without any
-code of Juno. More seeds: `JUNO_ITEM_SEEDS=1000:3000 python -m unittest tests.test_item_property`."""
+code of Juno. The second test does the same for undo: the writes go again in a random order, and
+every line that stays, a new one too, keeps what it stands under. More seeds: `JUNO_ITEM_SEEDS=1000:3000 python -m unittest tests.test_item_property`."""
 
 import os
 import random
 import re
 from collections import Counter
+from collections.abc import Callable
 
 from juno.adapters import overflowio
 from tests.test_item_blocks import HEAD, KNOW, QUOTE
@@ -99,7 +101,12 @@ def key(line: str) -> str:
     return found[1] if found else ""
 
 
-def chains(text: str) -> Lines:
+def full(line: str) -> str:
+    """Any line without its indent and its bullet."""
+    return line.strip().removeprefix("- ")
+
+
+def chains(text: str, key: Callable[[str], str] = key) -> Lines:
     """(line, what it stands under, innermost first), for every written line."""
     found: Lines = Counter()
     bullets: list[tuple[int, str]] = []
@@ -203,7 +210,7 @@ class Whole(Base):
             return kind, *self.juno("forget", f"{rel}:{at + 1}", "--was", was, *evidence)
         tops = [i for i in live if rows[i].startswith("- ")]
         if kind == "fix" and tops:
-            at = rng.choice(tops)
+            at = rng.choice([i for i in live if rows[i].lstrip().startswith("- ")])
             ref, said = f"{rel}:{at + 1}", key(rows[at])
             return kind, *self.juno("fix", ref, "--was", said, *evidence, f"{said} is so {fresh}")
         if len(tops) < 2:
@@ -303,6 +310,87 @@ class Whole(Base):
             self.assertEqual(now.get(rel), data, f"undo of {rel}")
         gone = "".join(v.decode() for k, v in now.items() if k not in first and k.endswith(".md"))
         self.assertEqual(chains(gone), Counter(), "undo left lines behind")
+
+    def test_an_undo_leaves_every_other_line_where_it_stands(self) -> None:
+        for seed in range(START, STOP):
+            with self.subTest(seed=seed):
+                self.tearDown()
+                self.setUp()
+                self.undo_all(random.Random(seed))
+
+    def files(self, rng: random.Random) -> dict[str, str]:
+        """A knowledge file and a profile: with items of their own, with nothing but lists under
+        a heading or lead-in, or without the section a verb writes to."""
+        know, repo = File(rng, "one"), File(rng, "two")
+        repo.count = 1000
+        repo.shared = [repo.text() for _ in range(2)]
+        parts = [x for _ in range(rng.randint(1, 2)) for x in ("", *know.part())]
+        body = know.body(1) if rng.random() < 0.4 else parts[1:]
+        kind = rng.random()
+        if kind < 0.4:
+            text = "\n".join(["# demo", "", "## Purpose", *repo.item(), ""])
+        elif kind < 0.7:
+            text = "\n".join(["# demo", "", "## Gotchas", *repo.part(), "", "## Links", ""])
+        else:
+            text = profile(*repo.body(1), "", "### Plain", "")
+        return {KNOW: HEAD + "\n".join(body) + "\n", REL: text}
+
+    def undo_all(self, rng: random.Random) -> None:
+        for rel, text in self.files(rng).items():
+            self.put(rel, text.removesuffix("\n") if rng.random() < 0.2 else text)
+        first, root, ids = self.snapshot(), dict[str, str](), list[str]()
+
+        def name(line: str) -> str:
+            """A corrected line counts as the one it was."""
+            line = full(line)
+            while line in root:
+                line = root[line]
+            return line
+
+        seen = {rel: chains(self.raw(rel), name) for rel in (KNOW, REL)}
+        for _ in range(rng.randint(3, 6)):
+            old = {rel: self.raw(rel).split("\n") for rel in seen}
+            if rng.random() < 0.6:
+                verb = rng.choice(
+                    (
+                        ("knowledge", "add", "--topic", "exports"),
+                        ("project", "gotchas", "--repo", "demo"),
+                        ("decision", "--topic", "demo"),
+                    )
+                )
+                code, out = self.juno(*verb, "--evidence", QUOTE, words(str(rng.random()), 6))
+                kind = "add"
+            else:
+                self.before = {rel: Counter() for rel in seen}
+                kind, code, out = self.run_verb(rng)
+            if code:
+                continue
+            ids += re.findall(r"\bw-[0-9a-f]{8}", out)[:1]
+            for rel, rows in old.items():
+                now = self.raw(rel).split("\n")
+                at = next((i for i, (a, b) in enumerate(zip(rows, now)) if a != b), -1)  # noqa: B905
+                if kind in ("fix", "merge") and at >= 0:
+                    root[full(now[at])] = full(rows[at])
+                seen[rel] |= chains(self.raw(rel), name)
+        want = ""
+        while ids:
+            wid = want or rng.choice(ids)
+            old_lines = {rel: chains(self.raw(rel), name) for rel in seen}
+            code, out = self.juno("undo", wid)
+            if code:
+                found = re.search(r"`juno undo (w-[0-9a-f]{8})` first", out)
+                self.assertTrue(found and found[1] in ids and found[1] != wid, out)
+                want = found[1] if found else ""
+                continue
+            want = ""
+            ids.remove(wid)
+            for rel, was in old_lines.items():
+                now_lines = chains(self.raw(rel), name)
+                new, more = now_lines - was, lines_of(now_lines) - lines_of(was)
+                self.assertEqual(lines_of(new) - more, {}, f"undo {wid} moved a line of {rel}")
+                self.assertEqual(new - seen[rel], {}, f"undo {wid}: a line of {rel} came back")
+        now = self.snapshot()
+        self.assertEqual({rel: now.get(rel) for rel in first}, first)
 
 
 del Base
