@@ -16,11 +16,20 @@ import json
 import os
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 from juno import config
-from juno.adapters import fs, store, vaultview
-from juno.core import proccredit, proccurate, procearn, procfmt, procrun, skillfmt, vaultfmt
+from juno.adapters import fs, procscripts, store, vaultview
+from juno.core import (
+    proccredit,
+    proccurate,
+    procearn,
+    procfmt,
+    procrun,
+    procscript,
+    skillfmt,
+    vaultfmt,
+)
 from juno.core.ledger import Segment
 from juno.core.redact import redact
 
@@ -181,7 +190,11 @@ def hand_over(
 def prune(data: dict[str, Any], there: set[str], now: float) -> None:
     """Forget the slugs whose file has been gone for `GONE_DAYS`; until then an undo or a rename
     in two steps finds everything again."""
-    kept = [d for k in ("runs", "last_ok", "led", "asks") if isinstance(d := data.get(k), dict)]
+    kept = [
+        d
+        for k in ("runs", "last_ok", "led", "asks", "scripts")
+        if isinstance(d := data.get(k), dict)
+    ]
     had = data.get("gone")
     since = had if isinstance(had, dict) else {}
     gone = {}
@@ -250,11 +263,17 @@ def put(cfg: config.Config, data: dict[str, Any]) -> None:
 
 
 def reviewing(cfg: config.Config) -> frozenset[str]:
-    """Failed twice on the same text, or mostly failing over `retire_runs` judged runs."""
+    """Failed twice on the same text, or mostly failing over `retire_runs` judged runs, or its
+    script stopped twice in a row for the same reason."""
     fails = cfg.get_int("procedures", "review_fails")
     least = cfg.get_int("procedures", "retire_runs")
+    data = read(cfg)
     out: set[str] = set()
-    for slug, runs in load(cfg).items():
+    for slug, rows in script_runs(data).items():
+        script = procscripts.look(cfg, slug, procedure(cfg, slug))
+        if script.span and procscript.stuck(rows, skillfmt.sha(script.text)):
+            out.add(slug)
+    for slug, runs in runs_in(data).items():
         text = store.read_text(os.path.join(cfg.vault, "procedures", f"{slug}.md"))
         sha = skillfmt.sha(text) if text else None
         if procrun.review(runs, fails, sha) or proccurate.retiring(runs, least, sha):
@@ -372,11 +391,37 @@ def sources(
     )
 
 
-def record(cfg: config.Config, judged: Sequence[tuple[str, dict[str, Any], list[str]]]) -> Runs:
+class Judged(NamedTuple):
+    slug: str
+    row: dict[str, Any]
+    steps: list[str]
+    script: dict[str, Any] | None  # what the procedure's script said, when it was called
+
+
+def script_row(row: Mapping[str, Any], text: str, said: procscript.Said) -> dict[str, Any]:
+    out = {"sid": row["sid"], "t": row["t"], "sha": skillfmt.sha(text), "ok": said.ok}
+    return out | ({} if said.ok else {"reason": said.reason})
+
+
+def script_runs(data: Mapping[str, Any]) -> Runs:
+    """Per slug the last runs of its script (#133), one per segment, oldest first."""
+    raw = data.get("scripts")
+    return {
+        str(slug): [r for r in rows if isinstance(r, dict)]
+        for slug, rows in (raw if isinstance(raw, dict) else {}).items()
+        if isinstance(rows, list)
+    }
+
+
+def record(cfg: config.Config, judged: Sequence[Judged]) -> Runs:
     """Join this segment's rows with what is stored by now."""
     with changing(cfg) as data:
         runs, last, led = runs_in(data), last_ok_in(cfg, data), led_in(data)
-        for slug, found, steps in judged:
+        scripts = script_runs(data)
+        for slug, found, steps, script in judged:
+            if script:
+                before = [r for r in scripts.get(slug, []) if r.get("sid") != script["sid"]]
+                scripts[slug] = [*before, script][-procrun.KEEP :]
             row = procrun.joined(runs.get(slug, []), found)
             runs[slug] = procrun.merge(runs.get(slug, []), row)
             keep_led(led, slug, row)  # the full window may have dropped it
@@ -384,6 +429,7 @@ def record(cfg: config.Config, judged: Sequence[tuple[str, dict[str, Any], list[
             if clean:
                 last[slug] = clean
         data |= {"runs": runs, "last_ok": last, "led": {s: r for s, r in led.items() if r}}
+        data |= {"scripts": scripts} if scripts else {}
     return runs
 
 
@@ -396,10 +442,12 @@ def track(
     commands: Sequence[procrun.Run],
     times: Sequence[float],
     slash: Collection[str] = (),
+    outputs: Sequence[str] = (),
 ) -> str:
     """Judge this segment's runs; return the digest hint for the ones that broke and got fixed.
     `times`: when each command was called, 0.0 when unknown: nobody is credited with that one.
-    `slash`: the slash commands Claude Code expanded in the segment."""
+    `slash`: the slash commands Claude Code expanded in the segment. `outputs`: what each command
+    printed, read only for a procedure's own script."""
     if not seg.procs_fired and not seg.procs_used:
         return ""
     try:
@@ -410,11 +458,13 @@ def track(
         every = set()
     used = {skillfmt.slug_of(s, every) for s in seg.procs_used}
     how = dict.fromkeys(seg.procs_fired, "fired") | dict.fromkeys(used, "skill")
-    times = [*times, *[0.0] * (len(commands) - len(times))]
+    every_run = list(commands)
+    every_time = [*times, *[0.0] * (len(commands) - len(times))]
+    outputs = [*outputs, *[""] * (len(commands) - len(outputs))]
     known = known_commands(cfg, seg, slash)
     retired = vaultview.read_retired(cfg.state)
     lines: list[str] = []
-    judged: list[tuple[str, dict[str, Any], list[str]]] = []  # slug, its new row, its steps
+    judged: list[Judged] = []
     for slug, way in sorted(how.items()):
         rel = f"procedures/{slug}.md"
         text = store.read_text(os.path.join(cfg.vault, rel))
@@ -422,6 +472,10 @@ def track(
             continue
         _, body = vaultfmt.parse_frontmatter(text)
         steps, checks = procrun.steps_of(body), procrun.checks_of(body)
+        script = procscripts.look(cfg, slug, text)
+        commands, times, said = procscripts.run_rows(
+            script, skillfmt.skill_name(slug, every), slug, every_run, every_time, outputs
+        )
         found = proccredit.judge(
             steps,
             checks,
@@ -444,7 +498,9 @@ def track(
         row: dict[str, Any] = {"sid": seg.sid, "t": round(time.time(), 3), "sha": sha}
         row |= {"outcome": result, "how": HOW.get(found.src, way), "src": found.src}
         row |= {"led": found.led} if found.led else {}
-        judged.append((slug, row, steps))
+        if result == "ok":
+            row[procrun.FIXED] = procscript.fixed_marks(steps, [(r, bad) for r, _, bad in commands])
+        judged.append(Judged(slug, row, steps, said and script_row(row, script.text, said)))
         for number, broke, fixed in fixes[:2]:
             lines.append(
                 f"- {rel} step {number} failed: $ {short(broke)} ; fixed by: $ {short(fixed)}"

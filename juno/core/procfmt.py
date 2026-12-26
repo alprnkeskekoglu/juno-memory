@@ -27,7 +27,9 @@ REASONS = (*CHOSEN_REASONS, "idle")
 CANDIDATE = "candidate"  # waits for its flow to repeat (#131)
 COPIED = "copied"  # ran in the session this one was forked from
 # as `dropped:<this>`: a decision, or phrases that may not be kept (#132), and no failed flow
-SETTLED = frozenset({"archived_copy", "covered_by", COPIED, "asks"})
+OWN_SCRIPT = "own_script"  # a step calls the script made from the steps (#133)
+SETTLED = frozenset({"archived_copy", "covered_by", COPIED, "asks", OWN_SCRIPT})
+SCRIPT = "script"  # front matter: the sha256 of `procedures/<slug>.py`
 HEADING_RE = re.compile(r"^##\s+(\w+)", re.M)
 
 
@@ -45,6 +47,7 @@ def procedure_text(
     checks: list[str] | None = None,
     pinned: bool = False,
     asks: list[str] | None = None,
+    script: str = "",
 ) -> str:
     """A legacy file (no `when`, pitfalls or checks) keeps its bare numbered list, so a card run
     that rewrites one changes nothing else."""
@@ -63,6 +66,8 @@ def procedure_text(
         fields["repos"] = f"[{', '.join(repos)}]"
     if pinned:
         fields["pinned"] = "true"
+    if script:
+        fields[SCRIPT] = script
     head = "---\n" + "".join(f"{k}: {v}\n" for k, v in fields.items()) + "---\n"
     numbered = "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1))
     if not (pitfalls or checks):
@@ -86,6 +91,12 @@ def asks_of(fields: Mapping[str, object]) -> list[str]:
     items = raw if isinstance(raw, list) else str(raw or "").strip("[]").split(",")
     found = [" ".join(ASK_DROP_RE.sub(" ", str(v)).split()) for v in items]
     return [f for f in found if f and len(f) <= ASK_CHARS][:MAX_ASKS]
+
+
+def script_of(fields: Mapping[str, object]) -> str:
+    """The sha256 of the script the user accepted for this procedure (#133), "" when none."""
+    sha = str(fields.get(SCRIPT) or "").strip()
+    return sha if re.fullmatch(r"[0-9a-f]{64}", sha) else ""
 
 
 def section(body: str, name: str) -> list[str]:

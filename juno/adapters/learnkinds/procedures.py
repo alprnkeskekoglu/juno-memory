@@ -17,6 +17,7 @@ from juno.core import (
     procasks,
     procfmt,
     procids,
+    procscript,
     procverify,
     topics,
     trigshape,
@@ -173,6 +174,8 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
             return "invalid", {}
     if any(not STEP_CHARS[0] <= len(s) <= STEP_CHARS[1] for s in steps):
         return "invalid", {}
+    if any(procscript.OWN_RE.search(s) for s in steps):
+        return procfmt.OWN_SCRIPT, {}
     problem = procverify.verdict(  # on the literal steps: the verdict the id would get
         literal,
         ctx.commands,
@@ -267,6 +270,7 @@ def rendered(ctx: Ctx, way: procroute.Route) -> tuple[Placed | None, str | None]
             title, today(), ctx.seg.seg8, steps, found["triggers"], found["repos"],
             origin=origin, verified=procfmt.rewritten(was, now),
             when=when, pitfalls=pitfalls, checks=checks, pinned=pinned, asks=asks,
+            script=procfmt.script_of(fields),
         )  # fmt: skip
         writegate.check_length(text, "procedure")
     except Refused:
