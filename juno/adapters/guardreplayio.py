@@ -92,9 +92,8 @@ def replay(
 
     scan = transcriptscan.Scan()
     home, prefixes = os.path.expanduser("~"), cfg.privacy_prefixes()
-    tally = guardreplay.Tally(
-        row, search, guardrecord.windows(row.record), samples, home=home, prefixes=prefixes
-    )
+    active = guardrecord.active_times(guardio.load(cfg), row.name, guards.sha(row.pattern))
+    tally = guardreplay.Tally(row, search, active, samples, home=home, prefixes=prefixes)
     for call in transcriptscan.calls(cfg, scan, since, limit):
         tally.add(call)
     least = cfg.get_int("guards", "min_failed")

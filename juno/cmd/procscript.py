@@ -102,19 +102,17 @@ def user(cfg: config.Config, args: argparse.Namespace) -> tuple[Segment, str]:
 
 
 def require_consent(cfg: config.Config, seg: Segment, slug: str, evidence: str) -> None:
-    """The quoted words came after the draft was shown and accept the script, and the user did not
-    take them back since (`guardconsent`, as for a guard)."""
+    """The quoted words are the user's latest, came after the draft was shown and accept the script
+    (`guardconsent`, as for a guard)."""
     shown = os.path.getmtime(procscripts.draft_path(cfg, slug))
     preset = cfg.get_str("language", "preset")
-    others = procscripts.other_drafts(cfg, slug)
-    thing = guardconsent.script(slug, list(others), max(others.values(), default=0.0))
-    quote = guardconsent.plain(evidence, preset)
-    texts = guardconsent.agreed(guardconsent.in_order(seg, shown), thing, preset)
-    if not any(quote in text for text in texts):
+    thing = guardconsent.script(slug, procscripts.alone_since(cfg, slug))
+    text = guardconsent.agreed(guardconsent.in_order(seg), thing, preset, shown)
+    if text is None or guardconsent.plain(evidence, preset) not in text:
         raise Refused(
-            f"--evidence must be what the user typed or chose after the draft of {slug} was shown, "
-            "saying that they accept the script (with its name when another draft is open) and "
-            "not taken back since; ask with AskUserQuestion, one option being "
+            "--evidence must be the user's latest word, the newest prompt or an answer given since "
+            f"it, after the draft of {slug} was shown, and say that they accept the script (with "
+            "its name when another draft is open); ask with AskUserQuestion, one option being "
             f"`{slug} \u00b7 Accept the script`",
             EVIDENCE,
         )
@@ -146,6 +144,7 @@ def accept(cfg: config.Config, args: argparse.Namespace) -> int:
         first = gate.commit(cfg, seg, VERB, stored, script, evidence)
         extra: dict[str, object] = {"link": first.id} if first.id else {}
         second = gate.commit(cfg, seg, VERB, rel, new, evidence, extra=extra or None)
+        procscripts.drop_draft(cfg, slug)
         if not first.changed and not second.changed:  # stored already, now accepted here too
             skillsync.reconcile(cfg)
             print(f"Juno: the stored script of {rel} is accepted on this machine")
@@ -160,6 +159,7 @@ def remove(cfg: config.Config, args: argparse.Namespace) -> int:
     if procscripts.is_link(cfg, slug):
         raise Refused(f"{stored} is a link; delete it yourself first", CONFLICT)
     with write.locked(cfg):
+        procscripts.drop_draft(cfg, slug)
         text = store.read_text(gate.vault_file(cfg, rel))
         first = None
         if procfmt.SCRIPT in vaultfmt.parse_frontmatter(text)[0]:

@@ -1,6 +1,8 @@
 """What accepts a guard or a script (#128, #133): the offered option, or a typed message with a word
-that accepts, the thing's name and nothing else. Everything else is a no."""
+that accepts, the thing's name and nothing else, as long as it is the user's latest word. Everything
+else is a no."""
 
+import math
 import unittest
 
 from juno.core import guardconsent
@@ -65,9 +67,19 @@ NO = (
 )  # fmt: skip
 
 
-def agreed(*texts: str, thing: guardconsent.Thing, preset: str = "multi") -> bool:
-    said = [Said(text, float(n)) for n, text in enumerate(texts, 1)]
-    return bool(guardconsent.agreed(said, thing, preset))
+def chosen(text: str, number: int = 0, asked: str = "") -> Said:
+    return Said(text, 0.0, True, ("t", number), asked)
+
+
+def typed(text: str, number: int = 0, asked: str = "") -> Said:
+    """In the question's `Other` field, or as a note."""
+    return Said(text, 0.0, False, ("t", number), asked)
+
+
+def agreed(*texts: str | Said, thing: guardconsent.Thing, preset: str = "multi") -> bool:
+    each = [Said(x) if isinstance(x, str) else x for x in texts]
+    said = [one._replace(t=float(n)) for n, one in enumerate(each, 1)]
+    return guardconsent.agreed(said, thing, preset) is not None
 
 
 class Table(unittest.TestCase):
@@ -84,42 +96,93 @@ class Table(unittest.TestCase):
                 self.assertFalse(agreed(text, thing=self.THING, preset=preset), text)
 
     def test_only_the_offered_option_is_an_answer_that_accepts(self) -> None:
-        def chosen(text: str, label: bool = True) -> bool:
-            return bool(guardconsent.agreed([Said(text, 1.0, label)], self.THING, "multi"))
-
-        for text in (f"{R} · Accept the guard", f"{G} · accept the guard (Recommended)"):
-            self.assertTrue(chosen(text), text)
-        for text in (f"accept {R}", f"{R} · Accept", "r999999 · Accept the guard"):
-            self.assertFalse(chosen(text), text)
-        self.assertTrue(chosen(f"accept {R}", label=False))  # typed in the `Other` field
-
-    def test_a_later_no_takes_it_back(self) -> None:
-        yes = f"accept {G}"
-        for later in (
-            "stop, not yet", "hayır, vazgeçtim", "no wait, don't", "cancel that", "👎", "hold on",
-            "bekle", "etkinleştirme, istemiyorum", "I changed my mind", f"{G} · Not now",
-            f"what does {G} do?", f"not {G}, only r999999",
+        for text in (
+            f"{R} · Accept the guard", f"{G} · accept the guard (Recommended)",
+            f"{G} · Guard'ı kabul et", f"{R} · Guard’ı kabul et (Önerilen)",
         ):  # fmt: skip
-            self.assertFalse(agreed(yes, later, thing=self.THING), later)
-            self.assertTrue(agreed(yes, later, yes, thing=self.THING), later)
-            self.assertTrue(agreed(later, yes, thing=self.THING), later)
-        for later in ("run the tests", "reject r999999", "r999999 · Not now", "teşekkürler"):
-            self.assertTrue(agreed(yes, later, thing=self.THING), later)
+            self.assertTrue(agreed(chosen(text), thing=self.THING), text)
+        for text in (
+            f"accept {R}",
+            f"{R} · Accept",
+            "r999999 · Accept the guard",
+            f"{R} · Not now",
+        ):
+            self.assertFalse(agreed(chosen(text), thing=self.THING), text)
+        self.assertTrue(agreed(typed(f"accept {R}"), thing=self.THING))  # in the `Other` field
+
+    def test_whatever_is_typed_next_ends_it(self) -> None:
+        yes, option = f"accept {G}", chosen(f"{G} · Accept the guard")
+        for later in (
+            "stop, not yet", "hayır, vazgeçtim", "hang on a second", "scratch that", "boşver",
+            "actually that is too risky", "bir dakika", "etkinleştirme", "run the tests", "thanks",
+            f"{G} · Not now", f"what does {G} do?", f"not {G}, only r999999", "accept r999999",
+        ):  # fmt: skip
+            for first in (yes, option):
+                self.assertFalse(agreed(first, later, thing=self.THING), later)
+                self.assertTrue(agreed(first, later, yes, thing=self.THING), later)
+                self.assertTrue(agreed(later, first, thing=self.THING), later)
+
+    def test_an_answer_to_another_question_changes_nothing(self) -> None:
+        about = "Yes\nNo, skip it\nPush too?"
+        for one in (
+            chosen("No, skip it", 1, about), typed("stop, not yet", 1, about),
+            chosen("r999999 · Not now", 1, "r999999 · Accept the guard\nr999999 · Not now"),
+        ):  # fmt: skip
+            for yes in (f"accept {G}", chosen(f"{G} · Accept the guard")):
+                self.assertTrue(agreed(yes, one, thing=self.THING), one)
+                self.assertTrue(agreed("hm", one, yes, thing=self.THING), one)
+
+    def test_an_answer_about_it_that_is_not_the_offered_one_ends_it(self) -> None:
+        options = f"{G} · Accept the guard\nNot now\nGuard?"
+        for one in (
+            chosen("Not now", 1, options), typed("let me think", 1, options),
+            chosen("Yes", 1, f"Yes\nNo\nKeep pitfall-{G}?"), typed(f"no, leave {G} alone", 1, "Push?"),
+        ):  # fmt: skip
+            for yes in (f"accept {G}", chosen(f"{G} · Accept the guard")):
+                self.assertFalse(agreed(yes, one, thing=self.THING), one)
+
+    def test_what_is_typed_beside_the_accepting_option(self) -> None:
+        yes = chosen(f"{G} · Accept the guard")
+        for note in ("thanks!", "teşekkürler", f"accept {G}", "ok, go ahead", "tamam"):
+            self.assertTrue(agreed(yes, typed(note), thing=self.THING), note)
+            self.assertTrue(agreed(typed(note), yes, thing=self.THING), note)
+        for note in ("after you ran the tests", "testlerden sonra", "if it is quiet", "why?", ":("):
+            self.assertFalse(agreed(yes, typed(note), thing=self.THING), note)
+            self.assertFalse(agreed(typed(note), yes, thing=self.THING), note)
+        other = chosen("r999999 · Not now")
+        self.assertTrue(agreed(yes, other, thing=self.THING))
+        self.assertFalse(agreed(yes, chosen(f"{G} · Not now"), thing=self.THING))
+
+    def test_what_a_paste_was_left_out_of_accepts_nothing(self) -> None:
+        for one in (Said(f"accept {G}", cut=True), typed(f"accept {G}")._replace(cut=True)):
+            self.assertFalse(agreed(one, thing=self.THING))
+
+    def test_older_words_do_not_count(self) -> None:
+        for yes in (Said(f"accept {G}", 5.0), chosen(f"{G} · Accept the guard")._replace(t=5.0)):
+            for since, found in ((4.9, True), (5.0, False), (6.0, False)):
+                text = guardconsent.agreed([yes], self.THING, "multi", since)
+                self.assertEqual(text is not None, found)
 
     def test_words_and_answers_stand_in_the_order_of_time(self) -> None:
         seg = Segment("s")
         for rec in (
             {"ev": "prompt", "pid": "a", "text": "one", "t": 1.0},
             {"ev": "ask", "tid": "t", "clean": True, "t": 1.5},
+            {"ev": "asked", "tid": "t", "q": 1, "text": "A\nB?", "cut": True, "t": 1.6},
             {"ev": "answer", "tid": "t", "text": "two", "label": True, "t": 2.0},
-            {"ev": "answer", "tid": "t", "k": 1, "text": "typed", "t": 2.5},
-            {"ev": "prompt", "pid": "b", "text": "three", "t": 3.0},
+            {"ev": "answer", "tid": "t", "k": 1, "q": 1, "text": "typed", "t": 2.5},
+            {"ev": "answer", "tid": "t", "k": "x", "text": "broken", "t": 2.6},
+            {"ev": "answer", "tid": "t", "k": None, "text": "broken", "t": 2.6},
+            {"ev": "skill", "name": "compact", "by": "user", "t": 2.8},
+            {"ev": "skill", "name": "page", "by": "model", "t": 2.9},
+            {"ev": "prompt", "pid": "b", "text": "three", "cut": True, "t": 3.0},
         ):
             seg.apply(rec)
-        found = [(s.text, s.label) for s in guardconsent.in_order(seg)]
-        want = [("one", False), ("two", True), ("typed", False), ("three", False)]
-        self.assertEqual(found, want)
-        self.assertEqual([s.text for s in guardconsent.in_order(seg, 2.0)], ["typed", "three"])
+        want = [
+            Said("one", 1.0), Said("two", 2.0, True, ("t", 0)),
+            Said("typed", 2.5, False, ("t", 1), "A\nB?", True), Said("", 2.8), Said("three", 3.0, cut=True),
+        ]  # fmt: skip
+        self.assertEqual(guardconsent.in_order(seg), want)
 
 
 class Script(unittest.TestCase):
@@ -154,19 +217,28 @@ class Script(unittest.TestCase):
             self.assertFalse(agreed(text, thing=guardconsent.script(slug)), text)
 
     def test_with_two_drafts_open_the_name_is_needed(self) -> None:
-        thing = guardconsent.script("page", ["deploy"], alone=1.0)
+        thing = guardconsent.script("page", 1.0)
         self.assertFalse(agreed("accept the script", thing=thing))
         self.assertTrue(agreed("accept the page script", thing=thing))
         self.assertTrue(agreed("hello", "accept the script", thing=thing))  # said after it closed
 
-    def test_a_later_no_takes_it_back(self) -> None:
-        thing = guardconsent.script("page", ["deploy"])
-        for later, stays in (
-            ("stop, not yet", False), ("what does the script do?", False), ("not page", False),
-            ("don't deploy yet", False), ("no, not the deploy script", True),
-            ("open the page now", True), ("show me the deploy script", True),
+    def test_the_offered_options(self) -> None:
+        thing = guardconsent.script("page", math.inf)
+        for text in ("page · Accept the script", "page · Betiği kabul et (Önerilen)"):
+            self.assertTrue(agreed(chosen(text), thing=thing), text)
+        for text in ("page · Accept", "deploy · Accept the script", "Yes"):
+            self.assertFalse(agreed(chosen(text), thing=thing), text)
+
+    def test_which_question_is_about_it(self) -> None:
+        thing, yes = guardconsent.script("page"), "accept the page script"
+        for one, stays in (
+            (chosen("No", 1, "Yes\nNo\nOpen the page now?"), True),
+            (chosen("No", 1, "Yes\nNo\nAccept the script?"), False),
+            (chosen("Not now", 1, "page · Accept the script\nNot now\nStore it?"), False),
+            (chosen("deploy · Not now", 1, "deploy · Accept the script\nIts script?"), True),
+            (typed("then run the script", 1, "Yes\nNo\nPush too?"), True),
         ):  # fmt: skip
-            self.assertEqual(agreed("accept the page script", later, thing=thing), stays, later)
+            self.assertEqual(agreed(yes, one, thing=thing), stays, one)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,9 @@ def orphan(records: list[Record], rec: Record) -> bool:
     return bool(rec.get("ahead")) and all(r.get("id") != rec.get("link") for r in records)
 
 
-def revert(cfg: config.Config, seg: Segment, records: list[Record], found: Record) -> list[str]:
+def revert(
+    cfg: config.Config, seg: Segment, records: list[Record], found: Record
+) -> list[gate.Result]:
     wid = str(found["id"])
     linked = [r for r in records if r.get("link") == wid]
     if orphan(records, found):
@@ -68,7 +70,7 @@ def revert(cfg: config.Config, seg: Segment, records: list[Record], found: Recor
         )
         for rec, (rel, new) in zip(group, plans, strict=True)
     ]
-    return [r.rel for r in done if r.changed]
+    return [r for r in done if r.changed]
 
 
 def run_ids(records: list[Record], rid: str) -> list[str]:
@@ -103,17 +105,20 @@ def undo_run(cfg: config.Config, args: argparse.Namespace, seg: Segment, rid: st
         if not ids:
             raise Refused(f"no live writes in run {rid}", MISSING)
         failed: list[str] = []
+        done: list[gate.Result] = []
         for wid in ids:
             records = writelog.read(cfg)
             if wid in writelog.undone(records):  # went back with another target of its move
                 continue
             found = next(r for r in records if r.get("id") == wid)
             try:
-                revert(cfg, seg, records, found)
+                done += revert(cfg, seg, records, found)
             except Refused as error:
                 write.refused(cfg, args, error)
                 failed.append(f"{wid}: {error}")
     print(f"Juno: run {rid}: {len(ids) - len(failed)} of {len(ids)} writes reverted")
+    for res in done:
+        gateio.tell(res)
     for line in failed:
         print(f"Juno: {line}")
     return write.REFUSED if failed else 0
@@ -140,8 +145,11 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             raise Refused(f"write {wid} is part of {parent}; undo {parent}", CONFLICT)
         if found["id"] in writelog.undone(records):
             raise Refused(f"write {wid} is already undone", CONFLICT)
-        files = ", ".join(revert(cfg, seg, records, found))
+        done = revert(cfg, seg, records, found)
+    files = ", ".join(res.rel for res in done)
     print(f"Juno: write {wid} reverted in {files}" if files else f"Juno: write {wid} left nothing")
+    for res in done:
+        gateio.tell(res)
     return 0
 
 

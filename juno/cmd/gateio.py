@@ -42,7 +42,13 @@ def report(res: gate.Result, what: str) -> int:
         print(f"Juno: {what} {res.rel} (write {res.id}; revert with `juno undo {res.id}`)")
     else:
         print(f"Juno: already recorded in {res.rel}; nothing written")
+    tell(res)
     return 0
+
+
+def tell(res: gate.Result) -> None:
+    for note in res.notes:
+        print(f"Juno: {note}")
 
 
 def run_verb(

@@ -273,6 +273,15 @@ class Proposal(Count):
         self.end_run(self.session(6))
         self.assertEqual(self.items(), [])
 
+    def test_a_guard_turned_off_and_reworded_is_not_proposed_again(self) -> None:
+        cfg = self.cfg()
+        row = guards.rows(self.read("pitfalls.md"), {}, "multi")[0]
+        guardio.activate(cfg, row, {})
+        guardio.turn_off(cfg, row)
+        self.write("pitfalls.md", pitfall(TEXT + " at all", error="no matches found") + "\n")
+        self.end_run(self.session(6))
+        self.assertEqual(self.items(), [])
+
     def test_a_proposal_whose_pattern_changed_is_gone(self) -> None:
         self.end_run(self.session(3))
         self.write("pitfalls.md", pitfall(guard="--exclude=x") + "\n")
@@ -347,7 +356,7 @@ class Settle(WriteCase):
     def test_accept_needs_the_users_choice_and_turns_the_guard_on(self) -> None:
         code, out = self.juno("rule", "accept", self.cid)
         self.assertEqual(code, 2)
-        self.assertIn("did not choose", out)
+        self.assertIn(f"one option being `{self.cid} \u00b7 Accept the guard`", out)
         self.answer(f"{self.cid} · Accept the guard")
         code, out = self.juno("rule", "accept", self.cid)
         self.assertEqual(code, 0, out)

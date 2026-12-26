@@ -82,9 +82,9 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
     return [Placed("pitfalls.md", text, "pitfall", notes=tuple(written))], dropped
 
 
-def write(ctx: Ctx, placed: list[Placed]) -> None:
-    for item in placed:
-        commit(ctx, item)
+def write(ctx: Ctx, placed: list[Placed]) -> list[str]:
+    """What the writes did to the guards."""
+    return [note for item in placed for note in commit(ctx, item).notes]
 
 
 def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
@@ -95,7 +95,9 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
         sections[KEY] = "dropped:path"
         return
     placed, dropped = propose(ctx, data)
-    write(ctx, placed)
+    ended = write(ctx, placed)
     written = [note for item in placed for note in item.notes]
-    ctx.result[KEY] = {"written": written, "dropped": dropped}
+    ctx.result[KEY] = {"written": written, "dropped": dropped} | (
+        {"guards": ended} if ended else {}
+    )
     sections[KEY] = status_of(len(items), len(written), dropped)
