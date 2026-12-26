@@ -82,12 +82,18 @@ def warns(unit: knowunits.Unit) -> bool:
 
 
 def leads(units: list[knowunits.Unit]) -> list[int]:
-    """What speaks about the whole file: its first unit when that is no plain bullet, and every
-    warning before the first bullet."""
-    said = [i for i, u in enumerate(units) if u.kind != "head"]
-    bullet = next((n for n, i in enumerate(said) if units[i].kind == "bullet"), len(said))
-    top = said[: max(bullet, 1)]
-    return [i for i in top if warns(units[i]) or (i == top[0] and units[i].kind == "text")]
+    """What speaks about the whole file: its first unit when that is no plain bullet or heading
+    (a bold line may be a label or "**Do not trust this file**"), and every warning before the
+    first bullet."""
+    first = next((i for i, u in enumerate(units) if u.kind != "head"), 0)
+    bullet = next((i for i, u in enumerate(units) if u.kind == "bullet"), len(units))
+    top = {i for i, u in enumerate(units[: max(bullet, first + 1)]) if warns(u)}
+    top.update(i for i in {0, first} if i < len(units) and speaks(units[i]))
+    return sorted(top)
+
+
+def speaks(unit: knowunits.Unit) -> bool:
+    return unit.kind == "text" or bool(knowunits.BOLD_RE.match(unit.lines[0]))
 
 
 class Shown:
@@ -142,12 +148,16 @@ class Shown:
             self.too_long.add(stop)
         return stop is None
 
+    def limit(self, at: int) -> int:
+        """What others hang on is not cut: its end may be what they need."""
+        return NO_LIMIT if own_parts(self.units, at) else UNIT_CHARS
+
     def whole(self, at: int, room: int) -> bool:
         """Show a unit, all it hangs on and what hangs on it; False and nothing when that is
         more than `room`."""
         before = dict(self.shown), self.used
         family = (at, *own_parts(self.units, at))
-        if self.parents(at, room) and all(self.put(i, UNIT_CHARS, room) for i in family):
+        if self.parents(at, room) and all(self.put(i, self.limit(i), room) for i in family):
             return True
         self.shown, self.used = before
         return False
@@ -158,11 +168,16 @@ class Shown:
         before = dict(self.shown), self.used
         fits = self.parents(at, room - MIN_CHARS)
         free = room - self.used - len(GAP) - 2
-        if not fits or free < MIN_CHARS or not self.put(at, min(UNIT_CHARS, free), room):
+        parts = own_parts(self.units, at)
+        if fits and parts and self.put(at, NO_LIMIT, room - len(CUT)):
+            pass
+        elif not fits or free < MIN_CHARS or not self.put(at, min(UNIT_CHARS, free), room):
             self.shown, self.used = before
             return False
-        for i in own_parts(self.units, at):
-            if not self.put(i, UNIT_CHARS, room - len(CUT)):
+        else:
+            parts = []  # it is cut, so nothing is shown under it
+        for i in parts:
+            if not self.put(i, self.limit(i), room - len(CUT)):
                 last = max(k for k in self.shown if k < i)
                 limit, text, lines = self.shown[last]
                 self.shown[last] = limit, text.removesuffix(CUT) + CUT, lines

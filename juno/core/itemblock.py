@@ -3,13 +3,17 @@
 A write that takes an item takes all of it: "- Run `migrate_all.py` before every release" says the
 opposite of itself without its next line, "  but never on the replica", and that line would then
 hang on the bullet above. So a bullet goes with its continuation lines, the bullets nested in it
-and its fenced code, and a paragraph goes whole. What starts something new stays: a heading, a
-bold label, a line that introduces the list below it, a `Links:` line, a marker comment."""
+and its fenced code, and a sentence with the lines it is wrapped into. What starts something new
+stays: a heading, a bold label, a line that introduces the list below it, a `Links:` line, a marker
+comment."""
+
+import re
 
 from juno.core import vaultfmt
 from juno.core.knowunits import BOLD_RE, BREAK_RE, BULLET_RE, HEADING_RE, fences
 
 APART = ("Links:", "<!--")
+FIELD_RE = re.compile(r"[\w][\w ]{0,30}:(\s|$)")
 
 
 def width(line: str) -> int:
@@ -32,6 +36,13 @@ def starts(lines: list[str], at: int, indent: int) -> bool:
     below = next((x for x in lines[at + 1 :] if x.strip()), "")
     opens = line.endswith(":") and BULLET_RE.match(below.strip())
     return bool(opens) and width(below) <= indent
+
+
+def goes_on(above: str, line: str) -> bool:
+    """Whether a paragraph's line is the rest of the sentence above it. Lines without a bullet
+    may be one statement each (`Owner: a`, `Status: b`)."""
+    above, line = above.strip(), line.strip()
+    return above[-1] not in ".!?:;…" and not line[0].isupper() and not FIELD_RE.match(line)
 
 
 def span(lines: list[str], at: int) -> tuple[int, int]:
@@ -68,7 +79,9 @@ def end_of(lines: list[str], mask: list[bool], at: int, bullet: bool) -> int:
             i += 1
             while not vaultfmt.FENCE_RE.match(lines[i].strip()):
                 i += 1
-        elif not deeper and (blank or starts(lines, i, indent)):
+        elif (not deeper and (blank or starts(lines, i, indent))) or (
+            not bullet and not goes_on(lines[end - 1], lines[i])
+        ):
             break
         i += 1
         end, blank = i, False

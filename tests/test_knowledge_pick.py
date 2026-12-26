@@ -147,6 +147,28 @@ class Picks(HookCase):
                 self.assertIn(REL, small)
                 self.assertLessEqual(len(small), budget)
 
+    def test_nothing_is_shown_under_a_line_that_is_cut(self) -> None:
+        said = "- The deploy.sh commands " + "word " * 140 + "must never be used:"
+        body = f"{FILLER}{said}\n  - first child\n  - second child\n"
+        for budget in (400, 700, 900, 2400):
+            text = self.block(body, budget=budget)
+            self.assertIn("- The deploy.sh commands", text)
+            if "child" in text:
+                self.assertIn("must never be used:\n  - first child", text)
+            else:
+                self.assertIn(knowblock.CUT, text)
+        self.assertIn("second child", text)
+
+    def test_a_bold_line_or_a_warning_heading_at_the_top_speaks_for_the_file(self) -> None:
+        for top in (
+            "**Do not trust this file for staging**",
+            "**Only for the old cluster**",
+            "## STOP: ask the owner first",
+        ):
+            for rest in ("## A\n", ""):
+                body = f"{top}\n\n{rest}{FILLER}\n## B\n- deploy.sh\n"
+                self.shows(body, [top, knowblock.GAP, "## B", "- deploy.sh"])
+
     def test_a_long_table_shows_its_head_and_the_row_that_matches(self) -> None:
         rows = [f"| svc-{n:02d} | {'x' * 20} | office |" for n in range(60)]
         rows[41] = "| deploy.sh | 9000 | office |"

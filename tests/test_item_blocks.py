@@ -40,7 +40,7 @@ class Span(Base):
                     text = f"- first\n{block}\n{after}"
                     self.assertEqual(taken(text, block.split("\n")[0]), block)
 
-    def test_a_paragraph_goes_whole_and_other_lines_alone(self) -> None:
+    def test_a_wrapped_sentence_goes_whole_and_other_lines_alone(self) -> None:
         self.assertEqual(taken("Never run it unless\nthe lock is off\n\nz", "Never run it unless"),
                          "Never run it unless\nthe lock is off")  # fmt: skip
         self.assertEqual(taken("Safe.\nBad ones:\n- z", "Safe."), "Safe.")
@@ -49,6 +49,9 @@ class Span(Base):
             ("---\ntitle: a\nrepos: [b]\n---\n\nx", "title: a"),
             ("- a\n  not b\n  nor c", "  not b"),
             ("one\ntwo\nthree", "two"),
+            ("Owner: a\nStatus: b\nPort: c", "Owner: a"),
+            ("Only on Monday\nport: 90", "Only on Monday"),
+            ("All is well.\nelse not", "All is well."),
             ("Links: [[x]] (y)\nz", "Links: [[x]] (y)"),
             ("```\na\nb\n```", "a"),
         ):

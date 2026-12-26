@@ -134,6 +134,19 @@ class Writes(IrisCase):
         archive = os.listdir(os.path.join(self.sb.vault, "archive", "decayed"))
         self.assertTrue(any("Cold opens" in self.get(f"archive/decayed/{n}") for n in archive))
 
+    def test_forget_leaves_a_line_with_other_words_under_it(self) -> None:
+        job.execute(self.cfg(), "r1", [self.add("Cold opens beat question hooks here")])
+        text = self.get("knowledge/channel-demo.md").rstrip("\n")
+        number = len(text.splitlines())
+        self.assertIn("Cold opens", text.splitlines()[-1])
+        self.put("knowledge/channel-demo.md", text + "\n  - what the user added\n")
+        row = {"op": "forget", "topic": "channel-demo", "line": number, "was": "Cold opens"}
+        result = job.execute(self.cfg(), "r2", [{**row, "ref": "ok-2"}])
+        self.assertEqual(result["items"][0]["status"], "refused", result)
+        self.assertEqual(
+            self.get("knowledge/channel-demo.md"), text + "\n  - what the user added\n"
+        )
+
 
 class Boundaries(IrisCase):
     def test_topics_outside_the_job_are_refused(self) -> None:
