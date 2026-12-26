@@ -1,0 +1,180 @@
+{
+ "questions": [
+  {
+   "id": "dev2-rec-01",
+   "lang": "en",
+   "question": "last time the API ran out of database connections, how did we solve it",
+   "expect": [
+    "knowledge/orion-connection-pool.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-02",
+   "lang": "en",
+   "question": "did we ever find out why Safari users get logged out all the time",
+   "expect": [
+    "knowledge/login-loop.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-03",
+   "lang": "en",
+   "question": "what was the reason we chose RabbitMQ over Kafka",
+   "expect": [
+    "decisions/queue.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-04",
+   "lang": "en",
+   "question": "remind me when production deploys are blocked before a weekend",
+   "expect": [
+    "knowledge/deploy-freeze.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-05",
+   "lang": "en",
+   "question": "what was the fix for uploads failing with ECONNRESET behind the proxy",
+   "expect": [
+    "knowledge/econnreset.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-06",
+   "lang": "en",
+   "question": "previously the image worker was eating memory, what was wrong",
+   "expect": [
+    "knowledge/memory-leak.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-07",
+   "lang": "en",
+   "question": "how did we handle partner rate limits and retries",
+   "expect": [
+    "knowledge/rate-limit.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-08",
+   "lang": "en",
+   "question": "remind me how to restore the database from last night's backup",
+   "expect": [
+    "knowledge/backup-restore.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-09",
+   "lang": "en",
+   "question": "what was the agreed way to purge cached product pages after changing prices",
+   "expect": [
+    "knowledge/cache-invalidation.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-10",
+   "lang": "en",
+   "question": "the build is green again. did we write down why the checkout test is flaky? I want to show it to a new colleague",
+   "expect": [
+    "knowledge/flaky-checkout.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-11",
+   "lang": "tr",
+   "question": "Safari'de kullanıcılar sürekli çıkış yapıyordu, nasıl çözmüştük",
+   "expect": [
+    "knowledge/login-loop.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-12",
+   "lang": "tr",
+   "question": "sunucu taşıma işini hangi aya bırakmıştık",
+   "expect": [
+    "notes/2026-06-10-sunucu.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-13",
+   "lang": "tr",
+   "question": "geçen sefer staging secret'ları nasıl yenilemiştik",
+   "expect": [
+    "knowledge/staging-secrets.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-14",
+   "lang": "tr",
+   "question": "RabbitMQ'yu neden seçmiştik",
+   "expect": [
+    "decisions/queue.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-15",
+   "lang": "tr",
+   "question": "Kafka yerine RabbitMQ kullanmaya ne zaman karar vermiştik",
+   "expect": [
+    "decisions/queue.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-16",
+   "lang": "tr",
+   "question": "faturaları ne zaman kesiyorduk",
+   "expect": [
+    "notes/2026-05-03-meeting.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-17",
+   "lang": "tr",
+   "question": "hesabını silen kullanıcının kayıtlarını kaç gün tutuyorduk",
+   "expect": [
+    "notes/2026-09-09-veri-silme.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-18",
+   "lang": "tr",
+   "question": "webhook imzası neden tutmuyordu, body'yi parse mı ediyorduk",
+   "expect": [
+    "knowledge/webhook-signature.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-19",
+   "lang": "tr",
+   "question": "cuma günü deploy yasağı kaçta başlıyordu, en son 16:00 demiştik",
+   "expect": [
+    "knowledge/deploy-freeze.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-20",
+   "lang": "tr",
+   "question": "checkout testi niye patlıyordu hatırlıyor musun",
+   "expect": [
+    "knowledge/flaky-checkout.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-21",
+   "lang": "en",
+   "question": "/juno why did the pdf come out with a different font than on my machine",
+   "expect": [
+    "knowledge/pdf-font.md"
+   ]
+  },
+  {
+   "id": "dev2-rec-22",
+   "lang": "tr",
+   "question": "daha önce bu 413 hatasını almıştık, büyük resim yüklerken çıkıyordu, sınır kaçtı",
+   "expect": [
+    "knowledge/image-size.md"
+   ]
+  }
+ ]
+}

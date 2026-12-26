@@ -25,9 +25,13 @@ def plan_for(cfg: config.Config) -> decisionmove.Plan:
     hidden: dict[str, str] = {}
     owner_texts: dict[str, str] = {}
     archive_texts: dict[str, str] = {}
+
+    def odd(rel: str) -> str:
+        return "not UTF-8" if store.foreign(vault_path(cfg, rel)) else ""
+
     for rel, text in rels.items():
         found = decisionmove.owner_of(rel, profiles, tickets)
-        reason = vaultfmt.hidden_reason(rel, text, view.retired)
+        reason = vaultfmt.hidden_reason(rel, text, view.retired) or odd(rel)
         if reason:
             hidden[rel] = reason
         if found is None:
@@ -35,11 +39,14 @@ def plan_for(cfg: config.Config) -> decisionmove.Plan:
         if view.exists(found.rel):
             owner_texts[found.rel] = view.read(found.rel)
             why = vaultfmt.hidden_reason(found.rel, owner_texts[found.rel], view.retired)
+            why = why or odd(found.rel)
             if why:
                 hidden[found.rel] = why
         archive = owners.archive_rel(found.topic)
         if view.exists(archive):
             archive_texts[archive] = view.read(archive)
+            if odd(archive):
+                hidden[rel] = f"{archive} is {odd(archive)}"
     return decisionmove.plan(
         rels,
         profiles,

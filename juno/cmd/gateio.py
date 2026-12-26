@@ -37,12 +37,25 @@ def listing(items: list[str]) -> str:
     return "[" + ", ".join(items) + "]"
 
 
-def report(res: gate.Result, what: str) -> int:
+def report(res: gate.Result, what: str, gone: list[str] | None = None) -> int:
+    """`gone`: the lines the write replaced (`forgotten.replaced`)."""
     if res.changed:
         print(f"Juno: {what} {res.rel} (write {res.id}; revert with `juno undo {res.id}`)")
+        replaced_note(gone or [])
     else:
         print(f"Juno: already recorded in {res.rel}; nothing written")
+    tell(res)
     return 0
+
+
+def replaced_note(gone: list[str]) -> None:
+    for line in gone:
+        print(f"Juno: it replaced this line, now in the archive:\n  {line}")
+
+
+def tell(res: gate.Result) -> None:
+    for note in res.notes:
+        print(f"Juno: {note}")
 
 
 def run_verb(

@@ -1,0 +1,617 @@
+{
+ "questions": [
+  {
+   "id": "dev2-en1",
+   "lang": "en",
+   "question": "why does the API run out of database connections",
+   "expect": [
+    "knowledge/orion-connection-pool.md"
+   ]
+  },
+  {
+   "id": "dev2-en2",
+   "lang": "en",
+   "question": "users keep getting logged out and sent back to the login page on Safari, what was the fix",
+   "expect": [
+    "knowledge/login-loop.md"
+   ]
+  },
+  {
+   "id": "dev2-en3",
+   "lang": "en",
+   "question": "did we choose Kafka or RabbitMQ and what was the reason",
+   "expect": [
+    "decisions/queue.md"
+   ]
+  },
+  {
+   "id": "dev2-en4",
+   "lang": "en",
+   "question": "when are we allowed to deploy to production before the weekend",
+   "expect": [
+    "knowledge/deploy-freeze.md"
+   ]
+  },
+  {
+   "id": "dev2-en5",
+   "lang": "en",
+   "question": "how often do staging credentials have to be renewed",
+   "expect": [
+    "knowledge/staging-secrets.md"
+   ]
+  },
+  {
+   "id": "dev2-en6",
+   "lang": "en",
+   "question": "customer complains that the generated PDF has an ugly font",
+   "expect": [
+    "knowledge/pdf-font.md"
+   ]
+  },
+  {
+   "id": "dev2-en7",
+   "lang": "en",
+   "question": "report shows yesterday instead of today because of timezone",
+   "expect": [
+    "knowledge/timezone-reports.md"
+   ]
+  },
+  {
+   "id": "dev2-en8",
+   "lang": "en",
+   "question": "large photo upload fails with status 413 in the mobile app",
+   "expect": [
+    "knowledge/image-size.md"
+   ]
+  },
+  {
+   "id": "dev2-en9",
+   "lang": "en",
+   "question": "price changed but the shop page still shows the old price",
+   "expect": [
+    "knowledge/cache-invalidation.md"
+   ]
+  },
+  {
+   "id": "dev2-en10",
+   "lang": "en",
+   "question": "worker process memory keeps growing until it gets killed",
+   "expect": [
+    "knowledge/memory-leak.md"
+   ]
+  },
+  {
+   "id": "dev2-en11",
+   "lang": "en",
+   "question": "partner integration returns too many requests, how should we retry",
+   "expect": [
+    "knowledge/rate-limit.md"
+   ]
+  },
+  {
+   "id": "dev2-en12",
+   "lang": "en",
+   "question": "push notifications stop arriving after someone switches to a new iPhone",
+   "expect": [
+    "knowledge/ios-push.md"
+   ]
+  },
+  {
+   "id": "dev2-en13",
+   "lang": "en",
+   "question": "restore yesterday's database dump on the test server",
+   "expect": [
+    "knowledge/backup-restore.md"
+   ]
+  },
+  {
+   "id": "dev2-one1",
+   "lang": "en",
+   "question": "rabbitmq",
+   "expect": [
+    "decisions/queue.md"
+   ]
+  },
+  {
+   "id": "dev2-one2",
+   "lang": "en",
+   "question": "font",
+   "expect": [
+    "knowledge/pdf-font.md"
+   ]
+  },
+  {
+   "id": "dev2-one3",
+   "lang": "tr",
+   "question": "sunucu",
+   "expect": [
+    "notes/2026-06-10-sunucu.md"
+   ]
+  },
+  {
+   "id": "dev2-two1",
+   "lang": "en",
+   "question": "deploy freeze",
+   "expect": [
+    "knowledge/deploy-freeze.md"
+   ]
+  },
+  {
+   "id": "dev2-two2",
+   "lang": "en",
+   "question": "trace id",
+   "expect": [
+    "decisions/logging.md"
+   ]
+  },
+  {
+   "id": "dev2-two3",
+   "lang": "en",
+   "question": "dark colours",
+   "expect": [
+    "knowledge/dark-mode.md"
+   ]
+  },
+  {
+   "id": "dev2-id1",
+   "lang": "en",
+   "question": "DB_POOL_MAX",
+   "expect": [
+    "knowledge/orion-connection-pool.md"
+   ]
+  },
+  {
+   "id": "dev2-id2",
+   "lang": "en",
+   "question": "noUncheckedIndexedAccess",
+   "expect": [
+    "knowledge/typescript-strict.md"
+   ]
+  },
+  {
+   "id": "dev2-id3",
+   "lang": "en",
+   "question": "what does proxy_read_timeout do in our setup and who changed it last",
+   "expect": [
+    "knowledge/econnreset.md"
+   ]
+  },
+  {
+   "id": "dev2-id4",
+   "lang": "en",
+   "question": "where is noUncheckedIndexedAccess configured for the legacy parser packages today",
+   "expect": [
+    "knowledge/typescript-strict.md"
+   ]
+  },
+  {
+   "id": "dev2-path1",
+   "lang": "en",
+   "question": "src/auth/session.ts",
+   "expect": [
+    "knowledge/login-loop.md"
+   ]
+  },
+  {
+   "id": "dev2-path2",
+   "lang": "en",
+   "question": "who last touched tests/e2e/checkout.spec.ts and why is it failing on CI again",
+   "expect": [
+    "knowledge/flaky-checkout.md"
+   ]
+  },
+  {
+   "id": "dev2-path3",
+   "lang": "en",
+   "question": "open deploy/orion/values.yaml and lower the number of workers please",
+   "expect": [
+    "knowledge/orion-connection-pool.md"
+   ]
+  },
+  {
+   "id": "dev2-path4",
+   "lang": "en",
+   "question": "scripts/restore.sh usage",
+   "expect": [
+    "knowledge/backup-restore.md"
+   ]
+  },
+  {
+   "id": "dev2-key1",
+   "lang": "en",
+   "question": "KLM-204",
+   "expect": [
+    "handoffs/KLM-204.md",
+    "tasks/KLM-204.md"
+   ]
+  },
+  {
+   "id": "dev2-key2",
+   "lang": "en",
+   "question": "what is left on KLM-204 before we can close it",
+   "expect": [
+    "handoffs/KLM-204.md",
+    "tasks/KLM-204.md"
+   ]
+  },
+  {
+   "id": "dev2-key3",
+   "lang": "en",
+   "question": "klm 204 nightly export",
+   "expect": [
+    "handoffs/KLM-204.md",
+    "tasks/KLM-204.md"
+   ]
+  },
+  {
+   "id": "dev2-err1",
+   "lang": "en",
+   "question": "read ECONNRESET at TLSWrap.onStreamRead",
+   "expect": [
+    "knowledge/econnreset.md"
+   ]
+  },
+  {
+   "id": "dev2-err2",
+   "lang": "en",
+   "question": "TypeError: Cannot read properties of undefined (reading 'amount') at CartTotal.render (webpack-internal:///./src/components/CartTotal.tsx:42:17)",
+   "expect": [
+    "knowledge/null-price.md"
+   ]
+  },
+  {
+   "id": "dev2-err3",
+   "lang": "en",
+   "question": "Error: socket hang up ECONNRESET while uploading avatar to the media service",
+   "expect": [
+    "knowledge/econnreset.md"
+   ]
+  },
+  {
+   "id": "dev2-err4",
+   "lang": "en",
+   "question": "FATAL: sorry, too many clients already postgres connections",
+   "expect": [
+    "knowledge/orion-connection-pool.md"
+   ]
+  },
+  {
+   "id": "dev2-q1",
+   "lang": "en",
+   "question": "\"release procedure\"",
+   "expect": [
+    "procedures/release.md"
+   ]
+  },
+  {
+   "id": "dev2-q2",
+   "lang": "en",
+   "question": "the note called \"Backup and restore\" please",
+   "expect": [
+    "knowledge/backup-restore.md"
+   ]
+  },
+  {
+   "id": "dev2-q3",
+   "lang": "en",
+   "question": "\"one repository\" shared code",
+   "expect": [
+    "decisions/monorepo.md"
+   ]
+  },
+  {
+   "id": "dev2-long1",
+   "lang": "en",
+   "question": "I was looking at the checkout flow this morning and the end to end test failed three times in a row on the main branch, it seems the payment stub is answering late, do we have anything written down about this flaky test",
+   "expect": [
+    "knowledge/flaky-checkout.md"
+   ]
+  },
+  {
+   "id": "dev2-long2",
+   "lang": "en",
+   "question": "Hi, one of our partners says their webhook deliveries to us are rejected since the last release, they compute the signature over the body and send it in a header, could it be that we parse the JSON before checking it",
+   "expect": [
+    "knowledge/webhook-signature.md"
+   ]
+  },
+  {
+   "id": "dev2-long3",
+   "lang": "tr",
+   "question": "Müşteri bugün aradı ve hesabını sildikten sonra bilgilerinin hâlâ sistemde göründüğünü söyledi, hukuk ekibiyle konuştuğumuzda kaç gün beklediğimizi kararlaştırmıştık, o neydi",
+   "expect": [
+    "notes/2026-09-09-veri-silme.md"
+   ]
+  },
+  {
+   "id": "dev2-typo1",
+   "lang": "en",
+   "question": "rabitmq kafka",
+   "expect": [
+    "decisions/queue.md"
+   ]
+  },
+  {
+   "id": "dev2-typo2",
+   "lang": "en",
+   "question": "webook signature chek",
+   "expect": [
+    "knowledge/webhook-signature.md"
+   ]
+  },
+  {
+   "id": "dev2-typo3",
+   "lang": "en",
+   "question": "tiemzone reports offf by one day",
+   "expect": [
+    "knowledge/timezone-reports.md"
+   ]
+  },
+  {
+   "id": "dev2-pl1",
+   "lang": "en",
+   "question": "image sizes limit",
+   "expect": [
+    "knowledge/image-size.md"
+   ]
+  },
+  {
+   "id": "dev2-pl2",
+   "lang": "en",
+   "question": "leaking memory in workers",
+   "expect": [
+    "knowledge/memory-leak.md"
+   ]
+  },
+  {
+   "id": "dev2-pl3",
+   "lang": "en",
+   "question": "backups restoring schedule",
+   "expect": [
+    "knowledge/backup-restore.md"
+   ]
+  },
+  {
+   "id": "dev2-tr1",
+   "lang": "tr",
+   "question": "sunucuyu ne zaman taşıyoruz",
+   "expect": [
+    "notes/2026-06-10-sunucu.md"
+   ]
+  },
+  {
+   "id": "dev2-tr2",
+   "lang": "tr",
+   "question": "sunucuları taşımadan önce yedekleri kim alacaktı",
+   "expect": [
+    "notes/2026-06-10-sunucu.md"
+   ]
+  },
+  {
+   "id": "dev2-tr3",
+   "lang": "tr",
+   "question": "müşterilere faturaları ne zaman kesiyoruz",
+   "expect": [
+    "notes/2026-05-03-meeting.md"
+   ]
+  },
+  {
+   "id": "dev2-tr4",
+   "lang": "tr",
+   "question": "kullanıcı hesabını sildiğinde verileri kaç gün sonra siliyoruz",
+   "expect": [
+    "notes/2026-09-09-veri-silme.md"
+   ]
+  },
+  {
+   "id": "dev2-tr5",
+   "lang": "tr",
+   "question": "hesap silme talebinde kaç gün bekliyorduk",
+   "expect": [
+    "notes/2026-09-09-veri-silme.md"
+   ]
+  },
+  {
+   "id": "dev2-tr6",
+   "lang": "tr",
+   "question": "yarınki toplantı neden ertelendi",
+   "expect": [
+    "notes/2026-07-01-kahve.md"
+   ]
+  },
+  {
+   "id": "dev2-tr7",
+   "lang": "tr",
+   "question": "silinen kullanıcıların kayıtları ne kadar tutuluyor",
+   "expect": [
+    "notes/2026-09-09-veri-silme.md"
+   ]
+  },
+  {
+   "id": "dev2-mx1",
+   "lang": "tr",
+   "question": "Safari'de login loop'u nasıl çözmüştük",
+   "expect": [
+    "knowledge/login-loop.md"
+   ]
+  },
+  {
+   "id": "dev2-mx2",
+   "lang": "tr",
+   "question": "staging'deki secret'ları kaç günde bir rotate ediyoruz",
+   "expect": [
+    "knowledge/staging-secrets.md"
+   ]
+  },
+  {
+   "id": "dev2-mx3",
+   "lang": "tr",
+   "question": "product cache'i purge etmek için ne yapıyorduk",
+   "expect": [
+    "knowledge/cache-invalidation.md"
+   ]
+  },
+  {
+   "id": "dev2-mx4",
+   "lang": "tr",
+   "question": "RabbitMQ'yu Kafka yerine neden seçtik",
+   "expect": [
+    "decisions/queue.md"
+   ]
+  },
+  {
+   "id": "dev2-mx5",
+   "lang": "tr",
+   "question": "webhook imzası neden tutmuyor, raw body mi lazım",
+   "expect": [
+    "knowledge/webhook-signature.md"
+   ]
+  },
+  {
+   "id": "dev2-mx6",
+   "lang": "tr",
+   "question": "iOS'ta push token restore'dan sonra değişiyor mu",
+   "expect": [
+    "knowledge/ios-push.md"
+   ]
+  },
+  {
+   "id": "dev2-mx7",
+   "lang": "tr",
+   "question": "PDF çıktısında yazı tipi yanlış görünüyor",
+   "expect": [
+    "knowledge/pdf-font.md"
+   ]
+  },
+  {
+   "id": "dev2-mx8",
+   "lang": "tr",
+   "question": "postgres bağlantı havuzu kaç olmalı orion için",
+   "expect": [
+    "knowledge/orion-connection-pool.md"
+   ]
+  },
+  {
+   "id": "dev2-mx9",
+   "lang": "tr",
+   "question": "deploy yasağı cuma günü kaçta başlıyor",
+   "expect": [
+    "knowledge/deploy-freeze.md"
+   ]
+  },
+  {
+   "id": "dev2-mx10",
+   "lang": "tr",
+   "question": "checkout testi yine patladı, payment stub yüzünden mi",
+   "expect": [
+    "knowledge/flaky-checkout.md"
+   ]
+  },
+  {
+   "id": "dev2-mx11",
+   "lang": "tr",
+   "question": "partner api'de dakikada kaç istek atabiliyoruz",
+   "expect": [
+    "knowledge/rate-limit.md"
+   ]
+  },
+  {
+   "id": "dev2-mx12",
+   "lang": "tr",
+   "question": "image worker'daki memory leak'i kim düzeltmişti",
+   "expect": [
+    "knowledge/memory-leak.md"
+   ]
+  },
+  {
+   "id": "dev2-mx13",
+   "lang": "tr",
+   "question": "raporlar bir gün kayık geliyor timezone yüzünden",
+   "expect": [
+    "knowledge/timezone-reports.md"
+   ]
+  },
+  {
+   "id": "dev2-de1",
+   "lang": "de",
+   "question": "warum verliert Safari die Session beim Login",
+   "expect": [
+    "knowledge/login-loop.md"
+   ]
+  },
+  {
+   "id": "dev2-de2",
+   "lang": "de",
+   "question": "welche Queue haben wir gewählt, RabbitMQ oder Kafka",
+   "expect": [
+    "decisions/queue.md"
+   ]
+  },
+  {
+   "id": "dev2-de3",
+   "lang": "de",
+   "question": "wie lange werden die Backup Dumps auf dem Server aufbewahrt",
+   "expect": [
+    "knowledge/backup-restore.md"
+   ]
+  },
+  {
+   "id": "dev2-es1",
+   "lang": "es",
+   "question": "por qué la API se queda sin conexiones de base de datos en Postgres",
+   "expect": [
+    "knowledge/orion-connection-pool.md"
+   ]
+  },
+  {
+   "id": "dev2-es2",
+   "lang": "es",
+   "question": "cuántas llamadas por minuto permite el partner API",
+   "expect": [
+    "knowledge/rate-limit.md"
+   ]
+  },
+  {
+   "id": "dev2-ctl-1",
+   "lang": "en",
+   "question": "where can I buy a cheap guitar in town",
+   "control": true
+  },
+  {
+   "id": "dev2-ctl-2",
+   "lang": "tr",
+   "question": "yazın tatile nereye gidelim",
+   "control": true
+  },
+  {
+   "id": "dev2-ctl-3",
+   "lang": "en",
+   "question": "recipe for lentil soup with lemon",
+   "control": true
+  },
+  {
+   "id": "dev2-ctl-4",
+   "lang": "tr",
+   "question": "dişçi randevusu saat kaçtaydı",
+   "control": true
+  },
+  {
+   "id": "dev2-ctl-5",
+   "lang": "en",
+   "question": "which movie did we watch on Saturday",
+   "control": true
+  },
+  {
+   "id": "dev2-ctl-6",
+   "lang": "tr",
+   "question": "annemin doğum günü hediyesi ne olsun",
+   "control": true
+  },
+  {
+   "id": "dev2-ctl-7",
+   "lang": "en",
+   "question": "who won the football match yesterday evening",
+   "control": true
+  }
+ ]
+}

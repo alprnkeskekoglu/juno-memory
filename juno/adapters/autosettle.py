@@ -18,6 +18,8 @@ from juno.adapters import fs, gate, prefsio, queues, replay, staging, store, tri
 from juno.core import (
     autonomy,
     candidates,
+    itemblock,
+    mdscan,
     nativememory,
     privacy,
     rulepolicy,
@@ -144,10 +146,13 @@ def thread(p: Pass, item: Item) -> str | None:
     reasons = [line, *map(str, item.get("signals") or []), str(item.get("reason") or "")]
     if privacy.scan("\n".join(reasons), p.cfg.privacy_prefixes()):
         return None
-    lines = gate.read(p.cfg, "threads.md").splitlines()
-    at = next((i for i, x in enumerate(lines) if x.rstrip() == line), None)
+    lines = mdscan.rows(gate.read(p.cfg, "threads.md"))
+    live = mdscan.live_rows(gate.read(p.cfg, "threads.md"))
+    at = next((i for i, x in enumerate(live) if x.rstrip() == line), None)
     if at is None or not vaultfmt.THREAD_RE.match(line):
         return None
+    if itemblock.span(lines, at)[1] > at + 1:
+        return None  # somebody wrote more below it: the user decides
     del lines[at]
     p.commit("threads", item, "thread-close", "threads.md", writegate.join(lines))
     return WROTE
@@ -180,8 +185,12 @@ def staged_write(p: Pass, item: Item) -> str | None:
 
 def overflow_move(p: Pass, item: Item) -> str | None:
     """A Gotchas overflow move (#85): the profile write and its knowledge files, one run row each
-    and one settled approval. Every check runs again; a refusal writes nothing."""
-    from juno.adapters import overflowio  # late: heavy, only for this kind
+    and one settled approval. Every check runs again; a refusal writes nothing. Off until the user
+    has read some plans and sets `overflow_apply` (#117); lines for a file the user made always
+    wait for them."""
+    if not p.cfg.get_bool("autonomy", "overflow_apply"):
+        return None
+    from juno.adapters import moveio, overflowio  # late: heavy, only for this kind
 
     extra: dict[str, object] = {
         "actor": autonomy.ACTOR,
@@ -189,14 +198,21 @@ def overflow_move(p: Pass, item: Item) -> str | None:
         "auto_kind": "overflow",
         "candidate": item["id"],
     }
-    res, _ = overflowio.apply(
-        p.cfg, p.seg, item, gate.auto_evidence("overflow", item), extra, engine=True
-    )
+    proof = gate.auto_evidence("overflow", item)
+    try:
+        res, _ = overflowio.apply(p.cfg, p.seg, item, proof, extra, engine=True)
+    except moveio.Stopped as error:
+        store.log_error(p.cfg, "autosettle", error)
+        if not error.left:
+            raise
+        p.counts["overflow"] = p.counts.get("overflow", 0) + 1  # the start line names the run
+        p.left -= 1
+        return HELD
     if not res.changed:
         return None
     p.counts["overflow"] = p.counts.get("overflow", 0) + 1
     p.left -= 1
-    return WROTE
+    return HELD if item.get("groups") else WROTE
 
 
 def learn_pref(p: Pass, item: Item) -> str | None:
@@ -212,6 +228,8 @@ def rule_kind(item: Item) -> str:
         return "triggers"
     if candidates.is_overflow(item):
         return "overflow"
+    if candidates.is_guard(item):
+        return "guard"  # no handler: only the user makes a guard active
     return "import" if candidates.in_import_batch(item) else "prefs"
 
 

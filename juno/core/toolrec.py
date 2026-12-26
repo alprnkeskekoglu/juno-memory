@@ -1,14 +1,14 @@
 import os
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
-from juno.core import fold, prompts
+from juno.core import fold, prompts, shellwork
 from juno.core.detect import Tickets
 from juno.core.redact import redact
 
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 ASK_TOOL = "AskUserQuestion"
-BOUNDARY_RE = re.compile(r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+(?:commit|push)\b|\bgh\s+pr\s+create\b")
+BOUNDARY_RE = shellwork.COMMIT_RE
 PR_URL_RE = re.compile(r"github\.com/[^/\s]+/[^/\s]+/pull/\d+")
 
 
@@ -43,6 +43,13 @@ def bash_path_candidates(tokens: list[str], home: str) -> list[tuple[str, bool]]
 
 def is_boundary(command: str, stdout: str) -> bool:
     return bool(BOUNDARY_RE.search(command)) or PR_URL_RE.search(stdout) is not None
+
+
+def commit_dirs(command: str, cwd: str, home: str) -> list[str]:
+    """The directories in which a command commits, pushes or opens a pull request: after its
+    own `cd` and `git -C`, not the directory the call started in. An unknown one is left out."""
+    found = shellwork.events(command, cwd, home)
+    return list(dict.fromkeys(e.path for e in found if e.kind == shellwork.COMMIT))
 
 
 def write_target(tool_in: dict[str, Any]) -> str | None:
@@ -103,21 +110,54 @@ def answer_texts(question: dict[str, Any], answer: object) -> list[str]:
     return picked
 
 
+class Chosen(NamedTuple):
+    text: str
+    label: bool  # an option's own text, not typed in the `Other` field or as a note
+    question: int
+
+
 def chosen_texts(tool_in: dict[str, Any], response: object) -> list[str]:
+    return [one.text for one in chosen(tool_in, response)]
+
+
+def raw_chosen(tool_in: dict[str, Any], response: object) -> list[Chosen]:
     data = response if isinstance(response, dict) else {}
     raw_answers, raw_notes = data.get("answers"), data.get("annotations")
     answers: dict[str, Any] = raw_answers if isinstance(raw_answers, dict) else {}
     notes: dict[str, Any] = raw_notes if isinstance(raw_notes, dict) else {}
-    texts: list[Any] = []
-    for question in asked_questions(tool_in):
+    out: list[Chosen] = []
+    for q, question in enumerate(asked_questions(tool_in)):
         name = question.get("question")
         if not isinstance(name, str):
             continue
-        texts.extend(answer_texts(question, answers.get(name)))
-        note = notes.get(name)
-        texts.append(note.get("notes") if isinstance(note, dict) else None)
-    cleaned = (redact(prompts.strip_pastes(fold.nfc(t))) for t in texts if isinstance(t, str))
-    return [t for t in cleaned if t.strip()]
+        labels, note = option_labels(question), notes.get(name)
+        out += [Chosen(t, t in labels, q) for t in answer_texts(question, answers.get(name))]
+        typed = note.get("notes") if isinstance(note, dict) else None
+        if isinstance(typed, str):
+            out.append(Chosen(fold.nfc(typed), False, q))
+    return out
+
+
+def chosen(tool_in: dict[str, Any], response: object) -> list[Chosen]:
+    """What the user answered, without pastes and secrets."""
+    cleaned = (
+        one._replace(text=redact(prompts.strip_pastes(one.text)))
+        for one in raw_chosen(tool_in, response)
+    )
+    return [one for one in cleaned if one.text.strip()]
+
+
+def asked(tool_in: dict[str, Any], response: object) -> list[tuple[int, str, bool]]:
+    """Per answered question its number, its options and text, a line each, and whether a paste
+    was left out of the answer (`guardconsent` reads what a question was about)."""
+    found = raw_chosen(tool_in, response)
+    cut = {one.question for one in found if prompts.has_paste(one.text)}
+    out = []
+    for q, question in enumerate(asked_questions(tool_in)):
+        if any(one.question == q for one in found):
+            texts = [*option_list(question), str(question.get("question"))]
+            out.append((q, redact("\n".join(" ".join(t.split()) for t in texts)), q in cut))
+    return out
 
 
 def ask_rows(tool_in: dict[str, Any], response: object) -> list[dict[str, Any]]:

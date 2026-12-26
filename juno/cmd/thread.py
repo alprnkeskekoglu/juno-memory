@@ -5,10 +5,10 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import fs, gate, ledgerio, queues, store
+from juno.adapters import forgotten, gate, ledgerio, queues, store
 from juno.cmd import fix, gateio, write
 from juno.cmd.write import Refused
-from juno.core import extract, fold, threadscan, writegate
+from juno.core import extract, fold, itemblock, mdscan, threadscan, writegate
 from juno.core.errors import CAP, FORMAT, LENGTH, PATH, USAGE
 from juno.core.vaultfmt import THREAD_RE
 
@@ -54,7 +54,7 @@ def threads_path(cfg: config.Config) -> str:
 
 
 def thread_lines(text: str) -> list[str]:
-    return [line.rstrip() for line in text.splitlines() if THREAD_RE.match(line.rstrip())]
+    return [line.rstrip() for line in mdscan.live_rows(text) if THREAD_RE.match(line.rstrip())]
 
 
 def tags_of(line: str) -> list[str]:
@@ -81,23 +81,20 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
     line = f"- [{', '.join(tags)}] {text} · since {write.today()}"
     with write.locked(cfg):
         current = store.read_text(path)
-        lines = current.splitlines()
-        open_lines = [x for x in lines if x.startswith("- ")]
+        lines, live = mdscan.rows(current), mdscan.live_rows(current)
+        open_lines = [x for x in live if x.startswith("- ")]
         preset = write.preset(cfg)
-        if fold.fold(text, preset) in fold.fold("\n".join(open_lines), preset):
-            print("Juno: thread already open")
-            return 0
-        near = threadscan.near_index(lines, tags, text, preset)
+        near = threadscan.near_index(live, tags, text, preset)
         if near is not None:
-            line = threadscan.reword(lines[near], text)
-            if line == lines[near].rstrip():
+            if threadscan.open_already(lines[near], text, preset):
                 print("Juno: thread already open")
                 return 0
-            lines[near] = line
-            gate.commit(
-                cfg, seg, "thread", "threads.md", writegate.join(lines), f"segment {seg.seg8}"
-            )
-            print(f"Juno: near-duplicate thread updated in threads.md:\n{line}")
+            line = lines[near] = threadscan.reword(lines[near], text)
+            new, proof = writegate.join(lines), f"segment {seg.seg8}"
+            res = gate.commit(cfg, seg, "thread", "threads.md", new, proof)
+            gone = forgotten.replaced(cfg, seg, res, current, new, proof)
+            print(f"Juno: thread updated in threads.md:\n{line}")
+            gateio.replaced_note(gone)
             return 0
         if len(open_lines) >= MAX_LINES:
             raise Refused(
@@ -140,22 +137,25 @@ def do_pending(cfg: config.Config, args: argparse.Namespace) -> int:
     return 0
 
 
-def remove_lines(cfg: config.Config, path: str, items: list[queues.Item]) -> set[str]:
+def remove_lines(cfg: config.Config, path: str, items: list[queues.Item]) -> dict[str, list[str]]:
+    """The ids of the threads that were there -> the lines of each that went."""
     wanted = {str(i["id"]): str(i.get("line") or "") for i in items}
-    kept: list[str] = []
-    closed: set[str] = set()
-    for line in store.read_text(path).splitlines():
+    text = store.read_text(path)
+    kept = mdscan.rows(text)
+    live, found = mdscan.live_rows(text), itemblock.Items(kept)
+    closed: dict[str, list[str]] = {}
+    for at, line in reversed(list(enumerate(live))):
         hit = next(
             (cid for cid, want in wanted.items() if cid not in closed and line.rstrip() == want),
             None,
         )
         if hit:
-            closed.add(hit)
-        else:
-            kept.append(line)
+            end = found.span(at)[1]
+            closed[hit] = kept[at:end]
+            del kept[at:end]
     if closed:
         store.backup(cfg, path)
-        fs.atomic_write(path, ("\n".join(kept) + "\n").encode("utf-8"))
+        store.write_text(path, "\n".join(kept) + "\n")
     return closed
 
 
@@ -169,14 +169,17 @@ def close_line(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         rel, lines, index = fix.locate(cfg, f"threads.md:{args.line}", args.was, forget=False)
         gone = lines[index]
-        if not THREAD_RE.match(gone.rstrip()):
+        if not THREAD_RE.match(gone.rstrip()) or itemblock.Items(lines).comment(index):
             raise Refused(f"line {args.line} of threads.md is not a thread line", FORMAT)
-        del lines[index]
+        end = itemblock.span(lines, index)[1]
+        whole = lines[index:end]
+        del lines[index:end]
         res = gate.commit(
             cfg, seg, "thread-close", rel, writegate.join(lines), evidence, run_cap=False
         )
+        forgotten.closed(cfg, seg, whole, evidence, res.id)
     ledgerio.record(cfg, seg, {"ev": "thread_closed", "count": 1, "id": res.id})
-    print(f"Juno: thread closed: {gone}")
+    print("\n".join([f"Juno: thread closed: {gone}", *whole[1:]]))
     with queues.locked(cfg, queues.THREADS):
         queue = queues.read(cfg, queues.THREADS)
         settled = [
@@ -206,13 +209,16 @@ def do_close(cfg: config.Config, args: argparse.Namespace) -> int:
         path = threads_path(cfg)
         with write.locked(cfg):
             closed = remove_lines(cfg, path, items)
+            for gone in closed.values():
+                forgotten.closed(cfg, seg, gone, f"segment {seg.seg8}", None)
         for item in items:
             queues.mark([item], "closed" if item["id"] in closed else "gone")
         queues.write(cfg, queues.THREADS, queue)
     ledgerio.record(cfg, seg, {"ev": "thread_closed", "count": len(closed)})
     for item in items:
         if item["id"] in closed:
-            print(f"Juno: thread {item['id']} closed: {item.get('line')}")
+            below = closed[item["id"]][1:]
+            print("\n".join([f"Juno: thread {item['id']} closed: {item.get('line')}", *below]))
         else:
             print(f"Juno: thread {item['id']} was no longer in threads.md: {item.get('line')}")
     return 0

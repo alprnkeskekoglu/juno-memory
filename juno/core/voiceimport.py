@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from juno.core import privacy, voicecollect
+from juno.core import jsonl, privacy, voicecollect
 from juno.core.redact import redact
 
 REGISTERS = ("voice", "formal")
@@ -64,9 +64,7 @@ def jsonl_rows(raw: str) -> list[dict[str, Any]] | None:
     """The objects of a JSONL input, or None unless every non-empty line is an object with a
     `text` string."""
     found: list[dict[str, Any]] = []
-    for line in raw.splitlines():
-        if not line.strip():
-            continue
+    for line in jsonl.rows(raw):
         try:
             row = json.loads(line)
         except ValueError:

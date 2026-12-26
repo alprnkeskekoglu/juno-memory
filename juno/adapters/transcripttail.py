@@ -20,5 +20,7 @@ def tail_lines(path: object, limit: int = TAIL_BYTES) -> list[str] | None:
             data = handle.read(limit)
     except OSError:
         return None
-    lines = data.decode("utf-8", "replace").splitlines()
+    lines = data.decode("utf-8", "replace").split("\n")
+    if not lines[-1]:
+        lines.pop()  # what follows the last newline is no row
     return lines[1:] if start > 0 else lines

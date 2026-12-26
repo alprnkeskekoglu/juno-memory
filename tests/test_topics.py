@@ -63,6 +63,8 @@ class Matching(unittest.TestCase):
                 "triggers": ["aa", "bb"],
                 "date": "2026-01-01",
                 "evidence": "ev; segment x",
+                "guard": "",
+                "error": "",
             },
         )
         general = topics.pitfall_line("- general · triggers: - · ev · 2026-01-01")
@@ -80,7 +82,7 @@ class Base(HookCase):
         )
         self.write(
             "knowledge/push.md",
-            "---\ntitle: Push facts\ntriggers: git push\n---\nFirst line.\nSecond line.\nThird line.\n",
+            "---\ntitle: Push facts\ntriggers: git push\n---\n- First line.\n- Second line.\n- Third line.\n",
         )
 
     def bash(self, command: str, **extra: object) -> dict[str, object] | None:

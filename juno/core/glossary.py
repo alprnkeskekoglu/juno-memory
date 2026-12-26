@@ -202,6 +202,8 @@ def turkish_form(word: str, stem: str) -> bool:
     if is_english(word) or not word.startswith(stem):
         return False
     rest = word[len(stem) :]
+    if stem == "yük" and rest.startswith("se"):
+        return False  # `yüksek` (high) and `yükselt` (raise) are not `yük` (load)
     if len(stem) >= PREFIX_STEM or not stem.isascii() or not rest or not rest.isascii():
         return True
     if rest.startswith("t") and stem[-1] not in VOICELESS:

@@ -10,7 +10,8 @@ from juno.adapters import (
     armsio,
     cardjob,
     decisionmoveio,
-    firesio,
+    dupack,
+    emptyio,
     glossaryio,
     hubsio,
     learned,
@@ -24,14 +25,15 @@ from juno.adapters import (
     writelog,
 )
 from juno.adapters import status as status_io
-from juno.adapters.vaultview import DiskVault, scan_metas
+from juno.adapters.vaultview import CountingVault, DiskVault, scan_metas
 from juno.cmd import backlog as backlog_cmd
-from juno.cmd import doctor_health, doctor_skills, snapshot
+from juno.cmd import doctor_fires, doctor_health, doctor_skills, snapshot
 from juno.core import backlog as bl
 from juno.core import (
     candidates,
     consolidate,
     doctor_decisions,
+    doctor_empty,
     doctor_fit,
     doctor_glossary,
     doctor_handoffs,
@@ -40,12 +42,17 @@ from juno.core import (
     doctor_learning,
     doctor_links,
     doctor_pinned,
+    doctor_pitfalls,
     doctor_profiles,
     doctor_ruledup,
     doctor_runs,
     doctor_scope,
+    doctor_tickets,
     doctor_topics,
+    dupcand,
     inject,
+    jsonl,
+    mdscan,
     notebody,
     packfit,
     packs,
@@ -76,22 +83,6 @@ PROBE = {
 }
 PROBE_RUNS = 5
 BACKLOG_STALE_DAYS = 60
-
-
-class CountingVault(DiskVault):
-    """A DiskVault that lists the files it could not read instead of raising or reading
-    them as empty without a word."""
-
-    def __init__(self, cfg: config.Config) -> None:
-        super().__init__(cfg)
-        self.unreadable: set[str] = set()
-
-    def read(self, rel: str) -> str:
-        try:
-            return super().read(rel)
-        except OSError, UnicodeDecodeError:
-            self.unreadable.add(rel)
-            return ""
 
 
 def markdown_files(vault: str, unreadable: list[str] | None = None) -> dict[str, str]:
@@ -189,6 +180,7 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     valid = [c for c in cards if c["valid"]]
     profiles = [n[:-3] for n in view.names("projects")]
     out = dv.card_checks(cards, profiles)
+    out += doctor_tickets.share_checks(valid, repos.tickets_from(cfg), time.time())
     rule_files = {n: view.read(f"rules/{n}") for n in rule_names(view)}
     out += dv.rule_checks(
         rule_files,
@@ -198,7 +190,10 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     )
     out += doctor_pinned.pinned_checks(rule_files, cfg.get_int("caps", "pinned_rules_chars"))
     out += doctor_ruledup.duplicate_checks(
-        rule_files, cfg.get_str("language", "preset"), cfg.language_list("stopwords")
+        rule_files,
+        cfg.get_str("language", "preset"),
+        cfg.language_list("stopwords"),
+        view.read(dupcand.ACK_FILE),
     )
     out += dv.budget_checks(
         view.read("core.md"),
@@ -234,13 +229,15 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     handoffs = {n: view.read(f"handoffs/{n}") for n in view.names("handoffs")}
     sizes = {n: len(parse_cards(text, n)) for n, text in handoffs.items()}
     out += dv.handoff_size_checks(sizes)
-    linked = doctor_handoffs.link_targets(markdown_files(cfg.vault, []).values())
+    texts = markdown_files(cfg.vault, [])
+    linked = doctor_handoffs.link_targets(texts.values())
     out += doctor_handoffs.empty_handoff_checks(handoffs, linked)
     out += dv.learned_check(learned_stale(cfg))
     out += content_checks(cfg, view, unreadable)
     moves = decisionmoveio.plan_for(cfg)
     out += doctor_decisions.decision_checks(moves, decisionmoveio.acks_to_move(cfg, moves))
     out += ds.unreadable_checks(sorted({*unreadable, *view.unreadable}))
+    out += ds.encoding_checks([r for r in texts if store.foreign(view.path(r))])
     return out
 
 
@@ -255,9 +252,10 @@ def gotchas_cuts(
         body = vaultfmt.section(view.read(f"projects/{name}.md"), "Gotchas")
         if len(body) <= caps.pack_chars:
             continue
-        items = [(n, x) for n, x in enumerate(body.splitlines(), 1) if x.startswith("- ")]
+        items = [(n, x) for n, x in enumerate(mdscan.live_rows(body), 1) if x.startswith("- ")]
         cut = packfit.cut_lines(view, caps, name, "Gotchas")
-        found[name] = (len(cut), bool(consolidate.near_groups(items, preset)), ranked)
+        near = (consolidate.near_groups(items, preset, listed=x) for x in (False, True))
+        found[name] = (len(cut), any(near), ranked)
     return found
 
 
@@ -269,7 +267,7 @@ def overflow_moves(cfg: config.Config) -> dict[str, doctor_fit.Move]:
         if not candidates.is_overflow(item) or not rel.startswith("projects/"):
             continue
         groups = [g for g in item.get("groups") or [] if isinstance(g, dict)]
-        lines = sum(len(g.get("lines") or []) for g in groups)
+        lines = sum(len(g.get("lines") or []) for g in groups) + len(item.get("drops") or [])
         found[rel[len("projects/") : -len(".md")]] = (str(item["id"]), lines, len(groups))
     return found
 
@@ -340,7 +338,7 @@ def content_checks(
     out = dv.privacy_checks(scanned, prefixes)
     out += [("INFO", "privacy", ack_core.count_line(acks))] if acks else []
     out += dv.privacy_key_checks(files)
-    link_out, unlinked = dv.scan_links(files)
+    link_out, unlinked = dv.scan_links(files, emptyio.left(cfg))
     out += link_out
     out += [doctor_hubs.check(doctor_hubs.counts(files, unlinked, view.retired))]
     out += doctor_hubs.stale_check(hubsio.stale(cfg))
@@ -350,6 +348,7 @@ def content_checks(
     note_texts = {n: view.read(f"notes/{n}") for n in view.names("notes")}
     out += dv.note_checks(note_texts)
     out += notebody.body_checks(note_texts)
+    out += doctor_empty.checks(emptyio.find(cfg))
     knowledge: dict[str, tuple[str, bool]] = {}
     for name in view.names("knowledge"):
         text = view.read(f"knowledge/{name}")
@@ -359,16 +358,9 @@ def content_checks(
     out += doctor_topics.untriggered(
         {name: text for name, (text, _) in knowledge.items()}, cfg.get_str("language", "preset")
     )
-    out += doctor_topics.most_fired(firesio.top(cfg))
-    limit = cfg.get_int("thresholds", "fire_warn_7d")
-    preset = cfg.get_str("language", "preset")
-    loud = doctor_topics.still_noisy(firesio.noisy(cfg, limit), view.read, preset)
-    commands = {
-        n: doctor_topics.narrow_command(n, t, view.read, preset, firesio.weak_triggers(cfg, n))
-        for n, _, t in loud
-    }
-    out += doctor_topics.noisy(loud, limit, commands)
-    out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
+    out += doctor_fires.fire_checks(cfg, view)
+    preset, known = cfg.get_str("language", "preset"), dupack.read(cfg, topics.PITFALLS_FILE)
+    out += doctor_pitfalls.checks(view.read(topics.PITFALLS_FILE), preset, known)
     out += doctor_glossary.checks(glossaryio.load(cfg))
     pending_threads = len(queues.pending(cfg, queues.THREADS))
     out += dv.thread_checks(
@@ -467,6 +459,7 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         + dv.learning_checks(rows, pending, now, writes)
         + doctor_learning.drop_checks(rows, now)
         + doctor_skills.skill_checks(cfg)
+        + doctor_skills.archive_checks(cfg, rows, now)
         + review_checks(cfg)
         + literal_id_checks(cfg)
         + dv.staged_checks(held, now)
@@ -474,12 +467,14 @@ def runs_checks(cfg: config.Config) -> list[Check]:
 
 
 def review_checks(cfg: config.Config) -> list[Check]:
-    from juno.adapters import procrunio
+    from juno.adapters import proccurator, procpool, procrunio
 
     missing = procrunio.meta(cfg).get("missing") or {}
-    return doctor_learning.review_checks(
-        sorted(procrunio.reviewing(cfg))
-    ) + doctor_learning.missing_checks({str(k): list(v) for k, v in missing.items()})
+    return [
+        *doctor_learning.review_checks(sorted(procrunio.reviewing(cfg))),
+        *doctor_learning.propose_checks(proccurator.current(cfg).propose, procpool.pool(cfg)),
+        *doctor_learning.missing_checks({str(k): list(v) for k, v in missing.items()}),
+    ]
 
 
 def literal_id_checks(cfg: config.Config) -> list[Check]:
@@ -501,7 +496,7 @@ def shadow_checks(cfg: config.Config) -> list[Check]:
         return dv.shadow_checks(enabled, None, 0)
     stamps: list[float] = []
     bad = 0
-    for line in store.read_text(path).splitlines():
+    for line in jsonl.rows(store.read_text(path)):
         try:
             row = json.loads(line)
             stamp = row.get("ts", row.get("t"))

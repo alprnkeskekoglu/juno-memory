@@ -31,7 +31,7 @@ from juno.adapters import (
 from juno.adapters.noticeack import Notice
 from juno.adapters.vaultview import DiskVault
 from juno.core import arms as core_arms
-from juno.core import autonomy, inject, packs, prefs, routing, sessionkey, shares
+from juno.core import autonomy, inject, mdscan, packs, prefs, routing, sessionkey, shares
 from juno.core.ledger import Segment
 from juno.core.packs import Caps
 from juno.core.tomlio import read_key, set_runtime
@@ -172,6 +172,18 @@ def learn_line(cfg: config.Config) -> Notice | None:
         return None
 
 
+def mute_line(cfg: config.Config) -> Notice | None:
+    if not cfg.get_bool("judge", "mute"):
+        return None
+    from juno.adapters import judgeview
+
+    try:
+        return shaped(judgeview.notice(cfg), 700, "judge")
+    except Exception as exc:
+        store.log_error(cfg, "judge", exc)
+        return None
+
+
 def update_line(cfg: config.Config, now: float) -> Notice | None:
     """What `juno migrate` would still do after a Juno version change (`updatenotice`); its
     checks parse the whole vault, so any failure is logged, never fatal to the start."""
@@ -242,7 +254,7 @@ def nudge_blocks(cfg: config.Config) -> list[str]:
     rules = queues.pending(cfg, queues.RULES)
     open_threads = sum(
         line.startswith("- ")
-        for line in store.read_text(os.path.join(cfg.vault, "threads.md")).splitlines()
+        for line in mdscan.live_rows(store.read_text(os.path.join(cfg.vault, "threads.md")))
     )
     nudges = [
         candidates.rules_nudge(rules),
@@ -265,7 +277,7 @@ def start_context(
 ) -> tuple[str, str]:
     """The pack or overview this start shows, and the whole overview when it was cut."""
     if found:
-        wanted = packs.wanted_for(found)
+        wanted = packs.wanted_for(seg.attributed(found))
         return delivery.deliver_packs(cfg, view, seg, wanted, budget, record=record), ""
     if repos.is_overview_dir(cfg, cwd):
         cards = packs.all_cards(view)
@@ -352,6 +364,7 @@ def session_context(
             lines.append(due(weekly_report_line(cfg)))
             lines.append(due(stalefix_line(cfg)))
             lines.append(due(learn_line(cfg)))
+            lines.append(due(mute_line(cfg)))
             lines.append(curate(cfg, seg))
             sync_skills(cfg)
             lines.append(due(silence_line(cfg, sid)))
@@ -369,7 +382,7 @@ def session_context(
     blocks: Blocks = [("session", inject.context_block(lines)), ("prefs", pref_block)]
     if not compact:
         with steps.step("general"):
-            blocks.append(("pitfalls", topicsio.general_block(cfg)))
+            blocks.append(("pitfalls", topicsio.general_block(cfg, sid)))
     blocks += [("nudge", b) for b in extra_blocks(cfg, source)]
     self_block = selfio.model_block(cfg) if self_injected(cfg, sid) else ""
     blocks = compose(cfg, view, seg, found, cwd, budget, blocks, self_block)

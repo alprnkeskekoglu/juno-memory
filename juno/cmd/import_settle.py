@@ -4,8 +4,8 @@ import argparse
 import time
 
 from juno import config
-from juno.adapters import gate, ledgerio, queues
-from juno.cmd import rule, write
+from juno.adapters import forgotten, gate, ledgerio, queues
+from juno.cmd import gateio, rule, write
 from juno.core import candidates, nativememory, selfguard, selfmodel
 from juno.core.errors import EVIDENCE, FORMAT, MISSING, Refused
 from juno.core.ledger import Segment
@@ -53,6 +53,7 @@ def accept_self(cfg: config.Config, seg: Segment, item: queues.Item) -> tuple[st
     res = gate.commit(
         cfg, seg, "self", rel, new, source, run_cap=False, extra={"candidate": item["id"]}
     )
+    gateio.replaced_note(forgotten.replaced(cfg, seg, res, old, new, source))
     return rel, res.changed
 
 

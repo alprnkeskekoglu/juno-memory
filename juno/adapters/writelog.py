@@ -4,6 +4,7 @@ import uuid
 
 from juno import config
 from juno.adapters import fs
+from juno.core import jsonl
 
 MAX_BYTES = 2 * 1024 * 1024
 
@@ -25,7 +26,7 @@ def read(cfg: config.Config) -> list[dict[str, object]]:
     found: list[dict[str, object]] = []
     for name in (path(cfg) + ".1", path(cfg)):
         raw = fs.read_bytes(name)
-        for line in (raw or b"").decode("utf-8", "replace").splitlines():
+        for line in jsonl.rows(raw):
             try:
                 rec = json.loads(line)
             except ValueError:

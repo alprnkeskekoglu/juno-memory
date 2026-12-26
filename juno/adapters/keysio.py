@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
+from juno import config
 from juno.adapters import fs
 
 FILE = "keys.jsonl"
@@ -38,12 +39,36 @@ def load_rows(path: str) -> dict[str, dict[str, Any]]:
             and isinstance(row.get("h"), str)
             and isinstance(row.get("facts"), list)
         ):
-            found[row["h"]] = {**row, "facts": [f for f in row["facts"] if isinstance(f, str)]}
+            row["facts"] = [f for f in row["facts"] if isinstance(f, str)]
+            if "said" in row:
+                row["said"] = said_of(row["said"])
+            found[row["h"]] = row
     return found
 
 
-def load(path: str) -> dict[str, list[str]]:
-    return {h: row["facts"] for h, row in load_rows(path).items()}
+def said_of(value: object) -> dict[str, list[str]]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        lang: [k for k in keys if isinstance(k, str)]
+        for lang, keys in value.items()
+        if isinstance(keys, list)
+    }
+
+
+def said_counts(cfg: config.Config) -> bool:
+    """Whether keys in another language are searched: only once the user gave the keys a weight.
+    They are short and many notes share them; recall matches on the facts without one."""
+    return ("keys", "weight") in cfg.explicit and cfg.get_float("keys", "weight") > 0
+
+
+def load(path: str, said: bool = False) -> dict[str, list[str]]:
+    """What the index holds per passage: its facts and, with `said` (`said_counts`), their keys in
+    other languages."""
+    return {
+        h: row["facts"] + [k for keys in row.get("said", {}).values() for k in keys if said]
+        for h, row in load_rows(path).items()
+    }
 
 
 def row(
@@ -55,6 +80,8 @@ def row(
     why: str = "",
     dropped: int = 0,
     retried: bool = False,
+    said: dict[str, list[str]] | None = None,
+    spoken: str = "",
 ) -> dict[str, Any]:
     out: dict[str, Any] = {
         "h": h,
@@ -70,6 +97,10 @@ def row(
         out["dropped"] = dropped
     if retried:
         out["retried"] = True
+    if said:
+        out["said"] = said
+    if spoken:
+        out["spoken"] = spoken
     return out
 
 

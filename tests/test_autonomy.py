@@ -313,10 +313,17 @@ class Overflow(Case):
         from juno.adapters import overflowio
         from tests.test_gotchas_fit import profile
 
+        with open(self.sb.config, encoding="utf-8") as handle:
+            self.config = handle.read()
+        self.switch("overflow_apply = true")
         self.write(self.REL, profile())
         self.before = self.read(self.REL)
         self.assertEqual(overflowio.propose(self.cfg(), "session-end"), 1)
         [self.item] = queues.pending(self.cfg(), queues.RULES)
+
+    def switch(self, keys: str) -> None:
+        with open(self.sb.config, "w", encoding="utf-8") as handle:
+            handle.write(f"{self.config}\n[autonomy]\n{keys}\n")
 
     def files(self) -> list[str]:
         return [str(g["file"]) for g in self.item["groups"]]
@@ -325,11 +332,11 @@ class Overflow(Case):
         text = self.start()
         rows = self.writes()
         self.assertEqual(len(rows), 1 + len(self.files()))
-        parent = rows[0]
+        parent = rows[-1]  # written last: a line is never in no file (#117)
         self.assertEqual((parent["verb"], parent["file"]), ("move", self.REL))
         self.assertEqual({r["actor"] for r in rows}, {"auto"})
         self.assertEqual({r["run"] for r in rows}, {parent["run"]})
-        self.assertEqual({r.get("link") for r in rows[1:]}, {parent["id"]})
+        self.assertEqual({r.get("link") for r in rows[:-1]}, {parent["id"]})
         self.assertEqual(parent["evidence"], f"auto:overflow:{self.item['id']}")
         self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "accepted"})
         self.assertEqual(self.status()["auto"]["kinds"], {"overflow": 1})
@@ -359,10 +366,17 @@ class Overflow(Case):
         self.assertEqual(self.writes(), [])
 
     def test_without_the_kind_the_move_waits_for_the_user(self) -> None:
-        self.set_config('[autonomy]\nkinds = ["triggers"]\n')
+        self.switch('overflow_apply = true\nkinds = ["triggers"]')
         self.assertNotIn("Juno settled", self.start())
         self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "pending"})
         self.assertEqual(self.read(self.REL), self.before)
+
+    def test_by_default_the_plan_waits_until_the_user_turns_the_moves_on(self) -> None:
+        self.switch("")
+        self.assertNotIn("Juno settled", self.start())
+        self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "pending"})
+        self.assertEqual(self.read(self.REL), self.before)
+        self.assertEqual(self.writes(), [])
 
 
 class Imports(Case):
@@ -438,6 +452,15 @@ class Threads(Case):
         row = self.writes()[0]
         self.assertEqual((row["verb"], row["auto_kind"]), ("thread-close", "threads"))
         self.assertEqual(self.verb("undo", "--run", row["run"])[0], 0)
+        self.assertEqual(self.read("threads.md"), text)
+
+    def test_a_thread_with_lines_below_it_stays_for_the_user(self) -> None:
+        text = f"# Threads\n\n{THREAD}\n  after the freeze only\n"
+        self.write("threads.md", text)
+        item = self.thread_item()
+        self.seed(queues.THREADS, item)
+        self.start()
+        self.assertEqual(self.statuses(queues.THREADS), {item["id"]: "pending"})
         self.assertEqual(self.read("threads.md"), text)
 
 

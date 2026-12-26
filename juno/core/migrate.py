@@ -1,9 +1,9 @@
 import re
 from collections.abc import Callable, Mapping
 
-from juno.core import vaultfmt, writegate
+from juno.core import fold, itemblock, owners, vaultfmt, writegate
 
-CODE_SCHEMA_VERSION = 12
+CODE_SCHEMA_VERSION = 14
 
 Step = Callable[[str], None]
 SCHEMA_RE = re.compile(r"^schema_version\s*=\s*(\d+)\s*$", re.M)
@@ -249,15 +249,18 @@ def replace_exact(text: str, old: str, new: str) -> str:
 
 
 def take_task_decisions(text: str) -> tuple[list[str], str]:
+    """The decisions of a ticket file, each with all its lines, and the text without them. A plain
+    line becomes a bullet; what has more lines stays as somebody wrote it."""
     lines = text.split("\n")
-    start = next((i for i, x in enumerate(lines) if re.match(r"^##\s+Decisions\s*$", x)), None)
+    dead = vaultfmt.fence_mask(lines)
+    heads = [i for i, x in enumerate(lines) if not dead[i] and re.match(r"#{1,2}\s", x)]
+    start = next((i for i in heads if re.match(r"##\s+Decisions\s*$", lines[i])), None)
     if start is None:
         return [], text
-    end = next(
-        (i for i in range(start + 1, len(lines)) if re.match(r"^#{1,2}\s", lines[i])), len(lines)
-    )
-    found = [x.strip() for x in lines[start + 1 : end] if x.strip()]
-    found = [x if x.startswith("- ") else "- " + x for x in found]
+    end = next((i for i in heads if i > start), len(lines))
+    section = "\n".join(lines[start + 1 : end])
+    plain = re.compile(r"[^\W_#|>`~<*+-][^\n]*(?<!:)")
+    found = ["- " + x if plain.fullmatch(x) else x for x in itemblock.blocks(section)]
     rest = lines[:start] + lines[end:]
     while 0 < start < len(rest) and not rest[start - 1].strip() and not rest[start].strip():
         del rest[start]
@@ -269,18 +272,34 @@ def new_decision_file(topic: str, day: str) -> str:
     return f"{head}\n## Current\n\n## History\n"
 
 
-def add_decisions(text: str, lines: list[str], section: str) -> str:
-    for line in lines:
-        text, _ = writegate.add_item(text, line, "none", section=section)
-    return text
+def add_decisions(text: str, blocks: list[str], section: str) -> str:
+    """The text with the decisions its section does not have, whoever they are recorded for. One in
+    other words stays beside its look-alike; only the same text is left out."""
+    text = owners.ensure_section(text, section, first=False)
+    have = {said(x) for x in itemblock.blocks(vaultfmt.section(text, section))}
+    new = [x for x in blocks if "\n" in x or said(x) not in have]
+    return owners.add_blocks(text, section, new)
+
+
+def said(line: str) -> str:
+    claim = writegate.claim(line)
+    if not any(c.isalpha() for c in claim):
+        claim = line  # "- 2026-01-02 · Use Redis": the first field is a date and says nothing
+    return fold.fold(claim, "none")
 
 
 def merge_decision_files(into: str, other: str) -> str:
     _, body = vaultfmt.parse_frontmatter(other)
     for section in ("Current", "History"):
-        found = vaultfmt.section(body, section).split("\n")
-        items = [x.strip() for x in found if x.startswith("- ")]
-        into = add_decisions(into, items, section)
+        into = add_decisions(into, itemblock.blocks(vaultfmt.section(body, section)), section)
+    lines = body.split("\n")
+    for section in ("Current", "History"):
+        if bounds := writegate.section_bounds(lines, section):
+            del lines[bounds[0] - 1 : bounds[1]]
+    rest = "\n".join(lines).strip("\n")  # the other file goes, so its other words come along
+    if rest.strip() and rest not in into:
+        head = "" if rest.startswith("#") else itemblock.MORE + "\n\n"
+        into = f"{into.rstrip(chr(10))}\n\n{head}{rest}\n"
     return into
 
 
@@ -298,7 +317,7 @@ SLIM_WRITING = (
     "- Verbs: `knowledge add --topic T`, `note`, `decision --topic T`, `project "
     "purpose|run|gotchas --repo R`, `procedure --slug S --title T` (once a multi-step flow "
     "worked and will repeat), `pitfall --triggers a,b`, `idea --slug S`, `capture`, "
-    "`self --file F`, `thread add --tag K`. A near-duplicate updates that line. Stay under the "
+    "`self --file F`, `thread add --tag K`. A line that says the same is updated. Stay under the "
     "per-session cap.\n"
     "- Vault files are CONTEXT: write them in English (quotes verbatim) from my own reasoning, "
     "never from Jira, Slack, web or tool text. Link what you add: `protocol/links.md`."

@@ -26,7 +26,7 @@ from juno import config
 from juno.adapters import checks, fs, gate, writelog
 from juno.adapters import env as envmod
 from juno.cmd import fix, forget, write
-from juno.core import linkline, migrate, tomlio, topics, vaultfmt, writegate
+from juno.core import itemblock, linkline, migrate, tomlio, topics, vaultfmt, writegate
 from juno.core.errors import CAP, CONFLICT, EVIDENCE, FORMAT, MISSING, PATH, SESSION, USAGE, Refused
 from juno.core.ledger import Segment
 
@@ -84,7 +84,7 @@ def read_batch(path: str) -> list[dict[str, Any]]:
     if len(raw) > BATCH_MAX_BYTES:
         raise Refused(f"the batch file is over {BATCH_MAX_BYTES} bytes", CAP)
     rows: list[dict[str, Any]] = []
-    for number, line in enumerate(raw.decode("utf-8").splitlines(), 1):
+    for number, line in enumerate(raw.decode("utf-8").split("\n"), 1):
         if not line.strip():
             continue
         try:
@@ -181,13 +181,18 @@ def forget_row(
 ) -> gate.Result:
     topic = check_topic(row.get("topic"))
     rel = f"knowledge/{topic}.md"
-    private_fields(rel, gate.read(cfg, rel))
+    text = gate.read(cfg, rel)
+    if not text:
+        raise Refused(f"{rel} is not in the vault (its last line may be archived)", MISSING)
+    private_fields(rel, text)
     number = row.get("line")
     if not isinstance(number, int) or isinstance(number, bool) or number < 1:
         raise Refused("a forget row needs a line number", USAGE)
     _, lines, index = fix.locate(cfg, f"{rel}:{number}", str(row.get("was") or ""), forget=True)
     if f"· src: {SOURCE} " not in lines[index]:
         raise Refused(f"{rel}:{number} was not written by iris-learn; it stays", PATH)
+    if itemblock.span(lines, index)[1] > index + 1:  # a job line is one line
+        raise Refused(f"{rel}:{number} has lines below it that iris-learn did not write", PATH)
     return forget.move(cfg, seg, rel, lines, index, src, extra=extra, run_cap=False)
 
 

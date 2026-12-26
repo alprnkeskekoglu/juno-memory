@@ -1,9 +1,9 @@
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from juno.core import extract, fold, inject, privacy, selfguard, writegate
+from juno.core import extract, fold, inject, mdscan, privacy, sameline, selfguard, writegate
 from juno.core.redact import redact
 from juno.core.textchecks import SECOND_PERSON_RE, text_field
 
@@ -77,7 +77,7 @@ def supported(files: Mapping[str, str], wanted: str, preset: str) -> tuple[str, 
     """(file, text) of the active line whose text is `wanted` (folded), in any self file."""
     key = fold.fold(wanted, preset)
     for name, text in files.items():
-        lines = text.splitlines()
+        lines = mdscan.live_rows(text)
         for i, line in enumerate(lines):
             if active(i, lines) and fold.fold(writegate.core_text(line), preset) == key:
                 return name, writegate.core_text(line)
@@ -154,38 +154,80 @@ def active(index: int, lines: list[str]) -> bool:
 
 
 def supersede_text(text: str, old: str, preset: str, today: str) -> str | None:
-    lines = text.splitlines()
+    lines, seen = mdscan.rows(text), mdscan.live_rows(text)
     wanted = fold.fold(old, preset)
     for i in range(len(lines)):
-        if active(i, lines) and fold.fold(writegate.core_text(lines[i]), preset) == wanted:
+        if active(i, seen) and fold.fold(writegate.core_text(lines[i]), preset) == wanted:
             lines[i] = mark_superseded(lines[i], today)
             return writegate.join(lines)
     return None
 
 
-def record(text: str, line: str, preset: str, today: str, base: str = "") -> tuple[str, str]:
-    """Add a self line, or bump the support of an active near-duplicate. Returns (text, status)."""
-    lines = (text or base).splitlines()
-    live = [i for i in range(len(lines)) if active(i, lines)]
-    found = writegate.duplicate(
-        [writegate.core_text(lines[i]) for i in live], writegate.core_text(line), preset
+OPPOSITES = tuple(
+    (frozenset(a.split()), frozenset(b.split()))
+    for a, b in (
+        ("short shorter brief concise terse", "long longer lengthy detailed verbose"),
+        ("fast faster quick quickly", "slow slower slowly"),
+        ("small smaller", "large larger big bigger"),
+        ("more", "fewer less"),
+        ("always", "never"),
+        ("before", "after"),
+        ("automatic automatically", "manual manually"),
     )
+)
+
+
+def opposed(a: str, b: str, preset: str = "none") -> bool:
+    """Whether one text has a word and the other only its opposite: `short answers` and `long
+    answers` are two wishes, however alike the rest is. A text with both words says neither."""
+    one, two = (set(re.findall(r"\w+", fold.fold(t, preset))) for t in (a, b))
+    return any(
+        (one & x and two & y and not one & y and not two & x)
+        or (one & y and two & x and not one & x and not two & y)
+        for x, y in OPPOSITES
+    )
+
+
+def record(
+    text: str,
+    line: str,
+    preset: str,
+    today: str,
+    base: str = "",
+    counted: Collection[str] = (),
+    apart: Collection[str] = (),
+) -> tuple[str, str]:
+    """Add a self line, or bump the support of an active near-duplicate. Returns (text, status).
+
+    `counted`: the lines this segment added or bumped already; `seen` counts segments, so one of
+    them stays as it is (`same`). `apart`: the lines said to be different from this one."""
+    from juno.core import itemblock  # late: the hooks only read self files
+
+    lines, seen = mdscan.rows(text or base), mdscan.live_rows(text or base)
+    live = [
+        i
+        for i in range(len(lines))
+        if active(i, seen) and writegate.core_text(lines[i]) not in apart
+    ]
+    said = writegate.claim(line)
+    found = writegate.duplicate([writegate.claim(lines[i]) for i in live], said, preset)
     if found:
         at = live[found[0]]
-        if parse(lines[at]).quote == parse(line).quote:
+        have = writegate.core_text(lines[at])
+        known = have in counted or parse(lines[at]).quote == parse(line).quote
+        more = sameline.compare(writegate.claim(lines[at]), said, preset) == "new"
+        if known and not more:
             return text, "same"
-        lines[at] = bump(lines[at], today)
+        if more:
+            lines[at] = lines[at].replace(writegate.claim(lines[at]), said, 1)
+        lines[at] = lines[at] if known else bump(lines[at], today)
         return writegate.join(lines), "bumped"
-    rows = [i for i, x in enumerate(lines) if x.startswith("- ")]
-    spot = rows[-1] + 1 if rows else len(lines)
-    while not rows and spot > 0 and not lines[spot - 1].strip():
-        spot -= 1
-    lines.insert(spot, line)
+    itemblock.insert(lines, [line], flat=True)
     return writegate.join(lines), "added"
 
 
 def ranked(files: Sequence[str]) -> list[str]:
-    found = [x for text in files for x in text.splitlines() if x.startswith("- ")]
+    found = [x for text in files for x in mdscan.live_rows(text) if x.startswith("- ")]
     found = [x for x in found if not parse(x).superseded]
     found.sort(key=lambda x: parse(x).last, reverse=True)
     found.sort(key=lambda x: parse(x).seen, reverse=True)
@@ -193,7 +235,7 @@ def ranked(files: Sequence[str]) -> list[str]:
 
 
 def summary(files: Sequence[str]) -> tuple[int, int, int]:
-    rows = [parse(x) for text in files for x in text.splitlines() if x.startswith("- ")]
+    rows = [parse(x) for text in files for x in mdscan.live_rows(text) if x.startswith("- ")]
     live = [r for r in rows if not r.superseded]
     return len(rows), len(rows) - len(live), max((r.seen for r in live), default=0)
 

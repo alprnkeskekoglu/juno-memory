@@ -12,13 +12,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import checks, gate, modelcall, stalerun
+from juno.adapters import checks, evidenceio, gate, judgeio, modelcall, stalerun, store
 from juno.adapters import env as envmod
 from juno.adapters import stalefix as adapter
 from juno.cmd import fix, forget, snapshot, write
-from juno.core import cardfmt, stale, stalerow, writegate
+from juno.core import cardfmt, itemblock, knowunits, mdscan, stale, stalerow, writegate
 from juno.core import stalefix as core
-from juno.core.errors import Refused
+from juno.core.errors import CONFLICT, Refused
 from juno.core.ledger import Segment
 
 LOCK_SECONDS = 10.0
@@ -186,9 +186,10 @@ def commit_changes(
 ) -> None:
     extra: dict[str, object] = {"actor": stalerow.ACTOR, "run": rid}
     cands = {c.line: c for c in scan.candidates}
+    texts = {c.text for c in scan.candidates}
     clean = True
     with write.locked(cfg, LOCK_SECONDS):
-        current = gate.read(cfg, scan.rel).splitlines()
+        current = mdscan.rows(gate.read(cfg, scan.rel))
         if any(c.line > len(current) or current[c.line - 1] != c.text for c in scan.candidates):
             row["skipped"].append({"file": scan.rel, "reason": "changed"})
             return
@@ -217,6 +218,14 @@ def commit_changes(
                         extra=extra,
                     )
                 else:
+                    more = lines[index + 1 : itemblock.span(lines, index)[1]]
+                    # its own sentence goes with it; what the check did not find gone stays
+                    if itemblock.Items(lines).names_more(index) or any(
+                        x in texts or knowunits.BULLET_RE.match(x.strip()) for x in more
+                    ):
+                        raise Refused("lines that were not found gone hang on this one", CONFLICT)
+                    start, end, _, stay = itemblock.take(lines, index)
+                    forget.check_rest(lines, start, end, stay)
                     res = forget.move(cfg, seg, rel, lines, index, proof, extra, run_cap=False)
             except (Refused, ValueError) as error:
                 reject(row, scan.rel, v.line, f"write refused: {error}")
@@ -278,6 +287,9 @@ def process_file(
         }
         for c in unsure[: max(room_left, 0)]
     ]
+    true = [c.text for c in scan.candidates if c.line in {v.line for v in accepted if ok(v)}]
+    if true and not row["dry"]:
+        settle_true(cfg, scan.rel, true)
     plan = core.plan_file(
         len(scan.candidates),
         accepted,
@@ -317,6 +329,26 @@ def take_snapshot(cfg: config.Config, row: dict[str, Any]) -> None:
         row["snapshot"] = result.get("commit") or result["status"]
     except (snapshot.Failed, Refused) as error:
         row["snapshot"] = f"failed: {error}"[:200]
+
+
+def ok(verdict: core.Verdict) -> bool:
+    return verdict.verdict == "OK"
+
+
+def settle_true(cfg: config.Config, rel: str, lines: list[str]) -> None:
+    """The repo supports these lines: a doubtful one among them is confirmed (#129)."""
+    try:
+        evidenceio.supported(cfg, rel, lines)
+    except (OSError, TimeoutError) as exc:
+        store.log_error(cfg, "evidence.supported", exc)
+
+
+def settle_flag(cfg: config.Config, rel: str) -> None:
+    """The contradicted file was checked: it leaves the list until a session contradicts it."""
+    try:
+        judgeio.checked(cfg, rel)
+    except (OSError, TimeoutError) as exc:
+        store.log_error(cfg, "judge.checked", exc)
 
 
 def execute(
@@ -373,6 +405,8 @@ def execute(
                 out.notes,
             )
             failures = 0
+            if scan.flagged and not opts.dry:
+                settle_flag(cfg, scan.rel)
         except ModelFailed:
             failures += 1
             if failures >= MAX_FAILURES:

@@ -1,0 +1,694 @@
+{
+ "note": "Synthetic labelled pairs for issue #8, written before the thresholds of core/dupcand.py. `half`: `tune` was looked at while the thresholds were chosen, `check` was not. `quote`: what the user typed, for the model probe; written before its first valid run.",
+ "pairs": [
+  {
+   "id": "p01",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "zsh passes an unquoted variable that holds several file names to an exec command as one argument; use an array or xargs",
+    "triggers": [
+     "zsh",
+     "docker exec",
+     "word-split"
+    ],
+    "evidence": "docker exec app rm $FILES: cannot remove 'a.txt b.txt'"
+   },
+   "b": {
+    "text": "A for loop over a space-separated string runs only once in zsh because the string is not split; loop over an array",
+    "triggers": [
+     "zsh",
+     "for f in",
+     "word-split"
+    ],
+    "evidence": "for f in $FILES printed one line for three files"
+   }
+  },
+  {
+   "id": "p02",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "grep with an unquoted --include pattern fails in zsh when no file in the folder matches; quote the pattern",
+    "triggers": [
+     "grep",
+     "--include",
+     "zsh"
+    ],
+    "evidence": "zsh: no matches found: --include=*.txt"
+   },
+   "b": {
+    "text": "An unmatched glob aborts the whole command line in zsh; put flag values with a star in quotes",
+    "triggers": [
+     "zsh",
+     "--include",
+     "glob"
+    ],
+    "evidence": "zsh: no matches found: --include=*.php"
+   }
+  },
+  {
+   "id": "p03",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "The batch comment command stops at the first refused item and leaves the rest unsent; check the count it prints and resend the rest",
+    "triggers": [
+     "post-comments",
+     "batch"
+    ],
+    "evidence": "posted 3 of 9 comments, item 4 refused"
+   },
+   "b": {
+    "text": "Posting many replies in one call silently drops everything after a rejected one; post them one by one or verify each",
+    "triggers": [
+     "post-comments",
+     "replies"
+    ],
+    "evidence": "9 replies given, 3 on the page"
+   }
+  },
+  {
+   "id": "p04",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "Listing pods in all namespaces is blocked by a permission rule; name the namespace",
+    "triggers": [
+     "kubectl -A",
+     "kubectl",
+     "namespace"
+    ],
+    "evidence": "Permission to use Bash with command kubectl get pods -A has been denied"
+   },
+   "b": {
+    "text": "kubectl with -A never runs here because of the deny list; pass -n <namespace> for each one",
+    "triggers": [
+     "kubectl -A",
+     "-n"
+    ],
+    "evidence": "Permission to use Bash with command kubectl get jobs -A has been denied"
+   }
+  },
+  {
+   "id": "p05",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "The report tool wants the path of the output file, not the task id",
+    "triggers": [
+     "task-output",
+     "task id"
+    ],
+    "evidence": "ENOENT: no such file or directory, open 'b7f3a1'"
+   },
+   "b": {
+    "text": "Reading a background result by its id fails; give the file path that the start message printed",
+    "triggers": [
+     "task-output",
+     "background"
+    ],
+    "evidence": "ENOENT: no such file or directory, open 'c91d02'"
+   }
+  },
+  {
+   "id": "p06",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "sed -i without a suffix argument fails on macOS; write sed -i ''",
+    "triggers": [
+     "sed -i",
+     "macos"
+    ],
+    "evidence": "sed: 1: \"config.ini\": command c expects \\ followed by text"
+   },
+   "b": {
+    "text": "In-place sed needs an empty backup suffix on a Mac or it reads the script as the suffix",
+    "triggers": [
+     "sed -i"
+    ],
+    "evidence": "sed: 1: \"app/settings.ini\": extra characters at the end of a command"
+   }
+  },
+  {
+   "id": "p07",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "kubectl logs shows only the newest container run; add --previous to read the crash",
+    "triggers": [
+     "kubectl"
+    ],
+    "evidence": "kubectl logs web-1 was empty after the restart"
+   },
+   "b": {
+    "text": "kubectl apply with a stale context changed the wrong cluster; print the current context first",
+    "triggers": [
+     "kubectl"
+    ],
+    "evidence": "deployment configured in staging instead of dev"
+   }
+  },
+  {
+   "id": "p08",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "zsh treats an unquoted == as equals expansion; quote the separator",
+    "triggers": [
+     "zsh",
+     "echo"
+    ],
+    "evidence": "(eval):1: == not found"
+   },
+   "b": {
+    "text": "The history expansion of ! inside double quotes breaks a commit message in zsh; use single quotes",
+    "triggers": [
+     "zsh",
+     "git commit"
+    ],
+    "evidence": "zsh: event not found: \" "
+   }
+  },
+  {
+   "id": "p09",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "The migration runner ignores files whose name lacks a timestamp; name them with the date prefix",
+    "triggers": [
+     "migrate",
+     "migrations/"
+    ],
+    "evidence": "Nothing to migrate"
+   },
+   "b": {
+    "text": "A migration that drops a column runs before the workers restart and breaks them; deploy the code first",
+    "triggers": [
+     "migrate",
+     "migrations/"
+    ],
+    "evidence": "column orders.legacy_total does not exist"
+   }
+  },
+  {
+   "id": "p10",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "The deploy script reads the config from the current directory; run it from the repo root",
+    "triggers": [
+     "deploy.sh"
+    ],
+    "evidence": "No such file or directory: 'config/app.yaml'"
+   },
+   "b": {
+    "text": "The test runner deletes its fixture folder on exit; copy the output before the run ends",
+    "triggers": [
+     "pytest",
+     "fixtures/"
+    ],
+    "evidence": "No such file or directory: 'out/report.xml'"
+   }
+  },
+  {
+   "id": "p11",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "git push rejects a branch that is behind; fetch and rebase before the push",
+    "triggers": [
+     "git push"
+    ],
+    "evidence": "! [rejected] main -> main (fetch first)"
+   },
+   "b": {
+    "text": "git push of a tag starts the release workflow; never push tags from a work branch",
+    "triggers": [
+     "git push",
+     "tag"
+    ],
+    "evidence": "release workflow started by tag v2.3.0"
+   }
+  },
+  {
+   "id": "p12",
+   "kind": "pitfall",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "The API returns amounts in cents; divide by one hundred before showing them",
+    "triggers": [
+     "amount",
+     "billing-api"
+    ],
+    "evidence": "amount: 1250 shown as 1,250.00"
+   },
+   "b": {
+    "text": "The API returns dates in UTC; convert them to the user's zone before grouping by day",
+    "triggers": [
+     "billing-api",
+     "created_at"
+    ],
+    "evidence": "an order of 23:30 fell on the next day"
+   }
+  },
+  {
+   "id": "p13",
+   "kind": "pitfall",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "A command kept with its flags in one variable is run as a single word by zsh; store it in an array",
+    "triggers": [
+     "zsh",
+     "$CMD"
+    ],
+    "evidence": "zsh: command not found: python3 -m unittest"
+   },
+   "b": {
+    "text": "zsh does not split $RUN into a program and its options, so the prefix fails; use eval or an array",
+    "triggers": [
+     "zsh",
+     "command not found"
+    ],
+    "evidence": "zsh: command not found: npx --yes tsc"
+   }
+  },
+  {
+   "id": "p14",
+   "kind": "pitfall",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "rm with an unquoted star aborts in zsh when the folder is already empty; add the (N) qualifier",
+    "triggers": [
+     "zsh",
+     "rm",
+     "glob"
+    ],
+    "evidence": "zsh: no matches found: build/*.log"
+   },
+   "b": {
+    "text": "Cleaning a folder without matching files stops the rest of the command chain in zsh; use find -delete",
+    "triggers": [
+     "zsh",
+     "glob",
+     "cleanup"
+    ],
+    "evidence": "zsh: no matches found: dist/*.map"
+   }
+  },
+  {
+   "id": "p15",
+   "kind": "pitfall",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "gh pr edit fails on repos with classic projects; use the REST endpoint through gh api",
+    "triggers": [
+     "gh pr edit"
+    ],
+    "evidence": "GraphQL: Projects (classic) is being deprecated (repository.pullRequest.projectCards)"
+   },
+   "b": {
+    "text": "Changing a pull request body with gh pr edit errors out because of the old project cards; patch it with gh api instead",
+    "triggers": [
+     "gh pr edit",
+     "gh api"
+    ],
+    "evidence": "GraphQL: Projects (classic) is being deprecated"
+   }
+  },
+  {
+   "id": "p16",
+   "kind": "pitfall",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "A pipe hides the exit code of the test run, so a red suite was committed; check the status of the test step itself",
+    "triggers": [
+     "tail",
+     "exit code"
+    ],
+    "evidence": "FAILED (failures=2) then the commit went through"
+   },
+   "b": {
+    "text": "Tests piped into tail return success even when they fail; set pipefail or run them without the pipe",
+    "triggers": [
+     "pipefail",
+     "tail"
+    ],
+    "evidence": "make test | tail -5 returned 0 with 2 failures"
+   }
+  },
+  {
+   "id": "p17",
+   "kind": "pitfall",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "The search tool caps its output at 100 lines without saying so; narrow the pattern before counting hits",
+    "triggers": [
+     "search-code",
+     "count"
+    ],
+    "evidence": "100 results shown, 412 in the repo"
+   },
+   "b": {
+    "text": "Counts taken from the code search are wrong above one hundred matches because the list is cut; use grep -c",
+    "triggers": [
+     "search-code"
+    ],
+    "evidence": "search returned exactly 100 rows twice"
+   }
+  },
+  {
+   "id": "p18",
+   "kind": "pitfall",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "The container keeps the old environment after a change of the .env file; recreate it, a restart is not enough",
+    "triggers": [
+     "docker compose restart",
+     ".env"
+    ],
+    "evidence": "FEATURE_X still false after docker compose restart"
+   },
+   "b": {
+    "text": "Editing .env has no effect on a running service until docker compose up -d builds it anew",
+    "triggers": [
+     "docker compose",
+     ".env"
+    ],
+    "evidence": "printenv FEATURE_X printed the old value"
+   }
+  },
+  {
+   "id": "p19",
+   "kind": "pitfall",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "kubectl exec needs the container name in a pod with a sidecar; pass -c",
+    "triggers": [
+     "kubectl"
+    ],
+    "evidence": "Defaulted container \"proxy\" out of: proxy, web"
+   },
+   "b": {
+    "text": "kubectl rollout status waits forever on a paused deployment; resume it first",
+    "triggers": [
+     "kubectl"
+    ],
+    "evidence": "Waiting for deployment \"web\" rollout to finish"
+   }
+  },
+  {
+   "id": "p20",
+   "kind": "pitfall",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "The seed script needs the local database user; export DB_USER before it runs",
+    "triggers": [
+     "seed.sh"
+    ],
+    "evidence": "permission denied: /var/lib/app/seed.lock"
+   },
+   "b": {
+    "text": "The log folder belongs to another user on the build host; write logs to the work folder",
+    "triggers": [
+     "build host",
+     "logs/"
+    ],
+    "evidence": "permission denied: /var/log/app/build.log"
+   }
+  },
+  {
+   "id": "p21",
+   "kind": "pitfall",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "docker compose down -v removes the local database volume; leave the flag out",
+    "triggers": [
+     "docker compose"
+    ],
+    "evidence": "relation \"users\" does not exist after a restart"
+   },
+   "b": {
+    "text": "docker compose reads the override file only from the project folder; pass both files with -f elsewhere",
+    "triggers": [
+     "docker compose"
+    ],
+    "evidence": "port 8080 was not published"
+   }
+  },
+  {
+   "id": "p22",
+   "kind": "pitfall",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "The unit tests read the real clock and fail near midnight; freeze the time",
+    "triggers": [
+     "pytest",
+     "clock"
+    ],
+    "evidence": "AssertionError: 2026-03-01 != 2026-03-02"
+   },
+   "b": {
+    "text": "The unit tests share one temp folder and fail when they run in parallel; give each its own",
+    "triggers": [
+     "pytest",
+     "-n auto"
+    ],
+    "evidence": "FileExistsError: tmp/out"
+   }
+  },
+  {
+   "id": "p23",
+   "kind": "pitfall",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "The export job writes the file before the header is complete; read it only after the done marker",
+    "triggers": [
+     "export-job"
+    ],
+    "evidence": "first row was half a header"
+   },
+   "b": {
+    "text": "The export job uses a semicolon as separator for some markets; read the separator from the settings",
+    "triggers": [
+     "export-job"
+    ],
+    "evidence": "one column with 14 semicolons"
+   }
+  },
+  {
+   "id": "p24",
+   "kind": "pitfall",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "A branch deleted on the server stays in the local list; prune before looking for stale branches",
+    "triggers": [
+     "git fetch",
+     "--prune"
+    ],
+    "evidence": "origin/old-work still listed"
+   },
+   "b": {
+    "text": "A shallow clone has no merge base with an old branch; fetch the full history before the comparison",
+    "triggers": [
+     "git fetch",
+     "--unshallow"
+    ],
+    "evidence": "fatal: no merge base"
+   }
+  },
+  {
+   "id": "s01",
+   "kind": "self",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "Wants the tool designed for general use"
+   },
+   "b": {
+    "text": "Wants the tool kept generic, with nothing specific to one setup", "quote": "this has to work for anyone who installs it, don't put anything in there that only fits my own setup"
+   }
+  },
+  {
+   "id": "s02",
+   "kind": "self",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "Prefers short direct answers over long explanations"
+   },
+   "b": {
+    "text": "Asks for brief replies without background explanation", "quote": "keep it brief please, I don't need the background, just tell me the answer"
+   }
+  },
+  {
+   "id": "s03",
+   "kind": "self",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "Wants a drawn mockup before UI work is built"
+   },
+   "b": {
+    "text": "Asks to see a mockup of the screen before any code is written", "quote": "show me a mockup of that screen first, don't start writing code before I have seen it"
+   }
+  },
+  {
+   "id": "s04",
+   "kind": "self",
+   "half": "tune",
+   "same": true,
+   "a": {
+    "text": "Rejects a fix that has no test"
+   },
+   "b": {
+    "text": "Expects every bug fix to come with a test that failed before", "quote": "where is the test for this bug fix? every fix needs one that failed before the change"
+   }
+  },
+  {
+   "id": "s05",
+   "kind": "self",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "Wants the tool kept fast at session start"
+   },
+   "b": {
+    "text": "Wants the tool kept free of outside dependencies", "quote": "no new packages please, this should run with the standard library and nothing else"
+   }
+  },
+  {
+   "id": "s06",
+   "kind": "self",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "Prefers short commit messages in English"
+   },
+   "b": {
+    "text": "Prefers short branch names with the ticket key", "quote": "make the branch name short and put the ticket key in it, always do it like that"
+   }
+  },
+  {
+   "id": "s07",
+   "kind": "self",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "Asks for a plan before a large change"
+   },
+   "b": {
+    "text": "Asks for a summary after a large change", "quote": "when a big change like this is finished, give me a summary of what you changed"
+   }
+  },
+  {
+   "id": "s08",
+   "kind": "self",
+   "half": "tune",
+   "same": false,
+   "a": {
+    "text": "Wants reviews to name the file and line"
+   },
+   "b": {
+    "text": "Wants reviews to skip style remarks", "quote": "leave the style remarks out of the review, I only care about real problems"
+   }
+  },
+  {
+   "id": "s09",
+   "kind": "self",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "Wants work split into small pull requests"
+   },
+   "b": {
+    "text": "Asks to break a big change into several small reviewable PRs", "quote": "this is too big for one PR, break it into a few small ones that somebody can review"
+   }
+  },
+  {
+   "id": "s10",
+   "kind": "self",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "Decides quickly once the options are listed with a recommendation"
+   },
+   "b": {
+    "text": "Picks the recommended option at once when choices are laid out", "quote": "ok take the one you recommend, if you list the choices like that I can pick right away"
+   }
+  },
+  {
+   "id": "s11",
+   "kind": "self",
+   "half": "check",
+   "same": true,
+   "a": {
+    "text": "Wants claims checked in the source before they are stated"
+   },
+   "b": {
+    "text": "Rejects an answer given from assumption instead of reading the code", "quote": "you are guessing, go and read the code first and only then tell me how it works"
+   }
+  },
+  {
+   "id": "s12",
+   "kind": "self",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "Wants work split into small pull requests"
+   },
+   "b": {
+    "text": "Wants pull requests merged by hand, never automatically", "quote": "never merge a pull request automatically, I always want to press merge myself"
+   }
+  },
+  {
+   "id": "s13",
+   "kind": "self",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "Prefers tables for comparisons"
+   },
+   "b": {
+    "text": "Prefers plain text for status updates", "quote": "for a status update just write normal sentences, no tables or formatting please"
+   }
+  },
+  {
+   "id": "s14",
+   "kind": "self",
+   "half": "check",
+   "same": false,
+   "a": {
+    "text": "Wants the notes written in English"
+   },
+   "b": {
+    "text": "Wants the replies on screen written in Turkish", "quote": "what you write to me on the screen has to be in Turkish, every time"
+   }
+  }
+ ]
+}

@@ -5,10 +5,10 @@ import shlex
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate, repos, stalefix, treefacts
+from juno.adapters import dupack, gate, repos, stalefix, store, treefacts
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import write
-from juno.core import consolidate, packfit, stale, vaultfmt
+from juno.core import consolidate, dupcand, mdscan, packfit, stale, vaultfmt
 from juno.core.errors import MISSING, USAGE, Refused
 from juno.core.packs import Caps
 
@@ -123,33 +123,70 @@ def cut_report(
     return out
 
 
+def possible_report(
+    rel: str,
+    items: list[tuple[int, str]],
+    near: list[list[int]],
+    acked: frozenset[dupcand.Pair],
+    preset: str,
+) -> list[str]:
+    """Pitfall lines that share an error or a specific trigger, and other lines that share most
+    of their words, when they are not a near group yet."""
+    text = dict(items)
+    found = [
+        (sign, numbers)
+        for sign, numbers in [
+            *dupcand.groups(items, acked, preset),
+            *(("words", g) for g in consolidate.near_groups(items, preset, acked, listed=True)),
+        ]
+        if not any(set(numbers) <= set(group) for group in near)
+    ]
+    if not found:
+        return []
+    out = [
+        "Possible duplicates (lines that share an error, a specific trigger or most words; read "
+        "them, the same words can be two lessons):"
+    ]
+    for number, (sign, numbers) in enumerate(found, 1):
+        out.append(f"  possible {number} ({sign}): lines {', '.join(map(str, numbers))}")
+        out += [f"    {n}: {text[n]}" for n in numbers]
+        ref = shlex.quote(f"{rel}:" + ",".join(map(str, numbers)))
+        was = " ".join(["--was <fragment>"] * len(numbers))
+        merge = dupcand.merge_command(ref, was, [text[n] for n in numbers], preset)
+        out.append(f"    one lesson: {merge}")
+        out.append(f"    not a duplicate: juno fix --distinct {ref} {was} --evidence E")
+    return out
+
+
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     rel = args.file.strip().replace("\\", "/").lstrip("/")
     if not rel.endswith(".md") or ".." in rel.split("/"):
         raise Refused("give a vault-relative .md file, e.g. projects/<repo>.md", USAGE)
+    rel = store.spelled(cfg, rel)
     text = gate.read(cfg, rel)
     if not text:
         raise Refused(f"{rel} is empty or does not exist", MISSING)
-    lines = text.splitlines()
+    lines = mdscan.live_rows(text)
     start, end = consolidate.section_bounds(lines, args.section)
     items = [(n, lines[n - 1]) for n in range(start + 1, end + 1) if lines[n - 1].startswith("- ")]
     where = f"{rel} ## {args.section}" if args.section else rel
     out = [f"Juno: {where}: {len(items)} lines (read-only; nothing was written)"]
-    groups = consolidate.near_groups(items, write.preset(cfg))
+    acked = dupack.read(cfg, rel)
+    preset = write.preset(cfg)
+    groups = consolidate.near_groups(items, preset, acked)
     out.append(
-        "Near-duplicate groups (same check as pitfall duplicates):"
+        "Lines that say the same (by the rule the engine merges by):"
         if groups
         else "no near-duplicate lines"
     )
     for number, group in enumerate(groups, 1):
         out.append(f"  group {number}: lines {', '.join(str(n) for n in group)}")
         out += [f"    {n}: {lines[n - 1]}" for n in group]
-        out.append(
-            "    merge: juno fix --merge "
-            f"{shlex.quote(f'{rel}:' + ','.join(str(n) for n in group))} "
-            + "--was <fragment> " * len(group)
-            + '--evidence E "<one new line>"'
-        )
+        ref = shlex.quote(f"{rel}:" + ",".join(str(n) for n in group))
+        was = " ".join(["--was <fragment>"] * len(group))
+        merge = dupcand.merge_command(ref, was, [lines[n - 1] for n in group], preset)
+        out.append(f"    merge: {merge}")
+    out += possible_report(rel, items, groups, acked, preset)
     if args.section:
         out += cut_report(cfg, rel, args.section, items)
     facts = Facts(cfg)

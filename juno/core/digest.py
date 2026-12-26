@@ -1,9 +1,10 @@
+import datetime
 import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import cmdseq, fold, prompts, ticketdigest, ticketwork
+from juno.core import cmdseq, commandmask, fold, prompts, ticketdigest, ticketwork
 from juno.core.ledger import Segment
 from juno.core.redact import redact
 
@@ -14,6 +15,7 @@ ASSISTANT_KEEP = 3
 FILES_KEEP = 30
 COMMANDS_KEEP = 12
 COMMAND_CHARS = 200
+MASKED_CHARS = 1000  # what is masked before it is cut to that
 RAW_CHARS = 4000
 RESULT_CHARS = 300
 TOOL_CHARS = 600
@@ -41,6 +43,7 @@ class Event:
     failed: bool = False
     output: str = ""
     raw: str = ""  # a Bash command as typed (lines kept, 4,000 chars) for core/cmdseq
+    t: float = 0.0  # when a Bash command was called, 0.0 when the transcript does not say
 
 
 @dataclass
@@ -52,7 +55,9 @@ class Facts:
     events: list[Event] = field(default_factory=list)
     bash: dict[str, str] = field(default_factory=dict)
     raw: dict[str, str] = field(default_factory=dict)
+    called: dict[str, float] = field(default_factory=dict)
     calls: list[tuple[int, str]] = field(default_factory=list)
+    slash: set[str] = field(default_factory=set)  # slash commands Claude Code expanded
 
 
 def clip(text: str, limit: int) -> str:
@@ -98,10 +103,19 @@ def tool_use(facts: Facts, name: object, args: dict[str, Any], home: str) -> Non
         and isinstance(args.get("command"), str)
         and BOUNDARY_RE.search(args["command"])
     ):
-        add_once(facts.boundaries, " ".join(args["command"].split())[:200])
+        add_once(
+            facts.boundaries, commandmask.shown(args["command"][:MASKED_CHARS])[:COMMAND_CHARS]
+        )
 
 
-def entry_item(facts: Facts, kind: object, item: dict[str, Any], home: str) -> None:
+def entry_time(entry: dict[str, Any]) -> float:
+    try:
+        return datetime.datetime.fromisoformat(str(entry.get("timestamp"))).timestamp()
+    except ValueError, OverflowError:
+        return 0.0
+
+
+def entry_item(facts: Facts, kind: object, item: dict[str, Any], home: str, t: float = 0.0) -> None:
     if kind == "assistant" and item.get("type") == "text" and isinstance(item.get("text"), str):
         text = item["text"].strip()
         if text:
@@ -115,17 +129,20 @@ def entry_item(facts: Facts, kind: object, item: dict[str, Any], home: str) -> N
         facts.calls.append((len(facts.events), json.dumps(args, ensure_ascii=False)[:TOOL_CHARS]))
         command = args.get("command")
         if item.get("name") == "Bash" and isinstance(command, str) and item.get("id"):
-            facts.bash[str(item["id"])] = " ".join(command.split())[:COMMAND_CHARS]
+            safe = commandmask.shown(command[:MASKED_CHARS])
+            facts.bash[str(item["id"])] = safe[:COMMAND_CHARS]
             facts.raw[str(item["id"])] = command[:RAW_CHARS]
+            facts.called[str(item["id"])] = t
     elif kind == "user" and item.get("type") == "tool_result":
         text = text_of(item.get("content"))
         for url in PR_URL_RE.findall(text):
             add_once(facts.boundaries, "PR " + url)
         command = facts.bash.pop(str(item.get("tool_use_id")), None)
         raw = facts.raw.pop(str(item.get("tool_use_id")), "")
+        called = facts.called.pop(str(item.get("tool_use_id")), 0.0)
         if command:
             failed = bool(item.get("is_error")) or bool(DENIAL_RE.search(text[:300]))
-            facts.events.append(Event("bash", command, failed, text, raw))
+            facts.events.append(Event("bash", command, failed, text, raw, called))
             mark = " (error)" if item.get("is_error") else ""
             facts.commands.append(f"$ {command}{mark}\n  {result_head(text)}")
             del facts.commands[:-COMMANDS_KEEP]
@@ -135,13 +152,15 @@ def typed_event(facts: Facts, entry: dict[str, Any], content: object) -> None:
     if entry.get("type") != "user" or entry.get("isMeta"):
         return
     text = content if isinstance(content, str) else text_of(content) if content else ""
+    if name := prompts.expanded_command(text):
+        facts.slash.add(name)
     typed = " ".join(prompts.user_text(text).split()) if text.strip() else ""
     if typed:
         facts.events.append(Event("user", typed[:EVENT_CHARS]))
 
 
 def facts_from_lines(lines: list[str], home: str) -> Facts:
-    facts = Facts()
+    facts, stamp = Facts(), 0.0
     for line in lines:
         try:
             entry = json.loads(line)
@@ -149,13 +168,14 @@ def facts_from_lines(lines: list[str], home: str) -> Facts:
             continue
         if not isinstance(entry, dict) or entry.get("isSidechain"):
             continue
+        stamp = entry_time(entry) or stamp  # one without a time came after the one before it
         message = entry.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         typed_event(facts, entry, content)
         if isinstance(content, list):
             for item in content:
                 if isinstance(item, dict):
-                    entry_item(facts, entry.get("type"), item, home)
+                    entry_item(facts, entry.get("type"), item, home, stamp)
     facts.assistant = facts.assistant[-ASSISTANT_KEEP:]
     return facts
 

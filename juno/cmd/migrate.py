@@ -1,4 +1,6 @@
 import argparse
+import contextlib
+import itertools
 import os
 import shutil
 import time
@@ -10,7 +12,16 @@ from juno.adapters import fs, migratesteps, protocolio, store, vault
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import common, doctor_vault, init, migratedecisions, migratenotes
 from juno.cmd.common import say
-from juno.core import cardcopies, cardsettle, doctor_handoffs, fold, migrate, vaultfmt
+from juno.core import (
+    cardcopies,
+    cardsettle,
+    doctor_handoffs,
+    fold,
+    migrate,
+    unreadable,
+    vaultfmt,
+)
+from juno.core.errors import Refused
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -37,6 +48,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--notes",
         action="store_true",
         help="archive notes/*.md files that have a frontmatter and no body line",
+    )
+    parser.add_argument(
+        "--empty",
+        action="store_true",
+        help="archive knowledge and topic or repo rule files that have no content line",
     )
     parser.add_argument(
         "--decisions",
@@ -105,7 +121,7 @@ def drop_card_copies(cfg: config.Config, dry_run: bool) -> int:
     for name in view.names("handoffs"):
         rel = f"handoffs/{name}"
         text = view.read(rel)
-        if view.hidden(rel, text):
+        if view.hidden(rel, text) or store.foreign(view.path(rel)):
             hidden.add(rel)
         else:
             texts[rel] = text
@@ -174,6 +190,29 @@ def exact_links(cfg: config.Config, dry_run: bool) -> int:
     return 0
 
 
+def back_up(cfg: config.Config, version: int) -> tuple[str, str]:
+    """(the copy of the vault, "") or ("", why there is none); a partial copy is removed."""
+    root = os.path.join(cfg.state, "backups")
+    fs.ensure_private_dir(root)
+    stem = os.path.join(root, f"migrate-{time.strftime('%Y%m%dT%H%M%S')}")
+    # A second migration in the same second gets its own copy.
+    names = (f"{stem}{f'-{n}' if n else ''}-v{version}" for n in itertools.count())
+    backup = next(name for name in names if not os.path.lexists(name))
+    try:
+        shutil.copytree(cfg.vault, backup, symlinks=True)
+    except OSError as error:
+        for base, folders, _ in os.walk(backup):
+            for folder in folders:
+                with contextlib.suppress(OSError):
+                    os.chmod(os.path.join(base, folder), 0o700)
+        shutil.rmtree(backup, ignore_errors=True)
+        failed = error.args[0] if isinstance(error, shutil.Error) else []
+        paths = [os.path.relpath(str(row[0]), cfg.vault) for row in failed]
+        why = str(failed[0][2]) if failed else str(error)
+        return "", f"{unreadable.describe(paths)} ({why})" if paths else why
+    return backup, ""
+
+
 def run(
     args: argparse.Namespace,
     env: Mapping[str, str],
@@ -187,6 +226,7 @@ def run(
         say(f"Juno: this Juno knows schemas up to {migrate.CODE_SCHEMA_VERSION}")
         return 2
     cfg = config.load(env)
+    previews = migratesteps.previews_for(cfg) if steps is None else {}
     steps = migratesteps.steps_for(cfg) if steps is None else steps
     if getattr(args, "style", False):
         return init.migrate_output_style(cfg, common.settings_path(args, cfg), args.dry_run)
@@ -203,6 +243,8 @@ def run(
         return migratedecisions.move_decisions(cfg, args.dry_run)
     if getattr(args, "notes", False):
         return migratenotes.archive_bodyless(cfg, args.dry_run)
+    if getattr(args, "empty", False):
+        return migratenotes.archive_empty(cfg, args.dry_run)
     current = vault.schema_version(cfg.vault)
     if current is None:
         say("Juno: juno-brain.toml has no schema_version")
@@ -222,12 +264,19 @@ def run(
     for version in wanted:
         say(f"migrate: schema {version} -> {version + 1}" + (" (dry run)" if args.dry_run else ""))
         if args.dry_run:
+            for line in previews[version](cfg.vault) if version in previews else []:
+                say(f"migrate: {line}")
             continue
-        stamp = time.strftime("%Y%m%dT%H%M%S")
-        backup = os.path.join(cfg.state, "backups", f"migrate-{stamp}-v{version}")
-        fs.ensure_private_dir(os.path.dirname(backup))
-        shutil.copytree(cfg.vault, backup, symlinks=True)
-        steps[version](cfg.vault)
+        backup, problem = back_up(cfg, version)
+        if problem:
+            say(f"migrate: no backup, so the vault stays at schema {version}: {problem}")
+            return 1
+        try:
+            steps[version](cfg.vault)
+        except (OSError, Refused) as error:
+            say(f"migrate: stopped; the vault stays at schema {version}: {error}")
+            say(f"migrate: the files as they were are in {backup}; run juno migrate again")
+            return 1
         text = (fs.read_bytes(toml_path) or b"").decode("utf-8")
         fs.atomic_write(toml_path, migrate.write_schema(text, version + 1).encode("utf-8"))
         say(f"migrate: now at schema {version + 1} (backup {backup})")

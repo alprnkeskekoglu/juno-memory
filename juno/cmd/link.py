@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import gate, store
 from juno.cmd import gateio, linkargs, write
 from juno.core import linkline
 from juno.core.errors import CONFLICT, MISSING, USAGE, Refused
@@ -23,21 +23,20 @@ def check_ref(ref: str) -> None:
 
 
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
-    check_ref(args.ref)
+    ref = store.spelled(cfg, args.ref)
+    check_ref(ref)
     if not args.link:
         raise Refused('link needs at least one --link "<target>:<reason>"', USAGE)
     seg = write.guard(cfg)
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
     specs, canon = linkargs.prepare(cfg, args.link)
-    if any(canon(target) == args.ref for target, _ in specs):
+    if any(canon(target) == ref for target, _ in specs):
         raise Refused("a file cannot link to itself", CONFLICT)
     with write.locked(cfg):
-        old = gate.read(cfg, args.ref)
+        old = gate.read(cfg, ref)
         if not old:
-            raise Refused(f"{args.ref} does not exist (link adds to an existing file)", MISSING)
-        res = gate.commit(
-            cfg, seg, "link", args.ref, linkline.with_links(old, specs, canon), evidence
-        )
+            raise Refused(f"{ref} does not exist (link adds to an existing file)", MISSING)
+        res = gate.commit(cfg, seg, "link", ref, linkline.with_links(old, specs, canon), evidence)
     return gateio.report(res, "links written to")
 
 

@@ -1,6 +1,9 @@
 """`juno rule add` refuses a rule that restates one of the same file in other words (#86), and
 `juno rule change` rewords a rule in place. Kept apart from tests/test_rule_cli.py."""
 
+import json
+import shlex
+
 from juno.adapters import queues
 from tests.support.write import WriteCase
 
@@ -145,3 +148,46 @@ class NearDuplicate(WriteCase):
         self.assertIn(f"rule candidate {cand} not added: rule 1 of rules/global.md", out)
         self.assertEqual(self.rules(), [LINE.format(OLD)])
         self.assertEqual(self.queue_status(queues.RULES), {cand: "accepted"})
+        self.assertIn(shlex.quote(NEW), out)  # the text is in the command that adds it anyway
+
+    def test_distinct_never_adds_the_opposite_of_a_rule(self) -> None:
+        never = "Never talk with the user in Turkish everywhere they read it."
+        for flag in ((), ("--distinct",)):
+            code, out = self.juno(
+                "rule", "add", *flag, "--scope", "global", "--quote", QUOTE, never
+            )
+            self.assertEqual(code, 2, out)
+            self.assertIn("reverses rule 1", out)
+            self.assertNotIn("rule add --distinct", out)
+            self.assertIn(f" 1 {shlex.quote(never)}`", out)  # the text is in the command
+        self.assertEqual(len(self.rules()), 1)
+
+    def test_a_refused_change_does_not_offer_a_third_rule(self) -> None:
+        self.put(
+            "rules/global.md",
+            f"# Rules: global\n\n{LINE.format(OTHER)}\n{LINE.format(OLD)}\n",
+        )
+        code, out = self.juno("rule", "change", "--scope", "global", "--quote", QUOTE, "1", NEW)
+        self.assertEqual(code, 2, out)
+        self.assertIn("remove rule 1 with `juno rule remove` and run `juno rule add", out)
+
+    def test_the_refusal_names_the_way_to_add_the_rule_beside_the_one_like_it(self) -> None:
+        def duplicates() -> list[str]:
+            _, out = self.juno("doctor", "--json", *self.sb.install_args())
+            return [
+                c["detail"] for c in json.loads(out)["checks"] if c["name"] == "rules duplicates"
+            ]
+
+        before = self.rules()
+        code, out = self.add(NEW)
+        self.assertEqual(code, 2, out)
+        command = out.split("if both rules hold, run `juno ")[1].split("`")[0]
+        self.assertIn("rule add --distinct --scope global", command)
+        code, out = self.juno(*shlex.split(command.replace("<your words>", QUOTE)))
+        self.assertEqual(code, 0, out)
+        self.assertEqual([len(self.rules()), self.rules()[:1]], [2, before])
+        self.assertIn(f" · {NEW} · ", self.rules()[1])
+        self.assertEqual(duplicates(), [])
+        code, out = self.juno("undo", out.split("(write ")[1].split(";")[0])
+        self.assertEqual((code, self.rules()), (0, before), out)
+        self.assertEqual(self.get(".duplicate-ack.jsonl").strip(), "")

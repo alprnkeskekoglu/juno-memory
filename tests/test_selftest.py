@@ -172,9 +172,9 @@ class Run(SelftestCase):
             "control": False,
             "sentence": "needle",
         }
-        self.assertEqual(selftest.score(row, hits, 31)["sentence"], "cut_by_budget")
-        self.assertEqual(selftest.score(row, hits, 41)["sentence"], "found")
-        self.assertEqual(selftest.score(row, hits, None)["sentence"], "found")
+        for budget, state in ((31, "cut_by_budget"), (41, "found"), (None, "found")):
+            res = selftest.score(row, hits, limit=5, budget=budget)
+            self.assertEqual(res["sentence"], state)
 
     def test_controls(self) -> None:
         self.add("qqqnothingmatches", "--control")
@@ -230,13 +230,23 @@ class Run(SelftestCase):
         self.assertIn("hit@1 1/1", out)
         self.assertIn("sentences: found 1", out)
         report = self.run_json()
-        self.assertEqual(set(report), {"limit", "budget", "results", "summary"})
+        self.assertEqual(set(report), {"limit", "budget", "results", "summary", "last_run"})
         self.assertEqual(
             set(report["results"][0]),
             {"id", "question", "expect", "control", "returned", "rank", "hit1", "hitk",
-             "sentence", "passed"},
+             "sentence", "passed", "invalid", "gone"},
         )  # fmt: skip
         self.assertIn("wilson_lower_hit_at_k", report["summary"])
+
+    def test_a_miss_that_was_held_back_as_weak_says_so(self) -> None:
+        text = "how do we feed the zebra giraffe umbrella volcano marmalade"
+        self.add(text, "--expect", "notes/alpha.md")
+        self.add("unicorn", "--expect", "notes/alpha.md")
+        out = self.st("run")[1]
+        self.assertEqual(out.count("(held back as a weak match)"), 1, out)
+        weak, plain = self.run_json()["results"]
+        self.assertEqual((weak["rank"], weak["weak"]), (None, True))
+        self.assertNotIn("weak", plain)
 
     def test_no_questions(self) -> None:
         self.assertEqual(self.st("run"), (0, "no questions\n"))

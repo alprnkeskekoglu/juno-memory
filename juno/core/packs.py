@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from juno import config
-from juno.core import cardcopies, fold, owners, taskdigest, taskfile, vaultfmt
+from juno.core import cardcopies, fold, mdscan, owners, taskdigest, taskfile, vaultfmt
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize, trim
 from juno.core.trim import Ranking, trim_body, trim_pack
 from juno.core.view import VaultView
@@ -124,7 +124,8 @@ def decision_lines(view: VaultView, src: dict[str, Any], doc: str) -> list[str]:
         text = view.read(rel)
         if text and not view.hidden(rel, text):
             legacy.append(vaultfmt.decision_current(text))
-    return owners.merged_decisions(vaultfmt.section(doc, "Decisions"), *legacy)
+    lines = owners.merged_decisions(vaultfmt.section(doc, "Decisions"), *legacy)
+    return mdscan.rows(mdscan.shown("\n".join(lines)))
 
 
 def visible_rules(view: VaultView, rel: str) -> list[str]:
@@ -206,7 +207,7 @@ def render_pack(
     blocks: list[tuple[str, str]] = [(f"Decisions · {decisions_title}", current)]
     digests = taskdigest.blocks(doc, doc_title) if kind == "ticket" else []
     blocks += digests
-    blocks += [(f"{n} · {doc_title}", vaultfmt.section(doc, n)) for n in head]
+    blocks += [(f"{n} · {doc_title}", mdscan.shown(vaultfmt.section(doc, n))) for n in head]
     mentioned = sorted(
         (c for c in cards if c["body"] not in shown and vaultfmt.card_mentions(c, kind, key)),
         key=lambda c: not vaultfmt.card_owned(c, kind, key),
@@ -219,7 +220,7 @@ def render_pack(
         if seg and plan.show:
             nexts = [(f"Next · {seg}", plan.stored[seg])]
     blocks += [("Card · " + c["path"], c["body"]) for c in mentioned]
-    blocks += [(f"{n} · {doc_title}", vaultfmt.section(doc, n)) for n in tail]
+    blocks += [(f"{n} · {doc_title}", mdscan.shown(vaultfmt.section(doc, n))) for n in tail]
     if kind == "ticket" and not vaultfmt.parse_frontmatter(doc)[0].get("title"):
         blocks.append(("Task file · " + src["doc"], missing_task_hint(key)))
     blocks = [(title, neutralize(body)) for title, body in blocks if body]
@@ -264,7 +265,7 @@ def holds_nothing(doc: str) -> bool:
     """A task file with no title and no line under any heading (what an empty move left)."""
     fields, body = vaultfmt.parse_frontmatter(doc)
     return not fields.get("title") and not any(
-        x.strip() and not x.lstrip().startswith("#") for x in body.splitlines()
+        x.strip() and not x.lstrip().startswith("#") for x in mdscan.rows(body)
     )
 
 

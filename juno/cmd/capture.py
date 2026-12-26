@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import forgotten, gate
 from juno.cmd import gateio, write
 from juno.core import writegate
 
@@ -19,9 +19,10 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     line = f"- {text} · {seg.seg8} · {write.today()}"
     with write.locked(cfg):
         old = gate.read(cfg, REL)
-        new, _ = writegate.add_item(old, line, write.preset(cfg), base="# Inbox\n\n")
+        new, _ = writegate.add_item(old, line, write.preset(cfg), base="# Inbox\n\n", flat=True)
         res = gate.commit(cfg, seg, "capture", REL, new, f"segment {seg.seg8}")
-    return gateio.report(res, "captured in")
+        gone = forgotten.replaced(cfg, seg, res, old, new, f"segment {seg.seg8}")
+    return gateio.report(res, "captured in", gone)
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:

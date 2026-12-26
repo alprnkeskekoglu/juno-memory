@@ -1,7 +1,19 @@
 """The shape of a trigger: a plain word says little alone (#36, #73, #80)."""
 
+import re
+
 PROCEDURE_PREFIX = "procedure-"
 KNOWLEDGE_PREFIX = "knowledge-"
+_patterns: dict[str, re.Pattern[str]] = {}
+
+
+def pattern(trigger: str) -> re.Pattern[str]:
+    compiled = _patterns.get(trigger)
+    if compiled is None:
+        left = r"(?<![^\W_])" if trigger[0].isalnum() else ""
+        right = r"(?![^\W_])" if trigger[-1].isalnum() else ""
+        compiled = _patterns[trigger] = re.compile(left + re.escape(trigger) + right)
+    return compiled
 
 
 def plain(trigger: str) -> bool:

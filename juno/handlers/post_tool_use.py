@@ -7,6 +7,7 @@ from juno.adapters import (
     agentcalls,
     armsio,
     asklog,
+    bashwork,
     ledgerio,
     repos,
     status,
@@ -43,9 +44,7 @@ def tool_paths(cfg: config.Config, tool: object, tool_in: dict[str, Any], cwd: s
     return found
 
 
-def mark_write(
-    cfg: config.Config, rec: Record, real: str, found: dict[str, str | None], sid: object
-) -> None:
+def mark_write(cfg: config.Config, rec: Record, real: str, sid: object) -> None:
     parts = store.vault_rel(cfg, real)
     if parts is not None:
         if (
@@ -60,9 +59,8 @@ def mark_write(
                 rec["card"] = "handoffs/" + parts[1]
         return
     hit = repos.detect_repo(cfg, real)
-    if hit:
-        ticket = found[hit[0]] if hit[0] in found else repos.repo_ticket(cfg, hit[1])
-        rec["edits"] = [[hit[0], ticket]]
+    if hit:  # the ticket of the checkout that holds the file, which may be a worktree of cwd's repo
+        rec["edits"] = [[hit[0], repos.repo_ticket(cfg, hit[1])]]
 
 
 def tool_record(
@@ -77,7 +75,7 @@ def tool_record(
     rec["repos"] = [[repo, ticket] for repo, ticket in found.items()]
     target = toolrec.write_target(tool_in) if tool in toolrec.WRITE_TOOLS else None
     if target:
-        mark_write(cfg, rec, store.resolve(target, cwd), found, payload.get("session_id"))
+        mark_write(cfg, rec, store.resolve(target, cwd), payload.get("session_id"))
     if not rec["agent"] and isinstance(tool, str) and tool.startswith("mcp__"):
         keys = toolrec.tool_ticket_keys(
             tool, tool_in, payload.get("tool_response"), repos.tickets_from(cfg)
@@ -87,11 +85,12 @@ def tool_record(
     if tool == "Bash":
         response = payload.get("tool_response")
         stdout = response.get("stdout") if isinstance(response, dict) else ""
-        command = tool_in.get("command")
-        if toolrec.is_boundary(
-            command if isinstance(command, str) else "", stdout if isinstance(stdout, str) else ""
-        ):
+        raw = tool_in.get("command")
+        command = raw if isinstance(raw, str) else ""
+        if toolrec.is_boundary(command, stdout if isinstance(stdout, str) else ""):
             rec["boundary"] = True
+            rec["commits"] = []
+        rec |= bashwork.work_rows(cfg, command, cwd)
     return rec, found
 
 
@@ -123,12 +122,16 @@ def record_answers(cfg: config.Config, seg: Segment, payload: dict[str, Any]) ->
     tid = str(payload.get("tool_use_id") or "")[:64]
     if not tid or not seg.ask_clean(tid):
         return
-    texts = toolrec.chosen_texts(tool_input(payload), payload.get("tool_response"))
-    for k, text in enumerate(texts):
-        for i, piece in enumerate(chunks(text)):
-            ledgerio.record(
-                cfg, seg, {"ev": "answer", "tid": tid, "k": k, "part": i, "text": piece}
-            )
+    asked = toolrec.asked(tool_input(payload), payload.get("tool_response"))
+    for q, text, cut in asked:
+        about: Record = {"ev": "asked", "tid": tid, "q": q, "text": chunks(text)[0]}
+        ledgerio.record(cfg, seg, {**about, "cut": True} if cut else about)
+    texts = toolrec.chosen(tool_input(payload), payload.get("tool_response"))
+    for k, one in enumerate(texts):
+        for i, piece in enumerate(chunks(one.text)):
+            rec: Record = {"ev": "answer", "tid": tid, "k": k, "part": i, "text": piece}
+            rec |= {"q": one.question} if one.question else {}
+            ledgerio.record(cfg, seg, {**rec, "label": True} if one.label else rec)
     rows = toolrec.ask_rows(tool_input(payload), payload.get("tool_response"))
     with contextlib.suppress(OSError):
         running = armsio.arms_for(cfg, seg.sid)
@@ -137,10 +140,15 @@ def record_answers(cfg: config.Config, seg: Segment, payload: dict[str, Any]) ->
         asklog.append(cfg.state, seg.sid, tid, rows)
 
 
+def called_skill(tool: object, tool_in: dict[str, Any]) -> str:
+    """The name of the skill a Skill call loaded, or `""`."""
+    raw = tool_in.get("skill") or tool_in.get("command") if tool == "Skill" else ""
+    return prompts.skill_name(raw)
+
+
 def skill_slug(tool: object, tool_in: dict[str, Any]) -> str:
     """The procedure behind a `juno-<slug>` skill the model invoked, or `""`."""
-    name = str(tool_in.get("skill") or tool_in.get("command") or "") if tool == "Skill" else ""
-    name = name.strip().lstrip("/").rsplit(":", 1)[-1]
+    name = called_skill(tool, tool_in).rsplit(":", 1)[-1]
     return prompts.invoked_skill("/" + name) if name.startswith("juno-") else ""
 
 
@@ -158,6 +166,10 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
     if not seg.private and touches_private_file(cfg, tool, tool_in, cwd):
         ledgerio.record(cfg, seg, {"ev": "private", "why": "visibility"})
     voiceio.collect(cfg, seg, payload, tool, tool_in)
+    skill = called_skill(tool, tool_in)
+    if skill:
+        call: Record = {"ev": "skill", "name": skill, "by": "model", "turn": seg.turns}
+        ledgerio.record(cfg, seg, call | ({"agent": True} if payload.get("agent_id") else {}))
     if payload.get("agent_id"):
         return None
     slug = skill_slug(tool, tool_in)
@@ -167,11 +179,12 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
         record_answers(cfg, seg, payload)
     view = DiskVault(cfg)
     last_prompt = next(reversed(seg.prompts.values()), "")
+    worked = dict([*rec.get("edits", []), *rec.get("commits", []), *rec.get("changes", [])])
     text = delivery.deliver_packs(
         cfg,
         view,
         seg,
-        packs.wanted_for(found),
+        packs.wanted_for(seg.attributed({**found, **worked})),
         cfg.get_int("caps", "hook_output_chars"),
         rank.query_text(last_prompt, tool_in, cwd),
     )

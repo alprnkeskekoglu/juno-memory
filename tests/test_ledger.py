@@ -51,7 +51,7 @@ class Routing(unittest.TestCase):
         s.apply({"ev": "tool", "edits": [["c", "ABC-2"]]})
         target = routing.handoff_targets(s)[0]
         self.assertEqual((target["path"], target["key"]), ("handoffs/ABC-2.md", "ABC-2"))
-        self.assertEqual(target["tickets"], ["ABC-1", "ABC-2"])
+        self.assertEqual(target["tickets"], ["ABC-2"])  # ABC-1 was only read (#118)
 
     def test_card_without_ticket_goes_to_its_own_repos_once(self) -> None:
         s = seg()
@@ -81,7 +81,7 @@ class Routing(unittest.TestCase):
             s.apply({"ev": "tool", "agent": True, "repos": [["billing-api", "ABC-666666"]]})
         target = routing.handoff_targets(s)[0]
         self.assertEqual((target["path"], target["key"]), ("handoffs/ABC-222222.md", "ABC-222222"))
-        self.assertEqual(target["tickets"], ["ABC-222222", "ABC-666666"])
+        self.assertEqual(target["tickets"], ["ABC-222222"])
 
     def test_main_session_edit_beats_typed_ticket(self) -> None:
         s = seg()
@@ -91,14 +91,15 @@ class Routing(unittest.TestCase):
         )
         self.assertEqual(routing.handoff_targets(s)[0]["key"], "ABC-2")
 
-    def test_start_and_main_hits_rank_below_typed_and_above_agent(self) -> None:
+    def test_tracker_calls_and_commits_rank_below_typed_and_branch_names_never_count(self) -> None:
         s = seg()
         for _ in range(5):
-            s.apply({"ev": "tool", "agent": True, "repos": [["a", "ABC-3"]]})
+            s.apply({"ev": "tool", "agent": False, "repos": [["a", "ABC-3"]]})
+        s.apply({"ev": "start", "cwd": "/x", "repos": [["a", "ABC-3"]]})
         self.assertEqual([t["path"] for t in routing.handoff_targets(s)], ["handoffs/a.md"])
-        s.apply({"ev": "tool", "agent": False, "repos": [["b", "ABC-4"]]})
+        s.apply({"ev": "tool", "agent": False, "keys": ["ABC-4"]})
         self.assertEqual(routing.handoff_targets(s)[0]["key"], "ABC-4")
-        s.apply({"ev": "start", "cwd": "/x", "repos": [["c", "ABC-5"]]})
+        s.apply({"ev": "tool", "agent": False, "commits": [["c", "ABC-5"]]})
         self.assertEqual(routing.handoff_targets(s)[0]["key"], "ABC-5")
         s.apply(prompt("p1", "ABC-6", ["ABC-6"]))
         self.assertEqual(routing.handoff_targets(s)[0]["key"], "ABC-5")
@@ -118,7 +119,7 @@ class Routing(unittest.TestCase):
             ("p4", "ABC-555555"),
         ):
             s.apply(prompt(pid, f"what about {ticket}?", [ticket], cmd_tickets=[]))
-        s.apply({"ev": "tool", "agent": True, "repos": [["billing-api", "ABC-666666"]]})
+        s.apply({"ev": "tool", "agent": True, "repos": [["billing-api", "ABC-777777"]]})
         return s
 
     def test_mentioned_tickets_never_pick_the_target(self) -> None:
@@ -136,8 +137,8 @@ class Routing(unittest.TestCase):
     def test_each_corroboration_qualifies_a_typed_ticket(self) -> None:
         signals = {
             "edit": {"ev": "tool", "agent": False, "edits": [["r", "ABC-9"]]},
-            "main": {"ev": "tool", "agent": False, "repos": [["r", "ABC-9"]]},
-            "start": {"ev": "start", "cwd": "/x", "repos": [["r", "ABC-9"]]},
+            "commit": {"ev": "tool", "agent": False, "commits": [["r", "ABC-9"]]},
+            "tracker": {"ev": "tool", "agent": False, "keys": ["ABC-9"]},
             "command": prompt("c", "/maestro:plan ABC-9", ["ABC-9"], cmd_tickets=["ABC-9"]),
         }
         for name, rec in signals.items():
@@ -201,7 +202,7 @@ class Routing(unittest.TestCase):
 
     def test_card_targets_follow_the_written_card(self) -> None:
         s = seg()
-        s.apply({"ev": "start", "cwd": "/x", "repos": [["r", "ABC-1"]]})
+        s.apply({"ev": "tool", "agent": False, "edits": [["r", "ABC-1"]]})
         self.assertEqual([t["path"] for t in routing.card_targets(s)], ["handoffs/ABC-1.md"])
         s.apply({"ev": "tool", "card": "handoffs/juno.md"})
         self.assertEqual([t["path"] for t in routing.card_targets(s)], ["handoffs/juno.md"])
@@ -212,7 +213,7 @@ class Routing(unittest.TestCase):
 
     def test_agent_hits_do_not_move_current_repo_or_ticket(self) -> None:
         s = seg()
-        s.apply({"ev": "tool", "agent": False, "repos": [["billing-api", "ABC-111111"]]})
+        s.apply({"ev": "tool", "agent": False, "edits": [["billing-api", "ABC-111111"]]})
         s.apply({"ev": "tool", "agent": True, "repos": [["infra-charts", "ABC-555555"]]})
         self.assertEqual((s.last_repo, s.current_ticket()), ("billing-api", "ABC-111111"))
         only = seg()
@@ -294,7 +295,7 @@ class SegmentState(unittest.TestCase):
     def test_start_event_sets_cwd_and_transcript(self) -> None:
         s = seg()
         s.apply({"ev": "start", "cwd": "/a", "transcript": "/t.jsonl", "repos": [["r", "ABC-1"]]})
-        self.assertEqual((s.cwd, s.transcript, s.repos), ("/a", "/t.jsonl", {"r": "ABC-1"}))
+        self.assertEqual((s.cwd, s.transcript, s.repos), ("/a", "/t.jsonl", {"r": None}))
 
     def test_unknown_events_are_ignored(self) -> None:
         s = seg()

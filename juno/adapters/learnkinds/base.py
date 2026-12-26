@@ -4,9 +4,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import gate, store
+from juno.adapters import forgotten, gate, store
 from juno.core.glossarylearn import Search
 from juno.core.ledger import Segment
+from juno.core.ownruns import Ran
+from juno.core.skillcover import Skill
 
 STATE_TAIL = 9
 EVIDENCE = "engine: card run"
@@ -25,7 +27,11 @@ class Ctx:
     turns_total: int = 0
     run: str = ""
     commands: list[tuple[str, bool]] = field(default_factory=list)  # (Bash command, failed)
+    ran: list[Ran] = field(default_factory=list)  # the same with time and whose rows they are
+    failures: list[tuple[str, str]] = field(default_factory=list)  # (command as typed, output)
     searches: list[Search] = field(default_factory=list)  # vault searches with their hits
+    skills: list[Skill] = field(default_factory=list)  # the installed ones, for a new procedure
+    flow: Any = None  # what `procgate.judge` found, for its `settle`
 
     def extra(self) -> dict[str, object]:
         return {"actor": ACTOR, "run": self.run}
@@ -42,8 +48,13 @@ class Placed:
     notes: tuple[Any, ...] = ()
 
 
-def commit(ctx: Ctx, placed: Placed, evidence: str = EVIDENCE) -> gate.Result:
-    return gate.commit(
+def commit(
+    ctx: Ctx, placed: Placed, evidence: str = EVIDENCE, replaces: bool = False
+) -> gate.Result:
+    """`replaces`: the write may put a line in the place of another; the archive keeps what the
+    old one said and the run row names it."""
+    before = gate.read(ctx.cfg, placed.rel) if replaces else ""
+    res = gate.commit(
         ctx.cfg,
         ctx.seg,
         placed.verb,
@@ -54,6 +65,12 @@ def commit(ctx: Ctx, placed: Placed, evidence: str = EVIDENCE) -> gate.Result:
         engine=True,
         run_cap=False,
     )
+    if replaces:
+        after = gate.read(ctx.cfg, placed.rel)
+        gone = forgotten.replaced(ctx.cfg, ctx.seg, res, before, after, evidence, ctx.extra(), True)
+        if gone:
+            ctx.result.setdefault("replaced", []).extend(gone)
+    return res
 
 
 def today() -> str:

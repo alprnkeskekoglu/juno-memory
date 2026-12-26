@@ -2,6 +2,7 @@ from juno.adapters.learnkinds import (
     backlog,
     glossary,
     greetings,
+    judgements,
     keys,
     knowledge,
     next,
@@ -28,5 +29,6 @@ KINDS = (
     next,
     greetings,
     glossary,
+    judgements,
 )
 KEYS = tuple(kind.KEY for kind in KINDS)

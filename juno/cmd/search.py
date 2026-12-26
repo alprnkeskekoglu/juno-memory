@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import glossaryio, index, indexquery
+from juno.adapters import index, retrieve
 from juno.core import search as core
 
 
@@ -21,6 +21,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--since", metavar="YYYY-MM-DD", help="only passages dated on or after")
     parser.add_argument("--until", metavar="YYYY-MM-DD", help="only passages dated on or before")
     parser.add_argument("--archive", action="store_true", help="include archive/ (flagged)")
+    parser.add_argument(
+        "--weak", action="store_true", help="also list the weak matches that were held back"
+    )
     parser.add_argument("--json", action="store_true")
 
 
@@ -31,6 +34,7 @@ def render(
     unmatched: list[str] | None = None,
     english: dict[str, list[str]] | None = None,
     synonyms: dict[str, list[str]] | None = None,
+    empty: list[str] | None = None,
 ) -> str:
     lines = []
     for word, terms in (english or {}).items():
@@ -55,7 +59,18 @@ def render(
         lines.append("unmatched: " + ", ".join(unmatched))
     if not hits:
         lines.append("no results")
+    elif empty:
+        lines.append("no results for: " + ", ".join(f'"{q}"' for q in empty))
     return "\n".join(lines)
+
+
+def weak_text(weak: list[dict[str, Any]], show: bool) -> str:
+    """What was held back, never as results: a count, or with `--weak` the places alone."""
+    count = "1 weak match" if len(weak) == 1 else f"{len(weak)} weak matches"
+    if not show:
+        return f"({count} held back: too few of the words asked; --weak lists them)"
+    places = [f"  {h['relpath']} · {h['heading'] or '-'} · {h['day']}" for h in weak]
+    return "\n".join([f"{count}, too few of the words asked, no answer by themselves:", *places])
 
 
 MERGED_MAX = core.MERGED_MAX
@@ -99,52 +114,18 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         sys.stderr.write(
             f"Juno: could not read {shown}{more}; results there come from the last index\n"
         )
-    corrections: dict[str, list[str]] = {}
-    stems: dict[str, list[str]] = {}
-    english: dict[str, list[str]] = {}
-    synonyms: dict[str, list[str]] = {}
-    unmatched: list[str] = []
-    per_query: list[list[dict[str, Any]]] = []
-    empty: list[str] = []
-    preset = cfg.get_str("language", "preset")
-    common: dict[str, Any] = {
-        "repo": args.repo,
-        "ticket": args.ticket,
-        "limit": args.limit,
-        "spread": True,
-        "archive": args.archive,
-        "preset": preset,
-        "ticket_files": bool(cfg.get_list("jira", "prefixes")),
-        "keys_weight": cfg.get_float("keys", "weight"),
-        "since": args.since,
-        "until": args.until,
-    }
-    groups = glossaryio.load(cfg)
-    for query in args.query:
-        found = indexquery.search(
-            db,
-            query,
-            corrections=corrections,
-            stems=stems,
-            unmatched=unmatched if len(args.query) == 1 else [],
-            **common,
-        )
-        per_query.append(found)
-        if not found:
-            empty.append(query)
-        extra = indexquery.glossary_wording(query, preset, english)
-        if extra and extra not in args.query:
-            per_query.append(indexquery.search(db, extra, **common))
-        more = indexquery.synonym_wording(query, preset, groups, synonyms, extra)
-        if more and more not in args.query:
-            per_query.append(indexquery.search(db, more, any_term=True, **common))
-    if english:
-        translated = tuple(core.fold_text(w, preset).casefold() for k in english for w in k.split())
-        unmatched = [t for t in unmatched if not t.casefold().startswith(translated)]
-    if synonyms:
-        covered = {t.casefold() for k in synonyms for t in core.query_tokens(k, preset)}
-        unmatched = [t for t in unmatched if t.casefold() not in covered]
-    hits = merge(per_query, args.limit)
+    found = retrieve.ask(
+        cfg,
+        db,
+        args.query,
+        args.limit,
+        repo=args.repo,
+        ticket=args.ticket,
+        archive=args.archive,
+        since=args.since,
+        until=args.until,
+    )
+    hits, corrections, stems, english, synonyms, unmatched, empty, weak = found
     if args.json:
         queries = args.query[0] if len(args.query) == 1 else args.query
         data: dict[str, Any] = {"query": queries, "results": hits, "index": stats}
@@ -158,10 +139,15 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             data["synonyms"] = synonyms
         if unmatched and hits:
             data["unmatched"] = unmatched
+        if weak:
+            data["weak"] = len(weak)
+            if args.weak:
+                data["weak_matches"] = [
+                    {k: h[k] for k in ("relpath", "heading", "day")} for h in weak
+                ]
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
-        text = render(hits, corrections, stems, unmatched, english, synonyms)
-        if hits and empty and len(args.query) > 1:
-            text += "\nno results for: " + ", ".join(f'"{q}"' for q in empty)
-        print(text)
+        several = empty if len(args.query) > 1 else None
+        text = render(hits, corrections, stems, unmatched, english, synonyms, several)
+        print(text + ("\n" + weak_text(weak, args.weak) if weak else ""))
     return 0

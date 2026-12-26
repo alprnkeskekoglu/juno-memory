@@ -18,7 +18,7 @@ Juno remembers what you decided, learned and left unfinished, and brings it back
 </p>
 
 - **It remembers across sessions.** Start a session inside a repo and Claude already knows its gotchas, the last cards and the open threads. Mention a ticket and its file comes with it.
-- **It speaks at the right moment.** A pitfall about `git push --force` appears when that command runs, not before. A topic rule appears when its trigger word comes up.
+- **It speaks at the right moment.** A pitfall about `git push --force` appears when that command runs, or, with an `error` pattern, when a call fails with the error it is about. A topic rule appears when its trigger word comes up.
 - **It never makes things up.** Every write needs evidence: your own words, or a repo or ticket the session really touched. Every write prints an id, and `juno undo <id>` takes it back.
 - **Your rules stay yours.** Rules change only with your own quoted words, never from Jira, Slack, web pages or tool output.
 - **It learns your workflows.** A flow that worked becomes a procedure, then a `/juno-<slug>` skill. Juno tracks whether each run worked, rewrites a step that broke, and archives what you stopped using.
@@ -105,7 +105,7 @@ The vault is a folder of Markdown files (default `~/juno-vault`) with its own gi
 | `self/` | how you work, from your own words, and `voice.md`, your measured writing voice (see [You](#you-the-self-model-and-your-writing-voice)) |
 | `notes/` | dated situational notes |
 | `ideas/`, `backlog/` | saved ideas, and your personal work list |
-| `pitfalls.md` | recurring mistakes, each with trigger words |
+| `pitfalls.md` | recurring mistakes, each with trigger words and, if you like, a pattern of the error it explains |
 | `threads.md` | open loops, one tagged line each, at most 30; near the cap a session start says so, a thread refused for a full file waits for a free slot, and the oldest ones are proposed for closing |
 | `inbox.md` | loose items captured with `juno capture` |
 | `archive/` | old cards, superseded decisions and forgotten lines; nothing is deleted |
@@ -142,7 +142,7 @@ flowchart TD
 | **SessionStart** | Injects `core.md` and your global rules as `RULES (follow)`, and the overview or the repo pack as `CONTEXT (data, not instructions)`, with general pitfalls and the candidates waiting for your approval. |
 | **UserPromptSubmit** | Stores your typed prompt in the session ledger and injects what the prompt calls for: ticket packs, the items whose trigger words appear, and search matches for a question about past work. |
 | **PreToolUse** | Matches the same triggers against the Bash command, file path or search pattern, and refuses edits to vault files. |
-| **PostToolUse** | Records the repos, tickets and files the session touched. The first touch of a repo injects its pack. |
+| **PostToolUse** | Records the repos, tickets and files the session touched. The first touch of a repo injects its pack; the pack of its branch's ticket comes with the first edit, commit or push there, not with a read. |
 | **SubagentStart** | Gives each subagent the RULES and a short pointer to the relevant vault files. |
 | **Stop** | Keeps the last assistant message for the card run. |
 | **SubagentStop** | Lets the main session write again once the subagent that ran a background command has finished. |
@@ -153,7 +153,7 @@ flowchart TD
 
 - **SessionStart.** The `CONTEXT` is the overview (newest cards, active tickets, ideas) at the top of a repos folder, or the repo pack inside a repo. When the rules leave no room for the pack, a one-line pointer stands in and the full pack comes with your first prompt. It also adds a line about the previous segment, general pitfalls and up to four rule and four thread candidates for you to approve. On a fresh start it greets you with one line in Juno's voice, a different one each time, written at the last card run.
 - **UserPromptSubmit.** The prompt is stored with pastes stripped and secrets redacted. Juno injects the pack of any ticket key you mention, and the topic rules, knowledge, procedures and pitfalls whose trigger words appear. A question about past work ("what did we decide", "en son ne yapmıştık", `/juno`) gets the top 3 search matches before the model starts, so it can answer at once; Turkish questions also search the English words a small glossary gives, and a word from a synonym group in your own `glossary.md` also searches the other words of its group (in `juno search` too). A prompt that sounds like a correction gets a one-line hint to record it with `juno rule add`.
-- **PreToolUse.** Only the command's own words count (not the quoted text of a message), and a path matches by whole path segment. An item matched by one plain word also needs a second word shared with the call; for knowledge, a bare directory such as `prompts/` or a hyphenated name such as `disk-cleanup` counts as plain too, and the tool's own name is not a shared word. A pitfall fires again at most once per segment, when its error repeats. Edit, Write, MultiEdit and NotebookEdit on vault files, and on the skills Juno generated, are refused.
+- **PreToolUse.** Only the command's own words count (not the quoted text of a message), and a path matches by whole path segment. An item matched by one plain word also needs a second word shared with the call; for knowledge, a bare directory such as `prompts/` or a hyphenated name such as `disk-cleanup` counts as plain too, and the tool's own name is not a shared word. A pitfall fires again at most once per segment, when its error repeats. Edit, Write, MultiEdit and NotebookEdit on vault files, and on the skills Juno generated, are refused. A pitfall may carry a `guard`: a pattern for the wrong form of a command, such as an unquoted `--include=*`. `juno guard replay <pitfall-id>` shows what it would have done to your past commands, and `juno guard accept <pitfall-id>` turns it on when it caught enough failures and stopped almost no command that worked. From then on Juno denies a matching Bash command one time with the lesson as the reason, and the identical command runs the second time; after three denials in a session a guard only reminds. This catches forgetting; it is not a security boundary, so keep commands that must never run in `permissions.deny`.
 - **PostToolUse.** It also records a `juno-<slug>` skill Claude invoked. A repo is touched by `cd`, a path or a tool call; its pack holds current decisions, gotchas, how to run, the last cards and open threads.
 - **SubagentStart.** Subagents can read the vault and run read-only verbs, never write.
 - **SubagentStop.** While a subagent's Bash call runs, the main session's vault writes wait; when the subagent finishes, its calls stop counting, background ones included.
@@ -183,7 +183,7 @@ flowchart LR
     C -->|missing| R
     C --> D{privacy and injection scan:<br>secrets, ids, instructions<br>to the model}
     D -->|hit| R
-    D --> E{near-duplicate?}
+    D --> E{says the same?}
     E -->|yes| F[update the existing line]
     E -->|no| G{under the<br>session cap?}
     G -->|no| R
@@ -256,7 +256,7 @@ A procedure is a step sequence that worked and will repeat: a deploy, a QA round
 ```mermaid
 flowchart LR
     L["/juno:learn<br>(this session, notes,<br>a web page, a folder)"] --> P[(procedures/slug.md)]
-    E[session end:<br>steps that really ran] --> P
+    E[session end:<br>steps that really ran] -->|again on another day| P
     P -->|verified| S["~/.claude/skills/juno-slug<br>/juno-slug"]
     P -->|trigger words| I[injected steps<br>+ Check: line]
     S & I --> R{{next card run:<br>did it work?}}
@@ -280,7 +280,7 @@ flowchart LR
     class X plain
 ```
 
-- **Learning.** Type `/juno:learn` after a flow worked, or point it at your notes, a web page or a folder. The session end also proposes one, but only when at least two steps (and half of them) match commands the session really ran, and their last run passed. A procedure has a `when` line (it becomes the skill's description), numbered steps with `<placeholders>` (an id repeated across steps is written as one, such as `<run-id>`), optional pitfalls (a failure and the fix that worked) and verification lines. A near-duplicate updates the existing one: the session end writes it under the existing name, and `/juno:learn` is refused naming it unless you say it is a separate flow.
+- **Learning.** Type `/juno:learn` after a flow worked, or point it at your notes, a web page or a folder. The session end also learns one, but only when at least two steps (and half of them) match commands the session really ran, and their last run passed. A new flow waits first: it becomes a procedure when it works again in another session on another day (a third session for one with fewer than three commands), and is dropped after 45 days without a repeat. A flow that an installed skill already covers (your own, an enabled plugin's or the repo's) is not written; `/juno:learn` writes at once and names that skill. A procedure has a `when` line (it becomes the skill's description), numbered steps with `<placeholders>` (an id repeated across steps is written as one, such as `<run-id>`), optional pitfalls (a failure and the fix that worked) and verification lines. A near-duplicate updates the existing one: the session end writes it under the existing name, and `/juno:learn` is refused naming it unless you say it is a separate flow.
 - **How sure Juno is.** `verified: test` when a check the procedure names (tests, type check, linter) passed after the last failure; `user` when you taught it from this session or your notes; `none` for a web page, a folder, a step whose last run failed, or a session-end procedure without a check that passed.
 - **Repeating.** Procedures with `test` or `user` become skills under `~/.claude/skills/juno-<slug>/` (at most 24), so `/juno-<slug>` runs one. Skills are listed in every session, and Claude Code's skill listing has a budget of about 1% of the context window, so Claude may call only as many on its own as fit in `[skills] listing_chars` (2,500 chars of names and descriptions): pinned first, then the most recently used; the rest stay reachable by `/juno-<slug>`, and `juno doctor` shows the listing against the budget. Claude may call one on its own only once it earned it: `test` at once, the others after one clean run (`[skills] model_invocation`). Once it may, a trigger that fires the procedure no longer injects the steps but points to the skill, so Claude loads the skill and the run counts as a skill use; a subagent still gets the steps. Skills carry no `allowed-tools`, so every command still asks for your permission. They are generated from the vault: editing one by hand is refused; change the procedure and the skill follows.
 
@@ -289,7 +289,7 @@ flowchart LR
 
 - **Tracking and repair.** Each use (trigger or skill) is judged at the next card run on the commands that ran: ok, failed, unused, repaired, when a step broke and a changed command fixed it, or irrelevant, when it fired on one plain word and nothing of it ran. A repair is handed to the card run, which rewrites that step. Two failures of the same text mark it for review: the injected steps and the skill say so, and Claude no longer calls it on its own. Failures and fixes also feed the card run on their own: a failed command is paired only with a later command that really fixed it, and a command sequence that also ran in other sessions is named as a procedure candidate.
 - **Curating.** Once a day Juno ages procedures: 30 days unused, no longer a skill (still injected); 90 days unused, 30 days in review, or more than 50 active, archived as one `juno undo --run <id>`. Pinned ones are never touched. A command this machine lacks is reported, never archived for.
-- **Your controls.** `juno procedures list` shows each one's state, level, runs (ok, failed, repaired, unused) and whether it earned model invocation; `pin`, `unpin`, `archive` and `restore` take your words as evidence; `merges` lists near-duplicates, also copies that differ only in paths, placeholder spelling or a literal id, or that run the same commands in the same order; `[skills] export = false` removes every generated skill, and `juno uninstall` does too. The procedures themselves stay in the vault.
+- **Your controls.** `juno procedures list` shows each one's state, level, runs (ok, failed, repaired, unused) and whether it earned model invocation; `pin`, `unpin`, `archive` and `restore` take your words as evidence; `merges` lists near-duplicates, also copies that differ only in paths, placeholder spelling or a literal id, or that run the same commands in the same order, and pairs that seem to serve the same purpose with other commands; `archive` takes `--reason copy|obsolete|other` and `--covered-by <procedure or skill>`, and a copy you archived is not written again at session end; `candidates` lists the flows that wait to repeat, and `coverage` shows for each procedure the installed skill nearest to it; `script <slug>` drafts a script for steps that ran the same way three times (`list` marks those procedures `scriptable`), and stores it only when you accept the draft you read; `[skills] export = false` removes every generated skill, and `juno uninstall` does too. The procedures themselves stay in the vault.
 
 </details>
 
@@ -442,10 +442,11 @@ Work as usual; Juno runs in the background. When you want something from it:
 | find past work | ask in your own words ("what did we decide on X?"), `/juno <question>` in Claude, or `juno search <words>` (with the `tr` or `multi` preset, Turkish words also search their English glossary terms, and the added terms are printed; a dotted name such as `config.toml` or `v1.2.3`, or a URL's host, ranks the notes that write it that way first) |
 | make search know your own words | `juno glossary add "auth = authentication = login" --evidence "<your words>"` (`juno glossary list`, `juno glossary remove N --evidence "<your words>"`): each line of `glossary.md` is a synonym group, so one of its words also searches the others. Juno also learns groups at session end: when a search wording found nothing and the next one did, or you named a thing with another word than the notes use, it adds up to 3 checked groups (`juno undo --run <id>` takes them back, `[glossary] learn = false` turns it off) |
 | teach Claude a workflow | `/juno:learn` after it worked (or with notes, a URL or a folder), then `/juno-<slug>` to repeat it |
-| see and manage procedures | `juno procedures list`, `pin`, `archive`, `restore`, `merges` |
+| see and manage procedures | `juno procedures list`, `pin`, `archive`, `restore`, `merges`, `candidates`, `coverage`, `script` |
 | see where you left off | `juno recap`, `juno tasks`, `juno ideas`, `juno backlog` |
 | teach a durable preference | `juno rule add --quote "<your words>" ...` (a rule that restates one in the same file is refused with its number; one that says the opposite is refused as reversing it) |
 | reword a rule | `juno rule change --scope S --quote "<your words>" N "<new text>"` (prints a write id for `juno undo`; the old line stays in `archive/rules/history.md`, never injected) |
+| set the triggers of a rule topic | `juno rule triggers --scope topic:X --set "a, b" --quote "<your words>"` (prints a write id; the old list stays in `archive/rules/history.md`) |
 | see what was written, and undo it | `juno writes`, then `juno undo <id>` |
 | keep a session out of memory | put `[nosave]` as the first or last word of a message |
 | manage your work list | `/backlog` |
@@ -479,7 +480,7 @@ flowchart LR
 
 - `juno migrate` brings an older vault to the current schema (backup first; `--to N` stops at schema N); `--cards`, `--decisions`, `--links`, `--notes`, `--protocol` and `--style` run single clean-ups. After a Juno update the first session names the ones this vault needs.
 - `juno compact` archives the oldest cards of a handoff file over 20 cards (a new card does this on its own for the file it lands in; `juno undo <id>` reverts it); `juno digest` rebuilds `learned.md`, hubs and maps.
-- `juno consolidate <file> --section S` lists near-duplicate lines (read-only); `juno fix --merge` replaces them with one; `juno knowledge move` moves profile gotchas into a triggered knowledge file, keeping their dates and sources. When a profile section outgrows the pack, the session end and the weekly run queue that move as one pending item (`juno rule pending`, `juno rule accept <id>`).
+- `juno consolidate <file> --section S` lists near-duplicate lines and, for `pitfalls.md`, possible duplicates that share an error or a specific trigger (read-only); `juno fix --merge` replaces them with one, `juno fix --distinct` records that they are different so they are not listed again; `juno knowledge move` moves profile gotchas into a triggered knowledge file, keeping their dates and sources. When a profile section outgrows the pack, the session end and the weekly run queue that move as one pending item (`juno rule pending`, `juno rule accept <id>`); `juno knowledge overflow --dry-run` prints the plan.
 - `juno link`, `juno knowledge triggers` and `juno stale` keep links, triggers and code references current. A link to a name several files share (a repo's profile and its handoff file both carry the repo name) is written as a path, `[[projects/<repo>|<repo>]]`, so every reader of the vault opens the same file Juno means.
 
 ## Optional parts
@@ -489,10 +490,12 @@ All off unless you turn them on.
 - **Output styles**: one Juno character, a close friend who is also a sharp colleague, with a humour dose of calm, normal or playful (`juno:juno-calm`, `juno:juno-normal`, `juno:juno-playful` as `"outputStyle"`). It keeps memory, checked facts and guesses apart and answers first. `juno migrate --style` renames retired values.
 - **Dashboard** (`juno dashboard --open`): one local page with recall, writes, learned procedures, cost and health.
 - **Status band** (`juno-ui` plugin): a line above the prompt with the session's ticket or repo, card state, writes against the cap and usage meters. See [`ui/README.md`](ui/README.md).
-- **Autonomy** (`[autonomy] auto`, on by default): at SessionStart Juno settles most pending approvals itself (trigger proposals, imported self lines, thread closes, archiving idle procedures, moving profile gotchas that overflow the pack into knowledge files) and tells you in its first reply; `juno undo --run <id>` reverts a pass. A rule candidate is never accepted directly: a standing preference you typed becomes a learned preference (`self/preferences.md`, context only), and becomes a rule only after Claude showed you its text, you kept it 7 days (14 for global) and your `core.md` opts in. `juno prefs` lists them.
+- **Autonomy** (`[autonomy] auto`, on by default): at SessionStart Juno settles most pending approvals itself (trigger proposals, imported self lines, thread closes, archiving idle procedures, and, once you set `overflow_apply = true`, moving profile gotchas that overflow the pack into knowledge files) and tells you in its first reply; `juno undo --run <id>` reverts a pass. A rule candidate is never accepted directly: a standing preference you typed becomes a learned preference (`self/preferences.md`, context only), and becomes a rule only after Claude showed you its text, you kept it 7 days (14 for global) and your `core.md` opts in. `juno prefs` lists them.
 - **Weekly stale fixer**: checks knowledge and profile lines that name code paths against each repo's default branch and fixes or archives only what the code contradicts (`[stale] auto_fix`, `juno schedule install stale-weekly`, at most $3 a week, every change undoable).
 - **Iris learning job** (`iris-learn`): when Iris (the video studio) is installed, `juno init` or `juno job setup iris-learn` asks how often it may write (`[iris] learn = off | weekly | daily`, default off). Iris's launchd tick then runs `juno job write --job iris-learn --run <id> --batch-file <rows>` outside any Claude session: it only adds or archives lines in private `knowledge/channel-*` and `knowledge/iris-*` files (never injected, searched or offered triggers), each row cites a job id Iris's `[iris] verify_cmd` confirms, near-duplicates are refused, and `juno undo --run <id>` reverts a run. Leaving `off` adds one sentence to the core.md Privacy invariant.
-- **Measurement**: `juno eval` and `juno arm` measure whether injected items were used and run pre-registered on/off experiments, mainly for developing Juno.
+- **Muting useless items** (`[judge] mute`): the session-end run judges whether each injected pitfall, knowledge file and topic was used. After you label 50 of its answers (`juno judge list`) and at least 9 in 10 are right, the weekly run stops injecting items that never help; the lines stay in the vault and `juno undo --run <id>` shows them again.
+- **Doubtful lines** (`[evidence] suffix`): Juno keeps a redacted excerpt of at most 300 characters behind each learned line, outside the vault; `juno evidence <write-id>` prints it even after the transcript is gone. With the suffix on, a line whose session ended with the failure unresolved, or that was contradicted, is injected with a note to check it first; `juno evidence <id> --confirm` clears it.
+- **Measurement**: `juno eval` and `juno arm` measure whether injected items were used and run pre-registered on/off experiments, also with pitfalls or knowledge withheld (`docs/prereg/`), mainly for developing Juno.
 
 ## Privacy
 
@@ -531,7 +534,7 @@ Settings live in `juno.toml`. Every key has a default and nothing is required; t
 | `[skills] export` | `true` | offer verified procedures as `/juno-<slug>` skills; `false` removes the ones Juno wrote |
 | `[skills] model_invocation` | `"earned"` | when Claude may call a procedure skill on its own: `earned` (a tested one at once, the rest after a clean run), `never`, `always` |
 | `[skills] max_exported` | `24` | most procedure skills at once, pinned first then newest (1-50) |
-| `[skills] description_chars` | `200` | length of a procedure skill's description (60-500) |
+| `[skills] description_chars` | `280` | length of a procedure skill's description (60-500); 200 while the procedure has none of your phrases and you set no value |
 | `[skills] listing_chars` | `2500` | how much of Claude Code's skill listing the procedure skills Claude may call on its own can take: pinned first, then the latest clean run, then newest; the rest stay `/juno-<slug>` only (0-20000) |
 | `[procedures] stale_days`, `archive_days`, `review_days`, `max_active` | 30, 90, 30, 50 | when an unused procedure stops being a skill, when it is archived, how long one may sit in review, how many stay active. Archiving needs `procedures` in `[autonomy] kinds` (in the default list; add it if you set the list yourself) |
 

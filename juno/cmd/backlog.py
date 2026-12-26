@@ -88,7 +88,7 @@ def read_item(cfg: config.Config, slug: str) -> tuple[str, str]:
 
 def write_item(cfg: config.Config, path: str, text: str) -> None:
     store.backup(cfg, path)
-    fs.atomic_write(path, text.encode("utf-8"))
+    store.write_text(path, text)
 
 
 def rel(cfg: config.Config, path: str) -> str:

@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from juno.core import autonomy, fold, keys, selfmodel, writegate
+from juno.core import autonomy, fold, keys, procfmt, selfmodel, writegate
 
 DATE_END_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\s*$")
 DAY = 86400
@@ -85,7 +85,10 @@ def section_drops(runs: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, int]
                 continue
             seen = found.setdefault(str(kind), {"dropped": 0, "runs": 0})
             seen["runs"] += 1
-            seen["dropped"] += text != "ok"
+            seen["dropped"] += not (
+                text in ("ok", procfmt.CANDIDATE)
+                or text.removeprefix("dropped:") in procfmt.SETTLED
+            )
     return found or None
 
 
@@ -289,6 +292,8 @@ def build(raw: Raw) -> dict[str, Any]:
         "prefs": prefs_summary(raw.get("prefs")),
         "retrieval": retrieval(raw),
         "arms": raw["arms"] or None,
+        "judge": raw.get("judge"),
+        "doubts": raw.get("doubts"),
         "memory": memory(raw),
         "pipeline": pipeline(raw),
     }

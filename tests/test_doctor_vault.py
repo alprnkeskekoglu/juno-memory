@@ -132,7 +132,7 @@ class Pure(unittest.TestCase):
             "# Pitfalls\n\n"
             f"- zsh expands an unquoted == in echo ==== as equals expansion; quote it · triggers: zsh · {err}; segment a · 2026-11-01\n"
             "- A grep in a guessed path failed; locate the file repo-wide first · triggers: grep · e; segment a · 2026-11-01\n"
-            f"- Separator lines of equals signs break there · triggers: echo · {err}; segment b · 2026-11-01\n"
+            f"- zsh always expands unquoted == in echo ==== as equals expansion; quote it · triggers: echo · {err}; segment b · 2026-11-01\n"
         )
         out = dv.pitfall_checks(text, "none")
         self.assertEqual(len(out), 1)

@@ -1,16 +1,20 @@
 import argparse
 import os
+import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import cardrun, gate, procpool, store, triggervet
+from juno.adapters import cardrun, gate, proccurator, procpool, store, triggervet
 from juno.cmd import gateio, write
 from juno.core import (
     digest,
+    procarchive,
     procfmt,
     procids,
     procmatch,
     procverify,
+    skillcover,
+    skillfmt,
     topics,
     trigshape,
     vaultfmt,
@@ -20,8 +24,6 @@ from juno.core.errors import CAP, CONFLICT, FORMAT, LENGTH, Refused
 from juno.core.ledger import Segment
 
 MIN_STEPS, MAX_STEPS = 2, 12
-# the plugin's own skill names: an exported `juno-<slug>` skill must not read like one of them
-RESERVED = frozenset({"juno", "learn", "audit", "backlog", "research", "voice-import"})
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -83,7 +85,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     repos = [r.strip() for r in (args.repos or "").split(",") if r.strip()]
     if not all(topics.KNOWLEDGE_RE.match(r + ".md") for r in repos):
         raise Refused("--repos takes repo names, comma-separated", FORMAT)
-    if slug in RESERVED:
+    if slug in skillfmt.OWN_SKILLS:
         raise Refused(f"slug {slug} is reserved for one of Juno's own skills", FORMAT)
     origin, verified, warning = "", "", ""
     if args.learn:
@@ -108,12 +110,14 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     )
     rel = f"procedures/{slug}.md"
     old = store.read_text(gate.vault_file(cfg, rel))
-    was_origin, was, pinned = procfmt.kept(vaultfmt.parse_frontmatter(old)[0] if old else {})
+    had = vaultfmt.parse_frontmatter(old)[0] if old else {}
+    live = bool(old) and not vaultfmt.is_archived(had)
+    was_origin, was, pinned = procfmt.kept(had)
     if not args.learn:  # a plain update proves nothing new and takes nothing away
         origin, verified = was_origin, procfmt.rewritten(was, "")
     text = procfmt.procedure_text(
         title, write.today(), seg.seg8, steps, triggers, repos, origin, verified,
-        when, pitfalls, checks, pinned,
+        when, pitfalls, checks, pinned, procfmt.asks_of(had), procfmt.script_of(had),
     )  # fmt: skip
     writegate.check_length(text, "procedure")
     with write.locked(cfg):
@@ -128,11 +132,51 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                 )
         res = gate.commit(cfg, seg, "procedure", rel, text, evidence)
     triggervet.report(vetted)
+    if not live:
+        mine = procmatch.Proc([title, *steps], repos, triggers)
+        archive_note(cfg, slug, old, mine)
+        cover_note(cfg, seg, mine)
     if ids:
         print(f"Juno: an id repeated across steps is written as {', '.join(ids.values())}")
     if warning:
         print(f"Juno: {warning}; saved as verified: none")
     return gateio.report(res, "procedure written to")
+
+
+def archive_note(cfg: config.Config, slug: str, old: str, mine: procmatch.Proc) -> None:
+    """The user's own write is never held back by an archived file; it names the one it matches."""
+    if old:
+        reason = procfmt.archived_reason(vaultfmt.parse_frontmatter(old)[0])
+        print(f"Juno: procedures/{slug}.md was archived ({reason}); this write brings it back")
+        proccurator.touch(cfg, slug)
+        return
+    found = procarchive.hits(mine, procpool.archived(cfg), procpool.pool(cfg))
+    if found:
+        hit = max(found, key=lambda h: h.near.score)
+        print(
+            f"Juno: the archived procedures/{hit.slug}.md is alike ({procmatch.why(hit.near)}; "
+            f"archived as {hit.item.reason}); to have that one back instead: "
+            f'`juno procedures restore {hit.slug} --evidence "<your words>"`'
+        )
+
+
+def cover_note(cfg: config.Config, seg: Segment, mine: procmatch.Proc) -> None:
+    """The user asked, so it is written; a skill that covers the flow is named (#131). What the
+    session-end run kept of the flow is settled with it."""
+    from juno.adapters import proccandio, skillcatalog  # late: only a new procedure reads them
+
+    try:
+        proccandio.forget(cfg, mine, time.time())
+    except Exception as exc:  # the procedure is written: nothing here may fail the verb
+        store.log_error(cfg, "procedure-candidates", exc)
+    found = skillcatalog.covering(
+        cfg, skillcatalog.loaded(cfg, [*seg.repos, *mine.repos]), mine.texts[1:]
+    )
+    if found:
+        print(
+            f"Juno: warning: the installed skill {found[0].skill} already covers this flow "
+            f"({skillcover.share_text(found[0])}); archive the procedure when the skill is enough"
+        )
 
 
 def extras(

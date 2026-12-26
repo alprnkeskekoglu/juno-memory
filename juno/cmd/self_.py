@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import forgotten, gate, selfcount
 from juno.cmd import fix, gateio, write
 from juno.core import selfguard, selfmodel, writegate
 from juno.core.errors import EVIDENCE, FORMAT, USAGE, Refused
@@ -51,9 +51,10 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         old = supersede(cfg, args, rel, today) if args.supersedes else gate.read(cfg, rel)
         base = f"# {args.file.capitalize()}\n\n"
-        new, _ = selfmodel.record(old, line, write.preset(cfg), today, base)
+        new, _ = selfcount.record(cfg, seg.sid, rel, old, line, today, base)
         res = gate.commit(cfg, seg, "self", rel, new, f"user {pid}")
-    return gateio.report(res, "self line written to")
+        gone = forgotten.replaced(cfg, seg, res, old, new, f"user {pid}")
+    return gateio.report(res, "self line written to", gone)
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:

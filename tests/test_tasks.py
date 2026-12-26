@@ -237,6 +237,8 @@ class WithoutJira(TaskCase):
 class WithJira(TaskCase):
     def test_branch_ticket_is_detected_and_routes_by_ticket(self) -> None:
         self.assertEqual(self.ledger()[0]["repos"], [["alpha", "ABC-100"]])
+        self.assertIsNone(ledgerio.fold(self.cfg(), SID).current_ticket())  # only a visit (#118)
+        self.edit_text(SID)
         seg = ledgerio.fold(self.cfg(), SID)
         self.assertEqual(seg.current_ticket(), "ABC-100")
         self.assertEqual(routing.handoff_targets(seg)[0]["path"], "handoffs/ABC-100.md")
@@ -251,20 +253,19 @@ class WithJira(TaskCase):
             self.assertEqual(code, 0)
             self.assertIn("ABC-100", out, wanted)
 
-    def start_text(self, sid: str) -> str:
-        return self.context(
-            self.hook(
-                "session_start",
-                self.payload("SessionStart", session_id=sid, cwd=self.repo, source="startup"),
-            )
-        )
+    def edit_text(self, sid: str) -> str:
+        payload = self.payload(
+            "PostToolUse", session_id=sid, cwd=self.repo, tool_name="Edit", tool_response={},
+            tool_input={"file_path": os.path.join(self.repo, "a.py")},
+        )  # fmt: skip
+        return self.context(self.hook("post_tool_use", payload))
 
     def test_missing_task_file_hint_then_none_once_filled(self) -> None:
-        first = self.start_text("11111111-1111-4111-8111-111111111111")
+        first = self.edit_text("11111111-1111-4111-8111-111111111111")
         self.assertIn("=== Juno pack: ticket ABC-100 ===", first)
         self.assertIn('juno task set ABC-100 --title "<title>" --status "<status>"', first)
         self.juno("task", "set", "ABC-100", "--title", "Real title", "--status", "open")
-        second = self.start_text("22222222-2222-4222-8222-222222222222")
+        second = self.edit_text("22222222-2222-4222-8222-222222222222")
         self.assertNotIn("juno task set", second)
 
 

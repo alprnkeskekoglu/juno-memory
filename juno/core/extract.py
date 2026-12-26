@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import fold, privacy, topics, vaultfmt
+from juno.core import fold, patterns, privacy, topics, vaultfmt
 from juno.core.redact import TICKET_SHAPE_RE
 from juno.core.textchecks import SECOND_PERSON_RE, anchored, as_list, text_field
 
@@ -204,7 +204,18 @@ def check_fact(
     return "path", rel, {}
 
 
-def pitfall_item(item: object, digest: str) -> tuple[str | None, dict[str, Any] | None]:
+def pitfall_error(raw: object, evidence: str, digest: str, search: patterns.Search) -> str:
+    """The error pattern the model proposed for a pitfall, kept only when it matches the failure
+    the pitfall was learned from; "" drops the pattern, never the pitfall."""
+    pattern = text_field(raw)
+    if not patterns.usable(pattern) or privacy.scan(pattern):
+        return ""
+    return pattern if search(pattern, evidence) or search(pattern, digest) else ""
+
+
+def pitfall_item(
+    item: object, digest: str, search: patterns.Search = patterns.search
+) -> tuple[str | None, dict[str, Any] | None]:
     if not isinstance(item, dict):
         return "invalid", None
     text, evidence = text_field(item.get("text")), text_field(item.get("evidence"))
@@ -225,7 +236,8 @@ def pitfall_item(item: object, digest: str) -> tuple[str | None, dict[str, Any] 
         return "trigger", None
     if topics.triggers_problem(triggers):
         return "trigger", None
-    return None, {"text": text, "evidence": evidence, "triggers": triggers}
+    error = pitfall_error(item.get("error"), evidence, digest, search)
+    return None, {"text": text, "evidence": evidence, "triggers": triggers, "error": error}
 
 
 def thread_tags(line: str) -> list[str]:

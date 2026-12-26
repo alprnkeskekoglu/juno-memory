@@ -12,7 +12,7 @@ from collections.abc import Sequence
 
 from juno import config
 from juno.adapters import fs, store
-from juno.core import cmdseq
+from juno.core import cmdseq, commandmask, jsonl
 from juno.core.redact import redact
 
 FILE = "cmdseq.jsonl"
@@ -27,7 +27,7 @@ def path(cfg: config.Config) -> str:
 
 def rows(cfg: config.Config, now: float) -> list[dict[str, object]]:
     out: list[dict[str, object]] = []
-    for line in (store.read_text(path(cfg)) or "").splitlines():
+    for line in jsonl.rows(store.read_text(path(cfg))):
         try:
             row = json.loads(line)
         except ValueError:
@@ -67,7 +67,7 @@ def hint(cfg: config.Config, sid: str, commands: Sequence[cmdseq.Command]) -> st
         near = any(abs(starts[-1] - h) <= 2 for h in hinted)  # overlapping windows of one loop
         if key in seen and len(lines) < HINTS and not near:
             hinted.append(starts[-1])
-            texts = (" ".join(c.split())[:CHARS] for c in cmdseq.span(commands, starts[-1]))
+            texts = (commandmask.shown(c)[:CHARS] for c in cmdseq.span(commands, starts[-1]))
             flow = " ; ".join("$ " + c for c in texts)
             lines.append(f"- {flow} (also in {len(seen[key])} other sessions)")
     if not lines:

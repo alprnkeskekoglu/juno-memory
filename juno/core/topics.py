@@ -3,14 +3,27 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from juno.core import fold, procblock, trigshape, vaultfmt
+from juno.core import (
+    fold,
+    knowroom,
+    linekey,
+    mdscan,
+    patterns,
+    pitfallfmt,
+    procblock,
+    trigshape,
+    vaultfmt,
+)
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
+from juno.core.knowblock import SUMMARY_LINES as SUMMARY_LINES
+from juno.core.knowblock import knowledge_block as knowledge_block
 from juno.core.procblock import PROCEDURE_BLOCK_CHARS as PROCEDURE_BLOCK_CHARS
 from juno.core.procblock import STEP_RE as STEP_RE
 from juno.core.procblock import procedure_block as procedure_block
 from juno.core.procblock import short as short
 from juno.core.procfmt import procedure_text as procedure_text
+from juno.core.trigshape import pattern as pattern
 from juno.core.view import VaultView
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
@@ -26,7 +39,6 @@ REPO_DIR = "repos"
 MAX_TRIGGERS = 20
 TRIGGER_CHARS = (2, 60)
 SCAN_CHARS = 20000
-SUMMARY_LINES = 2
 PATH_KEYS = ("file_path", "path", "notebook_path")
 PATTERN_KEYS = {"Glob": "pattern", "Grep": "glob"}
 PITFALL_LINE_CHARS = 800
@@ -58,7 +70,6 @@ GENERIC_TRIGGERS = frozenset(
 )
 
 Entry = list[Any]
-_patterns: dict[str, re.Pattern[str]] = {}
 
 
 def topic_slug(name: str) -> str | None:
@@ -134,7 +145,7 @@ def triggers_problem(triggers: list[str], extra: Collection[str] = ()) -> str | 
 
 
 def file_triggers(text: str, preset: str = "none") -> list[str]:
-    for line in text.splitlines():
+    for line in mdscan.live_rows(text):
         if line.startswith("- "):
             break
         match = TRIGGERS_RE.match(line.strip())
@@ -145,7 +156,7 @@ def file_triggers(text: str, preset: str = "none") -> list[str]:
 
 def set_triggers(text: str, scope: str, triggers: list[str]) -> str:
     line = "triggers: " + ", ".join(triggers)
-    lines = text.splitlines() if text else [f"# Rules: {scope}", ""]
+    lines = mdscan.rows(text) if text else [f"# Rules: {scope}", ""]
     for i, current in enumerate(lines):
         if current.startswith("- "):
             break
@@ -166,25 +177,29 @@ def field_list(value: str | list[str] | None, preset: str) -> list[str]:
 
 
 def pitfall_line(line: str, preset: str = "none") -> dict[str, Any] | None:
-    parts = line[2:].rstrip().split(" · ")
-    if len(parts) != 4 or not parts[1].startswith("triggers:") or not parts[0].strip():
+    parts = pitfallfmt.parse(line)
+    if parts is None:
         return None
-    raw = parts[1][len("triggers:") :].strip()
-    triggers = [] if raw == "-" else split_triggers(raw, preset)
-    if raw != "-" and (not triggers or any(trigger_problem(t) for t in triggers)):
+    raw = parts.triggers
+    triggers = [] if raw == pitfallfmt.NO_TRIGGERS else split_triggers(raw, preset)
+    if raw != pitfallfmt.NO_TRIGGERS and (
+        not triggers or any(trigger_problem(t) for t in triggers)
+    ):
         return None
     return {
-        "text": parts[0].strip(),
+        "text": parts.text,
         "triggers": triggers[:MAX_TRIGGERS],
-        "date": parts[3].strip(),
-        "evidence": parts[2].strip(),
+        "date": parts.date,
+        "evidence": parts.evidence,
+        "guard": parts.guard,
+        "error": parts.error,
     }
 
 
 def pitfall_lines(text: str, preset: str = "none") -> list[dict[str, Any]]:
     found = [
         pitfall_line(line, preset)
-        for line in text.splitlines()
+        for line in mdscan.live_rows(text)
         if line.startswith("- ") and len(line) <= PITFALL_LINE_CHARS
     ]
     return [f for f in found if f]
@@ -200,7 +215,9 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
     for relpath, text in files:
         if relpath == PITFALLS_FILE:
             for found in pitfall_lines(text, preset):
-                if found["triggers"]:
+                # A pattern that may not run counts as absent; `juno doctor` names it.
+                error, guard = patterns.usable(found["error"]), patterns.usable(found["guard"])
+                if found["triggers"] or error or guard:
                     entries.append(
                         [
                             pitfall_name(found["text"], preset),
@@ -208,6 +225,8 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
                             found["triggers"],
                             found["text"],
                             found["evidence"],
+                            error,
+                            guard,
                         ]
                     )
             continue
@@ -242,16 +261,7 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
         found_name = KNOWLEDGE_RE.match(name)
         if triggers and found_name:
             entries.append([KNOWLEDGE_PREFIX + found_name.group(1), relpath, triggers])
-    return [e for e in entries if e[2]]
-
-
-def pattern(trigger: str) -> re.Pattern[str]:
-    compiled = _patterns.get(trigger)
-    if compiled is None:
-        left = r"(?<![^\W_])" if trigger[0].isalnum() else ""
-        right = r"(?![^\W_])" if trigger[-1].isalnum() else ""
-        compiled = _patterns[trigger] = re.compile(left + re.escape(trigger) + right)
-    return compiled
+    return [e for e in entries if e[2] or len(e) > 3]
 
 
 def search_text(text: str, preset: str = "none") -> str:
@@ -296,7 +306,7 @@ def plain_pitfalls_warning(text: str, preset: str = "none") -> str | None:
     """Doctor warning naming the pitfalls.md lines whose only trigger is a plain word."""
     rows = [
         n
-        for n, x in enumerate(text.splitlines(), 1)
+        for n, x in enumerate(mdscan.live_rows(text), 1)
         if x.startswith("- ")
         and (f := pitfall_line(x, preset))
         and plain_triggers_problem(f["triggers"])
@@ -481,44 +491,31 @@ def topic_block(view: VaultView, name: str, relpath: str) -> str:
     return "\n".join([head] + ["- " + neutralize(t) for t in texts])
 
 
-def knowledge_block(view: VaultView, relpath: str) -> str:
-    text = view.read(relpath)
-    if view.hidden(relpath, text):
-        return ""
-    fields, body = vaultfmt.parse_frontmatter(text)
-    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
-    title = str(fields.get("title") or "").strip()
-    if not title:
-        title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), "")
-    title = title or relpath.rsplit("/", 1)[-1][:-3]
-    summary = fields.get("summary")
-    if isinstance(summary, str) and summary.strip():
-        picked = [summary]
-    else:
-        picked = [ln for ln in lines if not ln.startswith("#") and not ln.startswith("Links:")][
-            :SUMMARY_LINES
-        ]
-    head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
-    return "\n".join([head] + [neutralize(short(p)) for p in picked])
-
-
 def pitfall_block(view: VaultView, text: str) -> str:
     if view.hidden(PITFALLS_FILE):
         return ""
     return f"[Pitfall · {PITFALLS_FILE}] {neutralize(text)}"
 
 
-def general_block(view: VaultView, preset: str = "none") -> str:
+def general_block(
+    view: VaultView, preset: str = "none", marks: Mapping[str, str] | None = None
+) -> str:
+    """`marks`: line key (`core/linekey`) -> the suffix of a doubtful line."""
     text = view.read(PITFALLS_FILE)
     if not text or view.hidden(PITFALLS_FILE, text):
         return ""
-    found = [f for f in pitfall_lines(text, preset) if not f["triggers"]]
+    found = [
+        f
+        for f in pitfall_lines(text, preset)
+        if not f["triggers"] and not patterns.usable(f["error"])
+    ]
     ranked = sorted(enumerate(found), key=lambda p: (p[1]["date"], p[0]), reverse=True)
     head = f"[Pitfalls · {PITFALLS_FILE}]"
     lines: list[str] = []
     used = len(CONTEXT_LABEL) + len(head) + 3
     for _, f in ranked[:GENERAL_LINES]:
-        line = "- " + neutralize(f["text"])
+        mark = marks.get(linekey.key(f["text"])) if marks else ""
+        line = "- " + neutralize(f["text"]) + (f" ({mark})" if mark else "")
         if used + len(line) + 1 > GENERAL_CHARS:
             break
         lines.append(line)
@@ -535,11 +532,18 @@ def render(
     again: frozenset[str] = frozenset(),
     review: frozenset[str] = frozenset(),
     skills: Mapping[str, str] | None = None,
+    found: Mapping[str, list[str]] | None = None,
+    marks: Mapping[str, Any] | None = None,
+    lines: dict[str, list[str]] | None = None,
 ) -> str:
-    """`skills`: procedure slug -> the model-invocable skill that holds its current steps."""
+    """`skills`: procedure slug -> the model-invocable skill that holds its current steps.
+    `found`: item name -> the triggers that matched; `marks`: item name -> a suffix its text
+    carries, or line key -> suffix for a knowledge file (`adapters/itemgate`). `lines` is filled
+    before the claim: knowledge item -> the keys of the vault lines its block shows."""
     rules: list[str] = []
     notes: list[str] = []
     pitfalls = 0
+    room = knowroom.Room(sum(h[0].startswith(KNOWLEDGE_PREFIX) for h in hits))
     for hit in hits:
         name, relpath = hit[0], hit[1]
         if len(hit) > 3 and pitfalls >= PITFALL_CAP:
@@ -555,7 +559,13 @@ def render(
         elif len(hit) > 3:
             block = pitfall_block(view, hit[3])
         else:
-            block = knowledge_block(view, relpath)
+            fired = (found or {}).get(name, ())
+            doubts = (marks or {}).get(name)
+            block, keys, _ = room.block(view, relpath, fired, doubts, budget - used)
+            if lines is not None:
+                lines[name] = keys
+        if block and len(hit) > 3 and (marks or {}).get(name):
+            block += f" ({(marks or {})[name]})"
         label = RULES_LABEL if is_topic else CONTEXT_LABEL
         extra = len(block) + 1 + (len(label) + 2 if not (rules if is_topic else notes) else 0)
         if not block or used + extra > budget:
@@ -563,8 +573,13 @@ def render(
         if not (claim(name) or (name in again and claim(name + ".again"))):
             continue
         pitfalls += len(hit) > 3
+        if name.startswith(KNOWLEDGE_PREFIX):
+            room.shown(block)
         (rules if is_topic else notes).append(block)
         used += extra
+    rest = room.line()
+    if rest and used + len(rest) + 1 + (0 if notes else len(CONTEXT_LABEL) + 2) <= budget:
+        notes.append(rest)
     parts: list[str] = []
     if rules:
         parts.append(RULES_LABEL + ":\n" + "\n".join(rules))

@@ -1,5 +1,6 @@
 import os
 import shlex
+import sys
 from typing import Any
 
 from juno import config
@@ -19,7 +20,17 @@ def record_ask(cfg: config.Config, payload: dict[str, Any]) -> None:
     )
 
 
-STATE_GUARDED = ("ledgers", "cards", "agent-calls", "writes.jsonl", "prefs")
+STATE_GUARDED = (
+    "ledgers",
+    "cards",
+    "agent-calls",
+    "writes.jsonl",
+    "prefs",
+    "judge",
+    "evidence",
+    "guard",
+)
+GUARDS_FILE = "guards.json"
 
 
 def deny(reason: str) -> dict[str, Any]:
@@ -63,7 +74,7 @@ def vault_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any]
     if state and state[0].casefold().startswith(STATE_GUARDED):
         return deny(
             f"Juno: refused: {tool} does not change Juno's own state ({state[0]}); "
-            "ledgers, cards, agent-calls and the write log are written by Juno only."
+            "ledgers, cards, agent-calls, guards and the write log are written by Juno only."
         )
     if parts is None:
         return None
@@ -76,8 +87,28 @@ def vault_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any]
     )
 
 
+def ask_guards(cfg: config.Config, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """(the denial of a command a guard matches, else what to say about it) (#119). A guard that
+    fails lets the command run."""
+    if payload.get("tool_name") != agentcalls.TOOL:
+        return None, ""
+    if not os.path.exists(os.path.join(cfg.state, GUARDS_FILE)):
+        return None, ""
+    try:
+        from juno.adapters import guardio  # late: only with an accepted guard
+
+        found = guardio.check(cfg, payload)
+    except Exception as exc:
+        sys.stderr.write(f"Juno: guards skipped ({type(exc).__name__}); the command runs\n")
+        return None, ""
+    return (deny(found.denied) if found.denied else None), found.context
+
+
 def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None:
     tool = payload.get("tool_name")
+    stopped, lesson = ask_guards(cfg, payload)  # first: a denied call leaves no marker behind
+    if stopped:
+        return stopped
     if not agentcalls.mark(cfg, payload):
         return deny(
             "Juno: refused: this subagent call cannot be recorded in the state dir, "
@@ -91,5 +122,6 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
             return refusal
     cap = cfg.get_int("caps", "hook_output_chars")
     voice = voiceio.pre_tool(cfg, payload, tool_input(payload))
-    text = topicsio.for_tool(cfg, payload, cap - len(voice) - 2 if voice else cap)
-    return output(cfg, "PreToolUse", "\n\n".join(t for t in (voice, text) if t))
+    first = "\n\n".join(t for t in (lesson, voice) if t)
+    text = topicsio.for_tool(cfg, payload, cap - len(first) - 2 if first else cap)
+    return output(cfg, "PreToolUse", "\n\n".join(t for t in (first, text) if t))

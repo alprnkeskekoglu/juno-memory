@@ -1,0 +1,247 @@
+{
+ "questions": [
+  {
+   "id": "dev-tr-s-01",
+   "lang": "tr",
+   "question": "Security Task'ta teknik bölüm nereye yazılıyor",
+   "expect": [
+    "knowledge/security-task-type.md"
+   ]
+  },
+  {
+   "id": "dev-tr-s-02",
+   "lang": "tr",
+   "question": "cogwheel'deki cache key'e hangi dosyalar giriyordu",
+   "expect": [
+    "knowledge/cogwheel-cache-key.md"
+   ]
+  },
+  {
+   "id": "dev-tr-s-03",
+   "lang": "tr",
+   "question": "webhook'ların idempotency kaydını ne kadar süre tutuyoruz",
+   "expect": [
+    "knowledge/coppermill-webhook-idempotency.md"
+   ]
+  },
+  {
+   "id": "dev-tr-s-04",
+   "lang": "tr",
+   "question": "lanternfish'in cold start süresini neyle düşürmüştük",
+   "expect": [
+    "notes/2026-04-19-cold-start.md"
+   ]
+  },
+  {
+   "id": "dev-tr-q-01",
+   "lang": "tr",
+   "question": "hakkında sayfası",
+   "expect": [
+    "notes/2026-05-12-hakkinda-sayfasi.md"
+   ]
+  },
+  {
+   "id": "dev-tr-q-02",
+   "lang": "tr",
+   "question": "depodaki anahtar nerede",
+   "expect": [
+    "knowledge/package-signing.md"
+   ]
+  },
+  {
+   "id": "dev-tr-x-01",
+   "lang": "tr",
+   "question": "müşteriye parasını iade ederken kimin onayı gerekiyor",
+   "expect": [
+    "knowledge/coppermill-refund-approval.md"
+   ]
+  },
+  {
+   "id": "dev-tr-x-02",
+   "lang": "tr",
+   "question": "gece gelen bildirimleri neden susturmuştuk",
+   "expect": [
+    "decisions/quiet-hours.md"
+   ]
+  },
+  {
+   "id": "dev-tr-x-03",
+   "lang": "tr",
+   "question": "ekibe yeni katılan arkadaş ilk günlerinde ne yapacak",
+   "expect": [
+    "procedures/first-week.md"
+   ]
+  },
+  {
+   "id": "dev-tr-x-04",
+   "lang": "tr",
+   "question": "eski telefonlarda niye çöküyordu",
+   "expect": [
+    "notes/2026-07-09-crash-on-older-devices.md"
+   ]
+  },
+  {
+   "id": "dev-tr-x-05",
+   "lang": "tr",
+   "question": "sözleşmede harflerin yerine boş kutu çıkıyordu, nasıl çözmüştük",
+   "expect": [
+    "knowledge/quillpress-missing-fonts.md",
+    "notes/2026-02-24-contract-empty-boxes.md"
+   ]
+  },
+  {
+   "id": "dev-tr-x-06",
+   "lang": "tr",
+   "question": "her sabahki ayaküstü toplantıyı neden bıraktık",
+   "expect": [
+    "decisions/written-standup.md"
+   ]
+  },
+  {
+   "id": "dev-en-n-01",
+   "lang": "en",
+   "question": "why did the runners run out of disk space",
+   "expect": [
+    "notes/2026-02-11-runner-disk-full.md"
+   ]
+  },
+  {
+   "id": "dev-en-n-02",
+   "lang": "en",
+   "question": "how long do we keep build artifacts",
+   "expect": [
+    "decisions/artifact-retention.md"
+   ]
+  },
+  {
+   "id": "dev-en-n-03",
+   "lang": "en",
+   "question": "who answers support tickets on a Sunday",
+   "expect": [
+    "knowledge/deskbell-weekend-cover.md"
+   ]
+  },
+  {
+   "id": "dev-en-n-04",
+   "lang": "en",
+   "question": "what happens when two people edit the same record offline",
+   "expect": [
+    "knowledge/lanternfish-sync-conflicts.md"
+   ]
+  },
+  {
+   "id": "dev-en-n-05",
+   "lang": "en",
+   "question": "a day of events is missing, how do I load it again",
+   "expect": [
+    "procedures/backfill-day.md"
+   ]
+  },
+  {
+   "id": "dev-en-n-06",
+   "lang": "en",
+   "question": "do feature flags have to expire at some point",
+   "expect": [
+    "decisions/feature-flags.md"
+   ]
+  },
+  {
+   "id": "dev-en-n-07",
+   "lang": "en",
+   "question": "which rounding do we use on invoice lines",
+   "expect": [
+    "knowledge/coppermill-invoice-rounding.md"
+   ]
+  },
+  {
+   "id": "dev-en-k-01",
+   "lang": "en",
+   "question": "ZQT-418",
+   "expect": [
+    "handoffs/ZQT-418.md"
+   ]
+  },
+  {
+   "id": "dev-en-k-02",
+   "lang": "en",
+   "question": "what is in config/limits.toml",
+   "expect": [
+    "knowledge/tidegate-rate-limits.md"
+   ]
+  },
+  {
+   "id": "dev-en-k-03",
+   "lang": "en",
+   "question": "why did we settle on zstd level 9",
+   "expect": [
+    "knowledge/cogwheel-archive-format.md",
+    "handoffs/cogwheel.md"
+   ]
+  },
+  {
+   "id": "dev-en-k-04",
+   "lang": "en",
+   "question": "what was the cause of VNP-77",
+   "expect": [
+    "notes/2026-06-12-map-tiles-blank.md",
+    "handoffs/VNP-77.md"
+   ]
+  },
+  {
+   "id": "dev-en-k-05",
+   "lang": "en",
+   "question": "does src/render/paginate.py ever cut a row in half",
+   "expect": [
+    "knowledge/quillpress-long-tables.md"
+   ]
+  },
+  {
+   "id": "dev-ctl-tr-01",
+   "lang": "tr",
+   "question": "ev yapımı pizza hamuru tarifi",
+   "control": true
+  },
+  {
+   "id": "dev-ctl-tr-02",
+   "lang": "tr",
+   "question": "Kapadokya'da hangi otelde kalacaktık",
+   "control": true
+  },
+  {
+   "id": "dev-ctl-tr-03",
+   "lang": "tr",
+   "question": "halı saha maçı hangi gün oynanıyor",
+   "control": true
+  },
+  {
+   "id": "dev-ctl-tr-04",
+   "lang": "tr",
+   "question": "Kubernetes cluster'ını hangi sürüme yükselttik",
+   "control": true
+  },
+  {
+   "id": "dev-ctl-en-01",
+   "lang": "en",
+   "question": "best trail running shoes for wet weather",
+   "control": true
+  },
+  {
+   "id": "dev-ctl-en-02",
+   "lang": "en",
+   "question": "flight times to Lisbon for the spring trip",
+   "control": true
+  },
+  {
+   "id": "dev-ctl-en-03",
+   "lang": "en",
+   "question": "who approved the budget for the office move",
+   "control": true
+  },
+  {
+   "id": "dev-ctl-en-04",
+   "lang": "en",
+   "question": "how do we train the fraud detection model",
+   "control": true
+  }
+ ]
+}

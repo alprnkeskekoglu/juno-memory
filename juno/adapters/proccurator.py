@@ -8,8 +8,9 @@ so `juno undo --run <id>` restores all of it. Archiving is the only vault write;
 [nosave] or private segment), and runs under the vault lock.
 
 Signals that keep a procedure alive besides its `updated` day and tracked runs: its last trigger
-fire (`firesio`), the curator's first pass (so an old vault is not archived on day one), and a
-restore, by `juno undo --run` or `juno procedures restore` (so it is not archived again).
+fire (`firesio`; not one in a segment whose run another skill led), the curator's first pass (so
+an old vault is not archived on day one), and a restore, by `juno undo --run` or
+`juno procedures restore` (so it is not archived again).
 """
 
 import datetime
@@ -20,7 +21,16 @@ from typing import Any
 
 from juno import config
 from juno.adapters import firesio, fs, gate, procrunio, store, vaultview
-from juno.core import autonomy, proccurate, skillfmt, topics, vaultfmt, writegate
+from juno.core import (
+    autonomy,
+    procarchive,
+    proccurate,
+    procfmt,
+    skillfmt,
+    topics,
+    vaultfmt,
+    writegate,
+)
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -38,6 +48,7 @@ def limits(cfg: config.Config) -> proccurate.Limits:
         max_active=get("procedures", "max_active"),
         retire_runs=get("procedures", "retire_runs"),
         review_fails=get("procedures", "review_fails"),
+        led_runs=get("procedures", "led_archive_runs"),
     )
 
 
@@ -63,11 +74,18 @@ def active(cfg: config.Config) -> list[tuple[proccurate.Proc, str]]:
 def floors(cfg: config.Config, info: dict[str, Any], slugs: list[str]) -> dict[str, float]:
     first = float(info.get("first") or 0)
     restored = info.get("restored") or {}
+    led = {
+        (slug, str(run.get("sid")))
+        for slug, runs in procrunio.led_rows(cfg).items()
+        for run in runs
+    }
     fired: dict[str, float] = {}
     for row in firesio.rows(cfg):
         name = str(row["name"])
         if name.startswith(topics.PROCEDURE_PREFIX) and not row.get("weak"):
             slug = name[len(topics.PROCEDURE_PREFIX) :]
+            if (slug, str(row.get("sid"))) in led:
+                continue  # another skill ran the steps there: the fire is no use of it either
             fired[slug] = max(fired.get(slug, 0.0), float(row["t"]))
     return {s: max(first, float(restored.get(s) or 0), fired.get(s, 0.0)) for s in slugs}
 
@@ -78,7 +96,13 @@ def current(cfg: config.Config, now: float | None = None) -> proccurate.Plan:
     since = {str(k): float(v) for k, v in (info.get("review_since") or {}).items()}
     lows = floors(cfg, info, [p.slug for p in found])
     stamp = now or time.time()
-    return proccurate.plan(found, procrunio.load(cfg), since, stamp, limits(cfg), lows)
+    runs, clean = procrunio.load(cfg), procrunio.last_ok(cfg)
+    kept = info.get("restored") or {}  # the user has decided about the runs before that
+    led = {
+        slug: [r for r in rows if r["t"] > float(kept.get(slug) or 0)]
+        for slug, rows in procrunio.led_rows(cfg).items()
+    }
+    return proccurate.plan(found, runs, since, stamp, limits(cfg), lows, clean, led)
 
 
 def stale(cfg: config.Config) -> frozenset[str]:
@@ -87,11 +111,11 @@ def stale(cfg: config.Config) -> frozenset[str]:
 
 def touch(cfg: config.Config, slug: str, now: float | None = None) -> None:
     """A restore: the procedure starts a fresh signal and leaves review."""
-    info = procrunio.meta(cfg)
-    info.setdefault("restored", {})[slug] = round(now or time.time(), 3)
-    (info.get("review_since") or {}).pop(slug, None)
-    (info.get("archived") or {}).pop(slug, None)
-    procrunio.save(cfg, extra=info)
+    with procrunio.changing(cfg) as data:
+        info = data["meta"] = procrunio.meta_in(data)
+        info.setdefault("restored", {})[slug] = round(now or time.time(), 3)
+        (info.get("review_since") or {}).pop(slug, None)
+        (info.get("archived") or {}).pop(slug, None)
 
 
 def evidence(slug: str) -> str:
@@ -113,6 +137,7 @@ def archive(cfg: config.Config, seg: Segment, run: str, slug: str, why: str) -> 
             if not text or vaultfmt.is_archived(vaultfmt.parse_frontmatter(text)[0]):
                 return False
             new = writegate.set_field(text, "status", "archived")
+            new = writegate.set_field(new, procfmt.REASON, procarchive.curator_reason(why))
             res = gate.commit(
                 cfg, seg, "procedure", rel, new, evidence(slug), extra=extra, engine=True,
                 run_cap=False, refresh=False,

@@ -6,7 +6,6 @@ names, runs doctor again, and asserts the message is gone. A command that only l
 fails when a doctor message names a command that no row covers.
 """
 
-import ast
 import glob
 import json
 import os
@@ -21,17 +20,21 @@ from tests import test_gotchas_fit as gotchas
 from tests import test_protocolsync as protocolsync
 from tests.support import REPO, decision_vault, fakeclaude
 from tests.support import legacy_vault as legacy
+from tests.support.doctor_literals import COMMAND_RE, literals
 from tests.support.doctor_rows import EXTRA_ROWS, QUOTE, Row
+from tests.support.judge_rows import JUDGE_ROWS
 from tests.support.write import WriteCase
 
-COMMAND_RE = re.compile(r"\bjuno ([a-z]+)")
 LISTS_RE = re.compile(r"\b(lists?|shows?|pending)\b")
 SCANNED = (
     "juno/cmd/doctor.py",
     "juno/cmd/doctor_vault.py",
+    "juno/cmd/doctor_fires.py",
     "juno/cmd/doctor_health.py",
     "juno/cmd/doctor_skills.py",
     "juno/cmd/doctor_start.py",
+    "juno/cmd/doctor_judge.py",
+    "juno/core/judgereport.py",
     "juno/core/doctor_stale.py",
     "juno/core/doctor_threads.py",
     "juno/core/doctor_vault.py",
@@ -45,10 +48,14 @@ SCANNED = (
     "juno/core/doctor_hubs.py",
     "juno/core/doctor_language.py",
     "juno/core/doctor_decisions.py",
+    "juno/core/doctor_dups.py",
+    "juno/core/doctor_empty.py",
     "juno/core/doctor_links.py",
     "juno/core/doctor_pinned.py",
+    "juno/core/doctor_pitfalls.py",
     "juno/core/doctor_profiles.py",
     "juno/core/doctor_ruledup.py",
+    "juno/core/doctor_tickets.py",
     "juno/core/doctor_topics.py",
     "juno/core/cardcopies.py",
     "juno/core/notebody.py",
@@ -194,12 +201,8 @@ PITFALL = "- {} · triggers: {} · evidence · 2026-11-01\n"
 
 
 def twin_pitfalls(case: WriteCase) -> None:
-    from tests import test_pitfalldup as twins
-
-    case.put(
-        "pitfalls.md",
-        PITFALL.format(twins.CLAUDE_A, "claude, flags") + PITFALL.format(twins.CLAUDE_B, "claude"),
-    )
+    texts = ("Run claude -p with the prompt first", "Running claude -p with the prompt first")
+    case.put("pitfalls.md", "".join(PITFALL.format(text, "claude, flags") for text in texts))
 
 
 def synthetic_prompt(case: WriteCase) -> None:
@@ -261,6 +264,7 @@ def unkeyed_passages(case: WriteCase) -> None:
 
 ROWS = (
     *EXTRA_ROWS,
+    *JUDGE_ROWS,
     # install and config: `juno init` writes them back
     Row(
         "interpreter",
@@ -493,33 +497,6 @@ ROWS = (
         lists=True,
     ),
 )
-
-
-def literals(path: str) -> list[str]:
-    """String literals of one module that are code, not docstrings; f-strings keep `{}` holes."""
-    with open(os.path.join(REPO, path), encoding="utf-8") as handle:
-        tree = ast.parse(handle.read())
-    skip: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)):
-            first = node.body[0] if node.body else None
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                skip.add(id(first.value))
-        if isinstance(node, ast.JoinedStr):
-            skip.update(id(part) for part in node.values)
-    found: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
-            found.append(node.value)
-        elif isinstance(node, ast.JoinedStr):
-            found.append(
-                "".join(
-                    p.value if isinstance(p, ast.Constant) else "{}"
-                    for p in node.values
-                    if isinstance(p, (ast.Constant, ast.FormattedValue))
-                )
-            )
-    return [x for x in found if COMMAND_RE.search(x)]
 
 
 class Contract(WriteCase):

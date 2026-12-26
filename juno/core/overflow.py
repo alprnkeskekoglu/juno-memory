@@ -3,36 +3,30 @@ a move into triggered knowledge files. Pure: the adapter (adapters/overflowio.py
 vets the triggers and queues the plan as one pending `overflow` item of the rule queue; nothing
 moves until the user accepts it (`juno rule accept`) or `[autonomy]` settles it.
 
-A knowledge file injects its title and its first `topics.SUMMARY_LINES` lines when a trigger
-matches, so a planned file holds at most that many lines: every moved line comes back when one of
-its own triggers matches."""
+Lines about one subject share one file (core/overflowgroup.py, #117), and the block a match
+injects shows the lines that match it (core/knowblock.py), so a moved line comes back when one of
+its own triggers matches. A line the repo's knowledge already holds is not copied
+(core/overflowdup.py): it goes from the profile to the archive.
+
+A "line" here is a `- ` item with all that belongs to it (core/itemblock.py), as one string; one
+under a heading, label or sentence inside the section stays, since it would lose that."""
 
 import re
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import packfit, topics, vaultfmt
+from juno.core import itemblock, mdscan, overflowdup, overflowgroup, packfit, vaultfmt
+from juno.core.overflowgroup import GROW, HAND, NEW, Group, Known
 from juno.core.packs import Caps
 from juno.core.view import VaultView
 
 SECTION = "Gotchas"
 HEADING_RE = re.compile(r"##\s+" + SECTION + r"\s*")
-PER_FILE = topics.SUMMARY_LINES
 MAX_ROUNDS = 6
-SLUG_CHARS = 40
-# The line's own date: a ` · YYYY-MM-DD` field, never a date written inside its text.
-LINE_DATE_RE = re.compile(r" · (20\d\d-[01]\d-[0-3]\d)(?= · |$)")
+VERSION = 2  # of a queued plan; one without it is from before the lines were grouped by subject
 
 Vet = Callable[[str], tuple[list[str], str]]
-
-
-@dataclass
-class Group:
-    file: str
-    topic: str
-    triggers: list[str]
-    lines: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -41,36 +35,61 @@ class Plan:
     size: int
     groups: list[Group]
     kept: list[tuple[str, str]]
+    drops: list[tuple[str, str]] = field(default_factory=list)  # (line, the file that says it)
 
     @property
     def moved(self) -> int:
         return sum(len(g.lines) for g in self.groups)
 
 
-def gotchas_indices(lines: list[str]) -> list[int]:
-    """Indices of the `- ` lines under `## Gotchas` (fenced lines are not headings)."""
+def bounds(lines: list[str]) -> tuple[int, int]:
+    """[start, end) of the lines under `## Gotchas` (fenced or commented lines are no headings)."""
     mask = vaultfmt.fence_mask(lines)
     start = next((i for i, x in enumerate(lines) if not mask[i] and HEADING_RE.fullmatch(x)), None)
     if start is None:
-        return []
-    found: list[int] = []
-    for i in range(start + 1, len(lines)):
-        if not mask[i] and re.match(r"#{1,2}\s", lines[i]):
-            break
-        if lines[i].startswith("- "):
-            found.append(i)
+        return 0, 0
+    after = range(start + 1, len(lines))
+    end = next((i for i in after if not mask[i] and re.match(r"#{1,2}\s", lines[i])), len(lines))
+    return start + 1, end
+
+
+def gotchas_spans(lines: list[str]) -> list[tuple[int, int, str]]:
+    """[start, end) of each live `- ` item under `## Gotchas`, with all its lines
+    (core/itemblock.py), and the text inside the section it stands under: a heading, a label or
+    any sentence above its list ("" for none). "- run `x`" says the opposite without "Never:"."""
+    start, end = bounds(lines)
+    part = itemblock.Items(lines[start:end])
+    found: list[tuple[int, int, str]] = []
+    last = 0
+    for i in part.bullets():
+        if i < last:
+            continue  # it belongs to the item before
+        last = part.span(i)[1]
+        above = part.above(i)
+        found.append((start + i, start + last, above[-1].lines[-1].strip() if above else ""))
     return found
 
 
+def items_of(text: str) -> list[str]:
+    lines = text.split("\n")
+    return ["\n".join(lines[a:b]) for a, b, _ in gotchas_spans(lines)]
+
+
+def under(text: str) -> dict[str, str]:
+    """Item -> the text inside the section it stands under."""
+    lines = text.split("\n")
+    return {"\n".join(lines[a:b]): above for a, b, above in gotchas_spans(lines) if above}
+
+
 def without_lines(text: str, moved: Collection[str]) -> tuple[str, list[str]]:
-    """The profile text without the moved Gotchas lines, and the moved lines it did not hold."""
+    """The profile text without the moved Gotchas items, and the moved items it did not hold."""
     lines = text.split("\n")
     want = list(moved)
     drop: set[int] = set()
-    for i in gotchas_indices(lines):
-        if lines[i] in want:
-            want.remove(lines[i])
-            drop.add(i)
+    for a, b, _ in gotchas_spans(lines):
+        if (item := "\n".join(lines[a:b])) in want:
+            want.remove(item)
+            drop.update(range(a, b))
     return "\n".join(x for i, x in enumerate(lines) if i not in drop), want
 
 
@@ -105,129 +124,137 @@ class Overlay:
         return self.base.linked_paths(kind, key, exclude)
 
 
-def line_text(line: str) -> str:
-    """What a Gotchas line says, for its triggers: no bullet, no ` · ` fields, code unquoted."""
-    return line[2:].split(" · ", 1)[0].replace("`", " ")
-
-
-def slug_of(trigger: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", trigger.lower()).strip("-")[:SLUG_CHARS].strip("-")
-
-
-def target(repo: str, trigger: str, taken: Callable[[str], bool]) -> tuple[str, str] | None:
-    """A free knowledge/<repo>-<slug>[-N].md for a group (a regrown section gets a new one)."""
-    base = slug_of(trigger) or "gotchas"
-    for n in range(1, 100):
-        topic = base if n == 1 else f"{base}-{n}"
-        rel = f"knowledge/{repo}-{topic}.md"
-        if topics.KNOWLEDGE_RE.match(rel[len("knowledge/") :]) and not taken(rel):
-            return rel, topic
-    return None
-
-
-def group(repo: str, lines: list[str], vet: Vet, taken: Callable[[str], bool]) -> Plan:
-    """Lines that share a trigger go to one file (at most PER_FILE lines); a line with no trigger
-    that passes the vetting stays in the profile with the reason."""
-    groups: list[Group] = []
-    kept: list[tuple[str, str]] = []
-    used: set[str] = set()
-    for line in lines:
-        found, reason = vet(line)
-        if not found:
-            kept.append((line, reason))
-            continue
-        home = next(
-            (g for g in groups if len(g.lines) < PER_FILE and set(g.triggers) & set(found)), None
-        )
-        if home is not None:
-            home.lines.append(line)
-            home.triggers += [t for t in found if t not in home.triggers]
-            home.triggers = home.triggers[: topics.MAX_TRIGGERS]
-            continue
-        spot = target(repo, found[0], lambda rel: rel in used or taken(rel))
-        if spot is None:
-            kept.append((line, "no free knowledge file name"))
-            continue
-        used.add(spot[0])
-        groups.append(Group(spot[0], spot[1], list(found), [line]))
-    return Plan(f"projects/{repo}.md", 0, groups, kept)
-
-
 def plan(
-    view: VaultView, caps: Caps, repo: str, vet: Vet, taken: Callable[[str], bool]
+    view: VaultView,
+    caps: Caps,
+    repo: str,
+    vet: Vet,
+    taken: Callable[[str], bool],
+    known: Sequence[Known] = (),
+    preset: str = "none",
 ) -> Plan | None:
     """The move plan for a visible profile whose Gotchas section is over `pack_chars`, else None.
     The lines are the ones the pack cuts; when a planned move still leaves a cut (another block
     took the room back), the next cut lines join, up to MAX_ROUNDS times. A cut line without a
-    usable trigger stays and is listed with the reason, even when the move makes room for it."""
+    usable trigger stays and is listed with the reason, even when the move makes room for it.
+    `known`: the visible knowledge files of the repo."""
     rel = f"projects/{repo}.md"
     text = view.read(rel)
     if not text or view.hidden(rel, text):
         return None
-    size = len(vaultfmt.section(text, SECTION))
+    size = len(mdscan.shown(vaultfmt.section(text, SECTION)))
     if size <= caps.pack_chars:
         return None
-    order = [text.split("\n")[i] for i in gotchas_indices(text.split("\n"))]
+    order = items_of(text)
+    heads = under(text)
+    said = overflowdup.Lines(known, preset)
     verdicts: dict[str, tuple[list[str], str]] = {}
+    repeated: dict[str, str] = {}
 
     def judged(line: str) -> tuple[list[str], str]:
         if line not in verdicts:
-            verdicts[line] = vet(line)
+            verdicts[line] = weighed(line)
         return verdicts[line]
+
+    def weighed(line: str) -> tuple[list[str], str]:
+        if line in heads:  # "- run `x`" under "### Never" says the opposite anywhere else
+            return [], f'it stands under "{heads[line]}" and would lose that'
+        have = said.find(line)
+        if have is None:
+            return vet(line)
+        if have[0] == overflowdup.SAME:
+            repeated[line] = have[1]
+            return [], ""
+        return [], f"{have[1]} has nearly the same line; compare the two and keep one"
 
     moved: list[str] = []
     seen: set[str] = set()  # every line a round cut: the movable move, the rest stay with a reason
     current = view
     for _ in range(MAX_ROUNDS):
-        cut = packfit.cut_lines(current, caps, repo, SECTION)
+        cut = packfit.cut_items(current, caps, repo, SECTION, items_of(current.read(rel)))
         seen.update(cut)
-        new = [x for x in cut if x not in moved and judged(x)[0]]
+        new = [x for x in cut if x not in moved and (judged(x)[0] or x in repeated)]
         if not new:
             break
         moved += new
         current = Overlay(view, rel, without_lines(text, moved)[0])
-    seen.update(packfit.cut_lines(current, caps, repo, SECTION))
-    picked = [x for x in order if x in seen]
-    found = group(repo, picked, judged, taken)
-    found.size = size
-    return found if found.groups else None
+    seen.update(packfit.cut_items(current, caps, repo, SECTION, items_of(current.read(rel))))
+    out = Plan(rel, size, [], [])
+    found: dict[str, list[str]] = {}
+    texts: set[str] = set()
+    for line in order:
+        if line not in seen:
+            continue
+        triggers, reason = judged(line)
+        words = overflowdup.plain(line, preset)
+        if line in repeated or (triggers and words in texts):
+            out.drops.append((line, repeated.get(line, "")))
+        elif triggers:
+            found[line] = triggers
+            texts.add(words)
+        else:
+            out.kept.append((line, reason))
+    out.groups, full = overflowgroup.build(repo, found, known, taken)
+    out.kept += full
+    return out if out.groups or out.drops else None
 
 
-def moved_provenance(
-    profile: list[str], moved: list[str], src: str, today: str
-) -> tuple[str, str, list[str]]:
-    """valid_from, verified and sources of a file made from moved Gotchas lines: the lines keep
-    the age and provenance they had in the profile (a move is not a new check)."""
-    fields, _ = vaultfmt.parse_frontmatter("\n".join(profile))
-    verified = vaultfmt.field_str(fields, "verified") or today
-    dates = [d for line in moved for d in LINE_DATE_RE.findall(line.rstrip())]
-    valid_from = min([*dates, verified])
-    sources = [*vaultfmt.field_items(fields, "sources"), src]
-    return valid_from, verified, list(dict.fromkeys(x for x in sources if x))
+def groups_in(item: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [g for g in item.get("groups") or [] if isinstance(g, dict)]
+
+
+def drops_in(item: Mapping[str, Any]) -> list[tuple[str, str]]:
+    rows = [d for d in item.get("drops") or [] if isinstance(d, dict)]
+    return [(str(d.get("line") or ""), str(d.get("in") or "")) for d in rows if d.get("line")]
 
 
 def summary(item: Mapping[str, Any]) -> str:
     """One line for the pending list and the start nudge."""
-    groups = [g for g in item.get("groups") or [] if isinstance(g, dict)]
+    groups = groups_in(item)
     kept = list(item.get("kept") or [])
+    hand = sum(g.get("into") == HAND for g in groups)
+    drops = len(drops_in(item))
     moved = sum(len(g.get("lines") or []) for g in groups)
     said = (
         f"move {moved} {SECTION} lines of {item.get('file')} that the pack cuts into "
         f"{len(groups)} triggered knowledge files"
     )
+    said += f" ({hand} made by hand: only you can accept that)" if hand else ""
+    said += f"; {drops} lines that knowledge already holds go to the archive" if drops else ""
     return said + (f"; {len(kept)} lines stay (see the reasons)" if kept else "")
 
 
-def pending_lines(item: Mapping[str, Any]) -> list[str]:
-    """`juno rule pending` for a move: each target file with its triggers and lines, then the
-    lines that stay and why."""
-    out = [f"{item['id']} · {item.get('file')} · {item.get('rule')} · src: the pack budget"]
-    for group in item.get("groups") or []:
-        if isinstance(group, dict):
-            triggers = ", ".join(group.get("triggers") or [])
-            out.append(f"  to {group.get('file')} (triggers: {triggers})")
-            out += [f"    {line}" for line in group.get("lines") or []]
+INTO = {
+    NEW: "to",
+    GROW: "to the existing",
+    HAND: "to the file you made,",
+}
+
+
+def indented(item: object) -> str:
+    return str(item).replace("\n", "\n    ")
+
+
+def plan_lines(item: Mapping[str, Any]) -> list[str]:
+    """Each target file with its triggers and lines, the lines that go to the archive because
+    knowledge holds them, then the lines that stay and why."""
+    out: list[str] = []
+    for group in groups_in(item):
+        triggers = ", ".join(group.get("triggers") or [])
+        to = INTO.get(str(group.get("into") or NEW), "to")
+        out.append(f"  {to} {group.get('file')} (triggers: {triggers})")
+        out += [f"    {indented(line)}" for line in group.get("lines") or []]
+    for line, rel in drops_in(item):
+        out.append(
+            f"  to the archive: {indented(line)} ({rel or 'another line of this move'} says it)"
+        )
     for kept in item.get("kept") or []:
         if isinstance(kept, dict):
-            out.append(f"  stays: {kept.get('line')} ({kept.get('reason')})")
+            out.append(f"  stays: {indented(kept.get('line'))} ({kept.get('reason')})")
     return out
+
+
+def pending_lines(item: Mapping[str, Any]) -> list[str]:
+    """`juno rule pending` for a move."""
+    head = f"{item['id']} · {item.get('file')} · {item.get('rule')} · src: the pack budget"
+    return [head, *plan_lines(item)]

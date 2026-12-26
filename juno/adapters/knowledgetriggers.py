@@ -15,7 +15,7 @@ from typing import Any
 from juno import config
 from juno.adapters import fs, ledgerio, queues, usageio, vaultview
 from juno.adapters.learnkinds.base import Ctx, vault_text
-from juno.core import candidates, prompts, topics, triggerprop, vaultfmt, writegate
+from juno.core import candidates, jsonl, prompts, topics, triggerprop, vaultfmt, writegate
 
 PER_RUN = 3
 SLUG_DIRS = ("knowledge", "procedures", "notes", "ideas", "decisions", "projects")
@@ -26,7 +26,7 @@ def typed_prompts(cfg: config.Config, sid: str) -> list[tuple[float, str]]:
     path = ledgerio.ledger_path(cfg, sid)
     raw = fs.read_bytes(path) if path else None
     found: list[tuple[float, str]] = []
-    for line in (raw or b"").decode("utf-8", errors="replace").splitlines():
+    for line in jsonl.rows(raw):
         try:
             rec: dict[str, Any] = json.loads(line)
         except ValueError:
@@ -70,8 +70,8 @@ def vocab(cfg: config.Config) -> triggerprop.Vocab:
     total = 0
     for name in view.names("knowledge"):
         rel = f"knowledge/{name}"
-        text = view.read(rel)
-        if not topics.KNOWLEDGE_RE.match(name) or view.hidden(rel, text):
+        text = view.readable(rel)
+        if text is None or not topics.KNOWLEDGE_RE.match(name) or view.hidden(rel, text):
             continue
         fields, body = vaultfmt.parse_frontmatter(text)
         total += 1

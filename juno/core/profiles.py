@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 
-from juno.core import vaultfmt
+from juno.core import mdscan, vaultfmt
 
 START = "<!-- juno:tickets:start -->"
 END = "<!-- juno:tickets:end -->"
@@ -49,15 +49,13 @@ def is_generated(body: str) -> bool:
 def markers(text: str) -> tuple[list[Span], list[Span]]:
     starts: list[Span] = []
     ends: list[Span] = []
-    in_fence = False
     pos = 0
-    for line in text.splitlines(keepends=True):
-        if vaultfmt.FENCE_RE.match(line):
-            in_fence = not in_fence
-        elif not in_fence:
+    lines = text.split("\n")
+    for line, code in zip(lines, mdscan.scan(lines).code, strict=True):
+        if not code:
             starts += [(pos + m.start(), pos + m.end()) for m in START_RE.finditer(line)]
             ends += [(pos + m.start(), pos + m.end()) for m in END_RE.finditer(line)]
-        pos += len(line)
+        pos += len(line) + 1
     return starts, ends
 
 
@@ -72,15 +70,14 @@ def rewrite(text: str, body: str) -> Rewrite:
         return Rewrite(text[:a0] + START + "\n" + body + "\n" + END + text[b1:], "", manual)
     if starts or ends:
         return Rewrite(None, "ambiguous tickets markers", None)
-    pieces = text.splitlines(keepends=True)
-    in_fence = False
-    for i, line in enumerate(pieces):
-        if vaultfmt.FENCE_RE.match(line):
-            in_fence = not in_fence
-        if not in_fence and HEADING_RE.match(line.rstrip("\r\n")):
-            head = line if line.endswith("\n") else line + "\n"
-            block = f"{START}\n{body}\n{END}\n"
-            return Rewrite("".join(pieces[:i]) + head + block + "".join(pieces[i + 1 :]), "", None)
+    lines = text.split("\n")
+    mask = vaultfmt.fence_mask(lines)
+    for i, line in enumerate(lines):
+        if not mask[i] and HEADING_RE.match(line.rstrip("\r")):
+            block = [START, body, END]
+            return Rewrite(
+                "\n".join([*lines[: i + 1], *block, *(lines[i + 1 :] or [""])]), "", None
+            )
     return Rewrite(None, "no Tickets heading or markers", None)
 
 

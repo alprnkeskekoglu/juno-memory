@@ -9,7 +9,9 @@ not Juno's own verbs), with the grounding a new procedure gets (`procverify`):
   something else, so the run says nothing about the procedure (#73). Like `unused` it neither
   earns nor counts for review, and it is the first row dropped and never a sign of use;
 - `repaired`: a step broke and a different command fixed it, so the text is wrong; the run
-  neither earns nor counts for review, and the card run is told the fix.
+  neither earns nor counts for review, and the card run is told the fix;
+- `led`: another skill ran the steps (`core/proccredit.py`, #130). It neither earns nor counts
+  as use, and the row names the skill.
 A run counts once per segment; a later card of the segment never turns ok or failed into unused.
 """
 
@@ -25,7 +27,11 @@ STEP_RE = re.compile(r"^\d+\.\s+(.+)$", re.M)
 STEPS_RE = re.compile(r"^##\s+Steps\s*$(.*?)(?=^##\s|\Z)", re.M | re.S | re.I)
 JUDGED = ("ok", "failed")
 IRRELEVANT = "irrelevant"
+LED = "led"
+NOISE = (IRRELEVANT, "unused", LED)  # what a full window drops first, in this order
+NO_USE = (IRRELEVANT, LED)  # rows that are no sign of use for the curator
 KEEP = 10
+FIXED = "fixed"  # in a clean row: hashes of the steps that ran exactly as written (#133)
 
 
 def steps_of(body: str) -> list[str]:
@@ -56,7 +62,7 @@ def step_parts(step: str, raw: str) -> set[str]:
     shapes = wanted(step)
     if not shapes:
         return {" ".join(raw.split())}
-    return {" ".join(t) for t in cmdseq.parts(raw) if cmdseq.part_shape(t) in shapes}
+    return {" ".join(t) for t in cmdseq.parts(raw) if cmdseq.forms(t) & shapes}
 
 
 def runs_step(step: str, raw: str, text: str) -> bool:
@@ -75,6 +81,15 @@ def last_run(step: str, commands: Sequence[Run]) -> Command | None:
     return None
 
 
+def followed(
+    steps: Sequence[str], commands: Sequence[Run], min_grounded: int = 2, share: float = 0.5
+) -> bool:
+    """The steps that ran meet the same bar as a new procedure."""
+    counted = ran(commands)
+    hit = sum(1 for s in steps if last_run(s, counted))
+    return bool(hit) and hit >= min(min_grounded, len(steps)) and hit >= share * len(steps)
+
+
 def outcome(
     steps: Sequence[str],
     checks: Sequence[str],
@@ -85,14 +100,10 @@ def outcome(
     """`failed` when a step or check that ran last failed; `ok` when the steps that ran meet the
     same bar as a new procedure; else `unused`."""
     counted = ran(commands)
-    step_runs = [last_run(s, counted) for s in steps]
-    runs = [r for r in [*step_runs, *(last_run(c, counted) for c in checks)] if r]
+    runs = [r for r in (last_run(s, counted) for s in [*steps, *checks]) if r]
     if any(failed for _, failed in runs):
         return "failed"
-    hit = sum(1 for r in step_runs if r)
-    if hit and hit >= min(min_grounded, len(steps)) and hit >= share * len(steps):
-        return "ok"
-    return "unused"
+    return "ok" if followed(steps, commands, min_grounded, share) else "unused"
 
 
 def touched(steps: Sequence[str], checks: Sequence[str], commands: Sequence[Run]) -> bool:
@@ -118,19 +129,34 @@ def repairs(steps: Sequence[str], commands: Sequence[Run]) -> list[tuple[int, st
     return out
 
 
-def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
-    """Add or replace this segment's run, newest last, at most KEEP; past KEEP the oldest
-    `irrelevant` rows go first, so noise never pushes out a judged run (and the earned state)."""
+def joined(runs: Sequence[dict[str, Any]], row: dict[str, Any]) -> dict[str, Any]:
+    """This segment's one row: what an earlier card of it found stays when `row` says less."""
     old = next((r for r in runs if r.get("sid") == row["sid"]), None)
     if old and (
-        (old.get("outcome") in JUDGED and row["outcome"] == "unused")
+        (old.get("outcome") in JUDGED and row["outcome"] in ("unused", LED))
+        or (old.get("outcome") == LED and row["outcome"] == "unused")
         or row["outcome"] == IRRELEVANT
     ):
-        row = {**row, "outcome": old["outcome"], "sha": old.get("sha")}
-    out = [*(r for r in runs if r.get("sid") != row["sid"]), row]
+        return {**old, **({"t": row["t"]} if "t" in row else {})}
+    if old and old.get("outcome") == row["outcome"] == "ok" and old.get("sha") == row.get("sha"):
+        # Never both: each card's steps agree on the arguments, two cards' steps may not (#133).
+        marks = max(old.get(FIXED) or [], row.get(FIXED) or [], key=len)
+        return {**row, FIXED: marks} if marks else row
+    return row
+
+
+def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Add or replace this segment's run, newest last, at most KEEP. Past KEEP the oldest
+    `irrelevant` row goes first, then the oldest `unused` and `led` one (even the new one), then
+    the oldest of the rest: a trigger nobody followed never pushes out a run that says something
+    (#72). What a dropped row says is not lost: a clean run it lapses is marked, and `led` runs
+    are kept apart (`procrunio.led_rows`)."""
+    row = joined(runs, row)
+    before = [r for r in runs if r.get("sid") != row["sid"]]
+    out = [*({**r, "lapsed": True} if lapses(r, row) else r for r in before), row]
     while len(out) > KEEP:
-        noise = next((i for i, r in enumerate(out) if r.get("outcome") == IRRELEVANT), 0)
-        del out[noise]
+        spots = [i for kind in NOISE for i, r in enumerate(out) if r.get("outcome") == kind]
+        del out[spots[0] if spots else 0]
     return out
 
 
@@ -145,8 +171,26 @@ def review(runs: Sequence[Mapping[str, Any]], fails: int = 2, sha: str | None = 
 
 
 def earned(runs: Sequence[Mapping[str, Any]], sha: str) -> bool:
-    """A clean run of the current text: what lets an unverified procedure be model-invoked."""
-    return any(r.get("outcome") == "ok" and r.get("sha") == sha for r in runs)
+    """A clean run of the current text in the window. `procearn.standing` has the whole answer:
+    what the last clean run is worth after an edit, or once the window has dropped it."""
+    return any(
+        r.get("outcome") == "ok" and r.get("sha") == sha and not lapsed(r, runs[i + 1 :])
+        for i, r in enumerate(runs)
+    )
+
+
+def lapsed(ok: Mapping[str, Any], later: Sequence[Mapping[str, Any]]) -> bool:
+    """A clean run from before runs named their source (`src`, #130) counts until the next run
+    that has one and says something: who led the old one is unknown."""
+    return "src" not in ok and (ok.get("lapsed") is True or any(speaks(r) for r in later))
+
+
+def speaks(row: Mapping[str, Any]) -> bool:
+    return "src" in row and row.get("outcome") in (*JUDGED, LED)
+
+
+def lapses(old: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    return old.get("outcome") == "ok" and "src" not in old and speaks(row)
 
 
 def checks_of(body: str) -> list[str]:

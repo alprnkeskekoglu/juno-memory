@@ -88,6 +88,7 @@ class HooksJson(unittest.TestCase):
     def test_matchers(self) -> None:
         hooks = load("hooks", "hooks.json")["hooks"]
         self.assertIn("AskUserQuestion", hooks["PreToolUse"][0]["matcher"])  # type: ignore[index]
+        # every tool: PostToolUse must see each Skill call to record who led a run (#130)
         self.assertEqual(hooks["PostToolUse"][0]["matcher"], "*")  # type: ignore[index]
         self.assertEqual(hooks["PostToolUseFailure"][0]["matcher"], "*")  # type: ignore[index]
         self.assertNotIn("matcher", hooks["SessionStart"][0])  # type: ignore[index]

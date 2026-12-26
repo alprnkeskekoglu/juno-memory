@@ -3,13 +3,13 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
-from juno.core import fold, prompts, sessionkey
+from juno.core import fold, jsonl, prompts, sessionkey
 from juno.core.detect import Tickets
 
 MAX_LINE_BYTES = 4000
-SHRINKABLE = ("repos", "edits", "tickets", "cmd_tickets", "keys")
+SHRINKABLE = ("repos", "edits", "commits", "changes", "tickets", "cmd_tickets", "keys")
 SIGNALS = ("write", "rule", "staged", "cue")
 NOT_DECISIONS = ("card", "undo")
 COMPACT_TURNS = 2
@@ -26,6 +26,22 @@ class Rules:
     preset: str = "none"
     signals: tuple[str, ...] = SIGNALS
     tickets: Tickets = field(default_factory=Tickets)
+
+
+class SkillCall(NamedTuple):
+    """A skill the model called or the user typed as a command; its arguments are not kept."""
+
+    name: str
+    t: float
+    turn: int
+    agent: bool = False  # called inside a subagent
+    typed: bool = False  # `/name` as the user typed it: a skill only when one has that name
+    user: bool = False  # called by the user, not by the model
+
+
+def time_of(rec: Record) -> float:
+    stamp = rec.get("t")
+    return float(stamp) if isinstance(stamp, (int, float)) else 0.0
 
 
 def safe_id(sid: object) -> bool:
@@ -80,13 +96,16 @@ class Segment:
         self.rules = rules or Rules()
         self.turns = self.tools = self.since_turns = self.since_tools = 0
         self.fails = 0
+        self.fail_keys: Counter[str] = Counter()  # error key (core/errorkey): times seen
         self.edits: Counter[str] = Counter()
         self.ticket_edits: Counter[str] = Counter()
-        self.tickets: Counter[str] = Counter()
+        self.commit_tickets: Counter[str] = Counter()  # commits and pushes in a checkout on it
+        self.tickets: Counter[str] = Counter()  # the tickets the segment is attributed to
         self.typed_tickets: Counter[str] = Counter()
-        self.start_tickets: Counter[str] = Counter()
-        self.main_tickets: Counter[str] = Counter()
+        self.main_tickets: Counter[str] = Counter()  # tracker calls of the main session
         self.command_tickets: Counter[str] = Counter()
+        # Branch names of checkouts that were only read or started in (#118): never attributed.
+        self.branch_tickets: Counter[str] = Counter()
         self.repos: dict[str, str | None] = {}
         self.last_repo: str | None = None
         self.packs: dict[str, str] = {}
@@ -94,6 +113,10 @@ class Segment:
         self.procs_fired: set[str] = set()  # procedure slugs injected by their triggers
         self.procs_strong: set[str] = set()  # fired at least once not `weak`
         self.procs_used: set[str] = set()  # procedure slugs invoked as /juno-<slug> skills
+        self.proc_uses: list[tuple[str, float]] = []  # each of those, with its time
+        self.proc_steps: list[tuple[str, float]] = []  # slug and time per injection of its steps
+        self.skills: list[SkillCall] = []  # every skill and typed command, `juno-` or not
+        self.prompt_t: dict[str, float] = {}
         self.full_packs = 0
         self.raw_prompts: dict[str, str] = {}
         self.synthetic: set[str] = set()
@@ -101,6 +124,13 @@ class Segment:
         self.pref_seen: list[Record] = []
         self.asks: dict[str, bool] = {}
         self.answers: dict[tuple[str, int], str] = {}
+        self.answer_t: dict[tuple[str, int], float] = {}
+        self.labels: set[tuple[str, int]] = set()  # the answers that are an option's own text
+        self.answer_q: dict[tuple[str, int], int] = {}  # which question of the call it answers
+        # Per question its options and text, whether a paste was left out of the answer, the time.
+        self.asked: dict[tuple[str, int], tuple[str, bool, float]] = {}
+        self.cut: set[str] = set()  # the prompts a paste was left out of
+        self.quoted: dict[str, str] = {}  # what this process quoted from a source, by its id
         self.title: str | None = None
         self.last_msg = ""
         self.dirty = False
@@ -219,7 +249,7 @@ class Segment:
         if isinstance(rec.get("transcript"), str) and rec["transcript"]:
             self.transcript = rec["transcript"]
         for repo, ticket in rec.get("repos") or []:
-            self.touch(repo, ticket, self.start_tickets)
+            self.visit(repo, ticket, main=True)
 
     def on_private(self, rec: Record) -> None:
         self.private = True
@@ -233,6 +263,8 @@ class Segment:
 
     def on_fail(self, rec: Record) -> None:
         self.fails += 1
+        if isinstance(rec.get("err"), str):
+            self.fail_keys[rec["err"]] += 1
 
     @property
     def prompts(self) -> dict[str, str]:
@@ -250,6 +282,9 @@ class Segment:
             self.live()
             self.turns += 1
             self.prompt_turn[pid] = self.turns
+            self.prompt_t[pid] = time_of(rec)
+            if rec.get("cut") is True:
+                self.cut.add(pid)
             self.since_turns += 1
             self.cues += rec.get("cue") is True
             if self.compact_carded and self.since_turns >= COMPACT_TURNS:
@@ -289,8 +324,21 @@ class Segment:
         tid = str(rec.get("tid") or "")
         if not self.ask_clean(tid):
             return
-        key = (tid, int(rec.get("k", 0)))
+        k, q = rec.get("k", 0), rec.get("q", 0)
+        if not isinstance(k, int) or not isinstance(q, int):
+            return
+        key = (tid, k)
+        self.answer_q[key] = q
         self.answers[key] = self.answers.get(key, "") + str(rec.get("text") or "")
+        self.answer_t[key] = time_of(rec)
+        if rec.get("label") is True:
+            self.labels.add(key)
+
+    def on_asked(self, rec: Record) -> None:
+        tid, q = str(rec.get("tid") or ""), rec.get("q", 0)
+        if self.ask_clean(tid) and isinstance(q, int):
+            text = str(rec.get("text") or "")
+            self.asked[tid, q] = (text, rec.get("cut") is True, time_of(rec))
 
     def quote_sources(self) -> list[tuple[str, str]]:
         answers = [
@@ -303,14 +351,16 @@ class Segment:
         self.live()
         self.tools += 1
         self.since_tools += 1
-        hits = None if rec.get("agent") else self.main_tickets
+        main = not rec.get("agent")
         for repo, ticket in rec.get("repos") or []:
-            self.touch(repo, ticket, hits)
+            self.visit(repo, ticket, main)
         for repo, ticket in rec.get("edits") or []:
-            self.touch(repo, ticket, hits)
+            self.work(repo, ticket, main, self.ticket_edits)
             self.edits[repo] += 1
-            if ticket:
-                self.ticket_edits[ticket] += 1
+        for repo, ticket in self.commit_rows(rec):
+            self.work(repo, ticket, main, self.commit_tickets)
+        for repo, ticket in rec.get("changes") or []:  # files changed through Bash: they attribute
+            self.work(repo, ticket, main, self.ticket_edits)  # the ticket, and count no edit
         if not rec.get("agent"):
             self.on_keys(rec)
         if rec.get("boundary"):
@@ -328,30 +378,47 @@ class Segment:
                 self.tickets[key] += 1
                 self.main_tickets[key] += 1
 
-    def touch(self, repo: str, ticket: str | None, source: Counter[str] | None = None) -> None:
-        ticket = ticket if self.rules.tickets.enabled else None
-        if ticket or repo not in self.repos:
-            self.repos[repo] = ticket or self.repos.get(repo)
-        if source is not None:
+    def commit_rows(self, rec: Record) -> list[Any]:
+        """The checkouts a call committed or pushed in. A row from before `commits` existed says
+        only that it was a boundary: its repos count, as they did when it was written."""
+        rows = rec.get("commits")
+        if rows is None and rec.get("boundary"):
+            rows = rec.get("repos")
+        return rows or []
+
+    def visit(self, repo: str, ticket: str | None, main: bool) -> None:
+        """A contact with a checkout. Its branch name alone attributes nothing (#118)."""
+        self.repos.setdefault(repo, None)
+        if main:
             self.last_repo = repo
-        if ticket:
+        if ticket and self.rules.tickets.enabled:
+            self.branch_tickets[ticket] += 1
+
+    def work(self, repo: str, ticket: str | None, main: bool, source: Counter[str]) -> None:
+        """An edit, commit or push in a checkout: the ticket of its branch is attributed."""
+        self.visit(repo, None, main)
+        if ticket and self.rules.tickets.enabled:
+            self.repos[repo] = ticket
             self.tickets[ticket] += 1
-            if source is not None:
-                source[ticket] += 1
+            source[ticket] += 1
+
+    def attributed(self, found: dict[str, str | None]) -> dict[str, str | None]:
+        """`found` (repo to branch ticket) without the tickets this segment is not attributed to."""
+        return {repo: ticket if ticket in self.tickets else None for repo, ticket in found.items()}
 
     def ticket_rank(self, key: str) -> tuple[int, int, int, int]:
         return (
             self.ticket_edits[key],
             self.typed_tickets[key],
-            self.start_tickets[key],
+            self.commit_tickets[key],
             self.main_tickets[key],
         )
 
     def corroborated(self, key: str) -> bool:
         return bool(
             self.ticket_edits[key]
+            or self.commit_tickets[key]
             or self.main_tickets[key]
-            or self.start_tickets[key]
             or self.command_tickets[key]
         )
 
@@ -385,10 +452,21 @@ class Segment:
             self.procs_fired.add(rec["slug"][:80])
             if not rec.get("weak"):  # an event written before `weak` existed counts as specific
                 self.procs_strong.add(rec["slug"][:80])
+            if not rec.get("ptr"):  # a pointer to the skill holds no steps to follow
+                self.proc_steps.append((rec["slug"][:80], time_of(rec)))
 
     def on_proc_used(self, rec: Record) -> None:
         if isinstance(rec.get("slug"), str) and rec["slug"]:
             self.procs_used.add(rec["slug"][:80])
+            self.proc_uses.append((rec["slug"][:80], time_of(rec)))
+
+    def on_skill(self, rec: Record) -> None:
+        name, turn = str(rec.get("name") or "")[:80], rec.get("turn")
+        if name:
+            at = turn if isinstance(turn, int) else self.turns
+            agent, user = rec.get("agent") is True, rec.get("by") == "user"
+            typed = user and not rec.get("known")
+            self.skills.append(SkillCall(name, time_of(rec), at, agent, typed, user))
 
     def on_learn_cmd(self, rec: Record) -> None:
         self.learn_pid = str(rec.get("pid") or "-")[:40]
@@ -463,7 +541,10 @@ class Segment:
 
 
 def fold_lines(sid: str, lines: Iterable[bytes | str], rules: Rules | None = None) -> Segment:
-    seg = Segment(sid, rules)
+    return fold_into(Segment(sid, rules), lines)
+
+
+def fold_into(seg: Segment, lines: Iterable[bytes | str]) -> Segment:
     for line in lines:
         try:
             rec = json.loads(line)
@@ -479,7 +560,7 @@ def scan_synthetic(data: str) -> tuple[list[str], int, set[str]]:
     dropped = 0
     pids: set[str] = set()
     parsed: list[tuple[str, Any]] = []
-    for line in data.splitlines():
+    for line in jsonl.rows(data):
         try:
             rec = json.loads(line)
         except ValueError:

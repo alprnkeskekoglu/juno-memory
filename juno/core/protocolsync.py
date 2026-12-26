@@ -30,6 +30,7 @@ SHIPPED: dict[str, tuple[str, ...]] = {
         "2f25862d96dc89ba5ddae0e123ea74f66c64e7f1df87e296d7f75647a992d856",
         "85578da9660729f82a890dc822a8d240dd8d6d77586a80e40f5d282d2f523e02",
         "99b3824bde821dc1cf9192e8a675e6d33a635cd4f41b8adc2c9a8403c4d44fd5",
+        "5ca7368513c1999d6eb1267771e54d00b3a7f92ad4fa0b2eef98e9dfd82ec2e1",
     ),
     "vault-files.md": (
         "02b4850bd756fe2d2b96f6f3bb91beb674a66bf4ef2832424d3415ac2873363e",
@@ -51,6 +52,7 @@ SHIPPED: dict[str, tuple[str, ...]] = {
         "cb558affbbc1e4355a8f4641628d39233babd7c2b0bf683f2ab01e50e32a849f",
         "c7c27e8380b96d19c48769f45716e03dfa0e9127c750b68f323a2c9fbb9ca3a0",
         "595dae2f154e45e51dc20bc1614325753c1f13ceb88bfed3cdd5c7e25b64568e",
+        "0a2fe66eba9d133ea1be11923ce29dac72ad26d8f35d05dc3e54add52a31fc84",
     ),
 }
 

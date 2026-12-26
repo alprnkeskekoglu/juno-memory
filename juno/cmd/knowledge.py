@@ -4,12 +4,13 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from juno import config
-from juno.adapters import gate, knowledgetriggers, queues, triggervet
+from juno.adapters import forgotten, gate, knowledgetriggers, moveio, queues, store, triggervet
 from juno.cmd import fix, gateio, linkargs, write
 from juno.core import (
     candidates,
     consolidate,
     linkline,
+    overflow,
     privacy,
     rulepolicy,
     topics,
@@ -17,7 +18,7 @@ from juno.core import (
 )
 from juno.core.errors import CAP, CONFLICT, EVIDENCE, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
-from juno.core.overflow import moved_provenance
+from juno.core.movedates import moved_provenance
 
 URL_RE = re.compile(r"^https?://[^\s·]{4,200}$")
 MAX_URLS = 2
@@ -69,6 +70,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="a fragment of each line as it is now, one per line, in the order of the lines",
     )
     gateio.evidence_option(move)
+    over = sub.add_parser(
+        "overflow", help="plan the move of the Gotchas lines a repo pack cuts, and queue it"
+    )
+    over.add_argument("--repo", help="only this repo's profile")
+    over.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
 
 
 def provenance(cfg: config.Config, seg: Segment, args: argparse.Namespace) -> str:
@@ -111,7 +117,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         if specs:
             new = linkline.with_links(new, specs, canon)
         res = gate.commit(cfg, seg, "knowledge", rel, new, src)
-    return gateio.report(res, "fact written to")
+        gone = forgotten.replaced(cfg, seg, res, old, new, src)
+    return gateio.report(res, "fact written to", gone)
 
 
 def triggers_check(cfg: config.Config, raw: str) -> list[str]:
@@ -125,7 +132,7 @@ def triggers_check(cfg: config.Config, raw: str) -> list[str]:
 
 def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
-    rel = args.file
+    rel = store.spelled(cfg, args.file)
     head, _, name = rel.partition("/")
     if head != "knowledge" or not topics.KNOWLEDGE_RE.match(name):
         raise Refused("give a knowledge file as knowledge/<topic>.md", USAGE)
@@ -155,7 +162,8 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     slug = writegate.check_slug(args.topic, "topic")
     found = triggers_check(cfg, args.triggers)
     src = gate.anchor(cfg, seg, args.evidence, user_only=False)
-    profile = f"projects/{repo}.md"
+    profile = store.spelled(cfg, f"projects/{repo}.md")
+    repo = profile.partition("/")[2][:-3]
     rel = f"knowledge/{repo}-{slug}.md"
     if not topics.KNOWLEDGE_RE.match(rel.partition("/")[2]):
         raise Refused(f"{rel} is not a valid knowledge file name", FORMAT)
@@ -166,45 +174,48 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         lines: list[str] = []
         for number, was in zip(numbers, args.was, strict=True):
             _, lines, _ = fix.locate(cfg, f"{profile}:{number}", was, forget=True)
+        spans = {a: b for a, b, _ in overflow.gotchas_spans(lines)}  # each bullet with its lines
+        above = {a: text for a, _, text in overflow.gotchas_spans(lines) if text}
         for number in numbers:
-            line = lines[number - 1]
-            if (
-                not line.startswith("- ")
-                or consolidate.section_of(lines, number - 1) != "## Gotchas"
-            ):
+            if number - 1 in above:
+                raise Refused(
+                    f'line {number} of {profile} stands under "{above[number - 1]}" and would lose '
+                    "that; it stays (a line that says both can go in with `juno knowledge add`)",
+                    CONFLICT,
+                )
+            if number - 1 not in spans:
                 raise Refused(
                     f"line {number} of {profile} is not a bullet under ## Gotchas", FORMAT
                 )
-            moved.append(line)
-        valid_from, verified, sources = moved_provenance(lines, moved, src, write.today())
+            moved.append("\n".join(lines[number - 1 : spans[number - 1]]))
         head = writegate.frontmatter(
             {
                 "title": f"{repo} {slug}",
                 "topic": f"{repo}-{slug}",
                 "repos": f"[{repo}]",
-                "sources": f"[{', '.join(sources)}]",
-                "valid_from": valid_from,
-                "verified": verified,
+                **moved_provenance(lines, moved, src, write.today()),
             }
         )
         body = f"{head}\n# {repo}-{slug}\n\n" + "\n".join(moved) + "\n"
         for number in sorted(numbers, reverse=True):
-            del lines[number - 1]
-        res = gate.commit(cfg, seg, "move", profile, writegate.join(lines), src)
-        gate.commit(
+            del lines[number - 1 : spans[number - 1]]
+        text = knowledgetriggers.with_triggers(body, found)
+        res = moveio.move(
             cfg,
             seg,
-            "move-knowledge",
-            rel,
-            knowledgetriggers.with_triggers(body, found),
+            moveio.Write("move", profile, writegate.join(lines)),
+            [moveio.Write("move-knowledge", rel, text)],
             src,
-            extra={"link": res.id},
-            run_cap=False,
         )
     return gateio.report(res, f"{len(numbers)} lines moved to {rel} from")
 
 
+def do_overflow(cfg: config.Config, args: argparse.Namespace) -> int:
+    from juno.cmd import overflowplan  # late: only this action plans a move
+
+    return overflowplan.do(cfg, args)
+
+
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
-    return gateio.run_verb(
-        args, env, {"triggers": do_triggers, "move": do_move}.get(args.action, do)
-    )
+    actions = {"triggers": do_triggers, "move": do_move, "overflow": do_overflow}
+    return gateio.run_verb(args, env, actions.get(args.action, do))

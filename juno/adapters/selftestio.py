@@ -1,4 +1,5 @@
-"""State file of `juno selftest`: `selftest.json` in the state dir (mode 0600, atomic, locked)."""
+"""State files of `juno selftest`, in the state dir (mode 0600, atomic): `selftest.json`, the
+questions (locked), and `selftest-last.json`, the ranks of the last run (rewritten whole)."""
 
 import contextlib
 import json
@@ -7,11 +8,11 @@ from collections.abc import Iterator
 from typing import Any
 
 from juno import config
-from juno.adapters import fs, glossaryio, index, indexquery
-from juno.core import search as search_core
+from juno.adapters import fs, index, retrieve
 from juno.core import selftest as core
 
 STATE_FILE = "selftest.json"
+LAST_FILE = "selftest-last.json"
 LOCK_FILE = "selftest.lock"
 LOCK_SECONDS = 5.0
 
@@ -37,6 +38,24 @@ def save(cfg: config.Config, state: dict[str, Any]) -> None:
     fs.atomic_write(state_path(cfg), text.encode(), 0o600)
 
 
+def load_last(cfg: config.Config) -> dict[str, Any] | None:
+    """The stored last run; None when there is none, {} when it cannot be read."""
+    try:
+        raw = fs.read_bytes(os.path.join(cfg.state, LAST_FILE))
+        data = None if raw is None else json.loads(raw.decode("utf-8", "replace"))
+    except OSError, ValueError:
+        return {}
+    if raw is None:
+        return None
+    return data if isinstance(data, dict) else {}
+
+
+def save_last(cfg: config.Config, data: dict[str, Any]) -> None:
+    fs.ensure_private_dir(cfg.state)
+    text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    fs.atomic_write(os.path.join(cfg.state, LAST_FILE), text.encode(), 0o600)
+
+
 @contextlib.contextmanager
 def locked(cfg: config.Config) -> Iterator[None]:
     fs.ensure_private_dir(cfg.state)
@@ -55,43 +74,25 @@ def vault_file(cfg: config.Config, rel: str) -> None:
         raise core.Invalid(f"--expect: no such file in the vault: {rel}")
 
 
-def search(
-    cfg: config.Config, db: str, query: str, limit: int, corr: dict[str, list[str]] | None = None
-) -> list[dict[str, Any]]:
-    """The retrieval `juno search <query> --limit K` runs, with no filters.
+def gone_files(cfg: config.Config, paths: list[str]) -> list[str]:
+    """The expected files a question can no longer find: deleted, or now behind a symlink."""
+    gone = []
+    for rel in paths:
+        try:
+            vault_file(cfg, rel)
+        except core.Invalid:
+            gone.append(rel)
+    return gone
 
-    Keep the arguments in step with juno/cmd/search.py, including the Turkish stem fallback, the
-    glossary's English wording and the user glossary's synonym wording, merged the same way.
-    """
-    preset = cfg.get_str("language", "preset")
-    common: dict[str, Any] = {
-        "repo": None,
-        "ticket": None,
-        "limit": limit,
-        "spread": True,
-        "archive": False,
-        "preset": preset,
-        "ticket_files": bool(cfg.get_list("jira", "prefixes")),
-        "keys_weight": cfg.get_float("keys", "weight"),
-        "since": None,
-        "until": None,
-    }
-    hits = indexquery.search(
-        db,
-        query,
-        corrections={} if corr is None else corr,
-        stems={},
-        unmatched=[],
-        **common,
-    )
-    per_query = [hits]
-    extra = indexquery.glossary_wording(query, preset, {})
-    if extra and extra != query:
-        per_query.append(indexquery.search(db, extra, **common))
-    more = indexquery.synonym_wording(query, preset, glossaryio.load(cfg), {}, extra)
-    if more and more != query:
-        per_query.append(indexquery.search(db, more, any_term=True, **common))
-    return hits if len(per_query) == 1 else search_core.merge(per_query, limit)
+
+def search(cfg: config.Config, db: str, query: str, limit: int) -> list[dict[str, Any]]:
+    """What `juno search <query> --limit K` returns, with no filters."""
+    return retrieve.ask(cfg, db, [query], limit).hits
+
+
+def held_back(cfg: config.Config, db: str, query: str, limit: int) -> list[str]:
+    """The files that search holds back as weak matches."""
+    return [h["relpath"] for h in retrieve.ask(cfg, db, [query], limit).weak]
 
 
 def synced_db(cfg: config.Config) -> str:

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 from juno import config
-from juno.adapters import armsio, evalio, fs, ledgerio, nextio, selfio, usageio
+from juno.adapters import armsio, effectio, evalio, fs, ledgerio, nextio, selfio, usageio
 from juno.core import armmetrics, fold
 
 Counter = Callable[[config.Config, str, str], dict[str, Any]]
@@ -51,6 +51,17 @@ COUNTERS: dict[str, Counter] = {
 }
 
 
+def counters_of(cfg: config.Config, sid: str, name: str) -> dict[str, Any] | None:
+    own = COUNTERS.get(armsio.feature_of(cfg, name))
+    effect = effectio.measures(cfg, name)
+    if own is None and not effect:
+        return None
+    return {
+        **(own(cfg, sid, name) if own else {}),
+        **(effectio.counters(cfg, sid, name) if effect else {}),
+    }
+
+
 def build(cfg: config.Config, sid: str, stamp: float) -> dict[str, Any] | None:
     _, sides = evalio.ledger_sid_data(cfg, sid)
     if not sides:
@@ -58,9 +69,7 @@ def build(cfg: config.Config, sid: str, stamp: float) -> dict[str, Any] | None:
     cues = cfg.language_list("correction_cues")
     preset = cfg.get_str("language", "preset")
     typed = list(ledgerio.fold(cfg, sid).prompts.values())
-    counters = {
-        n: COUNTERS[f](cfg, sid, n) for n in sides if (f := armsio.feature_of(cfg, n)) in COUNTERS
-    }
+    counters = {n: c for n in sides if (c := counters_of(cfg, sid, n)) is not None}
     return {
         "t": stamp,
         "sid": sid,

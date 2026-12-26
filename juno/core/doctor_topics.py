@@ -3,7 +3,7 @@
 import shlex
 from collections.abc import Callable, Collection, Mapping
 
-from juno.core import topics, vaultfmt
+from juno.core import firelive, mdscan, topics, vaultfmt
 
 Check = tuple[str, str, str]
 
@@ -39,25 +39,49 @@ def most_fired(top: list[tuple[str, int]]) -> list[Check]:
 
 def pitfall_at(name: str, text: str, preset: str) -> tuple[int, str, list[str]] | None:
     """(line number, line, triggers) of the pitfall whose fire name is `name`."""
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(mdscan.rows(text), 1):
         found = topics.pitfall_line(line, preset) if line.startswith("- ") else None
         if found and topics.pitfall_name(found["text"], preset) == name:
             return number, line, list(found["triggers"])
     return None
 
 
-def current_triggers(
-    name: str, read: Callable[[str], str], preset: str = "none"
-) -> list[str] | None:
-    """The triggers a knowledge file or pitfall has now; None for another kind or one not found."""
-    if name.startswith("knowledge-"):
-        text = read(f"knowledge/{name[len('knowledge-') :]}.md")
-        fields, _ = vaultfmt.parse_frontmatter(text)
-        return topics.field_list(fields.get("triggers"), preset) if text else None
+WORDS = '"<your words>"'
+OPEN_LIST = '"<more specific triggers>"'
+
+
+def triggers_command(name: str, value: str) -> str:
+    """The verb that sets the triggers of a knowledge file or rule topic, or ""."""
+    if name.startswith(topics.KNOWLEDGE_PREFIX):
+        rel = f"knowledge/{name[len(topics.KNOWLEDGE_PREFIX) :]}.md"
+        return f"juno knowledge triggers {rel} --set {value} --evidence {WORDS}"
+    if name.startswith("topic-"):
+        scope = shlex.quote("topic:" + name[len("topic-") :])
+        return f"juno rule triggers --scope {scope} --set {value} --quote {WORDS}"
+    return ""
+
+
+def fix_command(name: str, read: Callable[[str], str], preset: str, rest: list[str] | None) -> str:
+    """`juno fix` on the line that holds the triggers of a pitfall or a procedure; without `rest`
+    the user fills in the new list."""
+    shown = ", ".join(rest) if rest else "<more specific triggers>"
     if name.startswith(topics.PITFALL_PREFIX):
-        found = pitfall_at(name, read("pitfalls.md"), preset)
-        return found[2] if found else None
-    return None
+        found = pitfall_at(name, read(topics.PITFALLS_FILE), preset)
+        if found is None:
+            return ""
+        number, line, _ = found
+        parts = line[2:].rstrip().split(" · ")
+        parts[1] = "triggers: " + shown
+        ref, was, new = f"{topics.PITFALLS_FILE}:{number}", parts[0][:40], " · ".join(parts)
+    else:
+        rel = firelive.item_file(name)
+        lines = mdscan.rows(read(rel))
+        # `juno fix` takes the items of a list written one per line along with its first line.
+        at = next((i for i, x in enumerate(lines) if topics.TRIGGERS_RE.match(x)), None)
+        if at is None:
+            return ""
+        ref, was, new = f"{rel}:{at + 1}", lines[at][:40], f"triggers: [{shown}]"
+    return f"juno fix {ref} --was {shlex.quote(was)} --evidence {WORDS} {shlex.quote(new)}"
 
 
 def narrow_command(
@@ -66,49 +90,32 @@ def narrow_command(
     read: Callable[[str], str],
     preset: str = "none",
     weak: Collection[str] = (),
+    stoplist: Collection[str] = (),
 ) -> str:
-    """A ready-to-run `juno` command that takes `trigger` out of a noisy file's triggers, and
-    for a knowledge file also every trigger in `weak` (those that fired with only generic
-    company, #80), or "" when the file kind has no such verb (topic rules, procedures) or no
-    other trigger is left."""
-    current = current_triggers(name, read, preset) if trigger else None
-    drop = {trigger, *weak} if name.startswith("knowledge-") else {trigger}
-    rest = [t for t in current or [] if t not in drop]
-    if not rest:
+    """A ready-to-run `juno` command that takes `trigger` out of a noisy item's triggers, and for
+    a knowledge file also every trigger in `weak` (those that fired with only generic company,
+    #80), or "" when no usable trigger would be left (the verbs refuse a list of generic words)."""
+    current = firelive.current_triggers(name, read, preset) or []
+    drop = {trigger, *weak} if name.startswith(topics.KNOWLEDGE_PREFIX) else {trigger}
+    rest = [t for t in current if t not in drop]
+    if trigger not in current or not rest or topics.triggers_problem(rest, stoplist):
         return ""
-    if name.startswith("knowledge-"):
-        rel = f"knowledge/{name[len('knowledge-') :]}.md"
-        return (
-            f"juno knowledge triggers {rel} --set {shlex.quote(', '.join(rest))} "
-            '--evidence "<your words>"'
-        )
-    found = pitfall_at(name, read("pitfalls.md"), preset)
-    if found is None:
-        return ""
-    number, line, _ = found
-    parts = line[2:].rstrip().split(" · ")
-    parts[1] = "triggers: " + ", ".join(rest)
-    return (
-        f"juno fix pitfalls.md:{number} --was {shlex.quote(parts[0][:40])} "
-        f'--evidence "<your words>" {shlex.quote(" · ".join(parts))}'
-    )
+    value = shlex.quote(", ".join(rest))
+    if value.startswith("-"):
+        value = f"={value}"  # argparse reads a lone `--flag` value as an option
+    found = triggers_command(name, value) or fix_command(name, read, preset, rest)
+    return found.replace("--set =", "--set=")
 
 
-def still_noisy(
-    found: list[tuple[str, int, str]], read: Callable[[str], str], preset: str = "none"
-) -> list[tuple[str, int, str]]:
-    """Drop the items whose most frequent trigger has since been removed: their fires are past."""
-    out: list[tuple[str, int, str]] = []
-    for name, count, trigger in found:
-        current = current_triggers(name, read, preset) if trigger else None
-        if current is None or trigger in current:
-            out.append((name, count, trigger))
-    return out
+def open_command(name: str, read: Callable[[str], str], preset: str = "none") -> str:
+    """The same verb with the new list left to the user: no trigger is good enough to propose."""
+    return triggers_command(name, OPEN_LIST) or fix_command(name, read, preset, None)
 
 
 def noisy(
     found: list[tuple[str, int, str]], threshold: int, commands: Mapping[str, str] | None = None
 ) -> list[Check]:
+    """`found` counts only the fires that still speak about the item (`core/firelive.py`)."""
     return [
         (
             "WARN",

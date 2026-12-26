@@ -1,10 +1,13 @@
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from juno.core import fold, vaultfmt
+from juno.core import fold, mdscan, vaultfmt
 from juno.core.errors import FORMAT, LENGTH, PATH, Refused
 
 RUN_MAX = 100
+BOM = "\ufeff"
+END_RE = re.compile(r"\r\n|\r|\n")
 LINE_MIN = 8
 LINE_MAX = 300
 TASK_LINE_MAX = 1000
@@ -48,25 +51,25 @@ def check_line(text: str, label: str, limit: int = LINE_MAX) -> None:
 
 
 def duplicate(lines: list[str], text: str, preset: str) -> tuple[int, bool] | None:
-    import difflib
+    """(index, exact) of the line that says the same (`sameline`); the first equal one, else the
+    first that differs only by a reason."""
+    from juno.core import sameline  # late: only a write pays for it
 
     wanted = fold.fold(text, preset)
-    best: tuple[int, bool] | None = None
-    top = 0.0
+    longer: int | None = None
     for index, line in enumerate(lines):
-        have = fold.fold(line, preset)
-        if have == wanted:
-            return index, True
-        ratio = difflib.SequenceMatcher(None, have, wanted, autojunk=False).ratio()
-        if ratio >= NEAR_RATIO and ratio > top:
-            best, top = (index, False), ratio
-    return best
+        found = sameline.compare(line, text, preset)
+        if found == "equal":
+            return index, fold.fold(line, preset) == wanted
+        if found and longer is None:
+            longer = index
+    return None if longer is None else (longer, False)
 
 
 def hunks(old: str, new: str) -> list[Hunk]:
     import difflib
 
-    a, b = old.splitlines(), new.splitlines()
+    a, b = mdscan.rows(old), mdscan.rows(new)
     found: list[Hunk] = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if tag != "equal":
@@ -86,35 +89,70 @@ def decode(raw: object) -> list[Hunk]:
     return found
 
 
-def touched(items: list[Hunk]) -> set[str]:
-    return {line for h in items for line in (*h.old, *h.new) if line.strip()}
+def as_it_ends(raw: str, old: str, new: str) -> str:
+    """`new`, made from `old` (the file `raw` as `store.read_text` gives it), with what that reading
+    left out: the BOM and the end of every line that stays."""
+    ends = END_RE.findall(raw)
+    bom = BOM if raw.startswith(BOM) else ""
+    if not (bom or "\r" in raw) or not new:
+        return new
+    import difflib
+
+    usual = max(set(ends), key=ends.count) if ends else "\n"
+    a, b = mdscan.rows(old), mdscan.rows(new)
+    given = [usual] * len(b)
+    same = difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
+    for start, at, size in same:
+        given[at : at + size] = [*ends[start : start + size], usual][:size]
+    text = "".join(x + end for x, end in zip(b, given, strict=True))
+    return bom + (text if new.endswith("\n") else text.removesuffix(given[-1]))
 
 
-def revert(current: str, items: list[Hunk]) -> str | None:
-    lines = current.splitlines()
-    for h in sorted(items, key=lambda x: x.start):  # h.start is in old coordinates: go forward
-        if h.new:
-            at = find_run(lines, h.new, h.start)
-            if at is None:
-                return None
-            lines[at : at + len(h.new)] = h.old
-        else:
-            lines[min(h.start, len(lines)) : min(h.start, len(lines))] = h.old
-    return "\n".join(lines) + "\n" if lines else ""
+def open_end(raw: str) -> str:
+    """The line end the last line of the file lacks; "" when it has one."""
+    if not raw or raw.endswith("\n"):
+        return ""
+    return "\r\n" if "\r\n" in raw else "\n"
+
+
+def split(text: str, old_way: bool) -> list[str]:
+    """`old_way`: as a row of the write log counts lines that has no `cut`."""
+    return text.splitlines() if old_way else mdscan.rows(text)
+
+
+def line_ends(text: str, lines: Sequence[str]) -> list[str]:
+    """What ends each of the lines `split` made of the text: not always "\\n" the old way."""
+    ends, at = [], 0
+    for line in lines:
+        at += len(line)
+        size = 2 if text.startswith("\r\n", at) else 1
+        ends.append(text[at : at + size])
+        at += size
+    return ends
+
+
+def odd(text: str) -> bool:
+    """Whether a line of the text holds a character `str.splitlines` ends a line at."""
+    return any(x in text for x in "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+
+
+def revert(
+    current: str, items: list[Hunk], spots: Sequence[int], old_way: bool = False
+) -> str | None:
+    """`spots`: where the lines of each hunk (in order) stand in `current` by now."""
+    lines = split(current, old_way)
+    for h, spot in reversed(list(zip(items, spots, strict=True))):  # from the end: the rest stay
+        at = find_run(lines, h.new, spot) if h.new else min(spot, len(lines))
+        if at is None:
+            return None
+        lines[at : at + len(h.new)] = h.old
+    end = "\n" if not current or current.endswith("\n") else ""
+    return "\n".join(lines) + end if lines else ""
 
 
 def find_run(lines: list[str], block: list[str], near: int) -> int | None:
     spots = [i for i in range(len(lines) - len(block) + 1) if lines[i : i + len(block)] == block]
     return min(spots, key=lambda i: abs(i - near)) if spots else None
-
-
-def conflicts(mine: list[Hunk], created: bool, later: list[list[Hunk]]) -> bool:
-    if created:
-        return bool(later)
-    lines = {line for h in mine for line in h.new if line.strip()}
-    if not lines:
-        lines = touched(mine)
-    return any(lines & touched(other) for other in later)
 
 
 def split_ref(ref: str) -> tuple[str, int]:
@@ -128,13 +166,21 @@ def split_ref(ref: str) -> tuple[str, int]:
 
 
 def check_target(rel: str, forget: bool) -> None:
-    top = rel.split("/", 1)[0]
-    if top in FORGET_DENIED or rel in FIX_DENIED_FILES:
+    # As a Mac opens it: `Rules/global.md` is `rules/global.md`.
+    name = fold.nfc(rel).casefold()
+    if name.split("/", 1)[0] in FORGET_DENIED or name in FIX_DENIED_FILES:
         raise Refused(f"{rel} is not corrected through fix/forget (rules use `juno rule`)")
-    if forget and rel == "threads.md":
+    if forget and name == "threads.md":
         raise Refused(
             "close threads with `juno thread close` (--line N --was TEXT --evidence YOUR_WORDS)"
         )
+
+
+def loose_comment(text: str) -> bool:
+    """A comment mark without its other half: it would hide the lines after it, or show those a
+    person has hidden."""
+    marks = re.findall(r"<!--|-->", text)
+    return marks != ["<!--", "-->"] * (len(marks) // 2)
 
 
 def check_line_fix(line: str) -> None:
@@ -150,48 +196,74 @@ def core_text(line: str) -> str:
     return re.sub(r"\s*\([^()]*\)$", "", first).strip()
 
 
+SOURCE_RE = re.compile(r"(?:; segment [0-9a-f]{8}|\(user [^()]*, \d{4}-\d{2}-\d{2})\)(?=\.?$)")
+
+
+def claim(line: str) -> str:
+    """What the line says, without the fields and the source in brackets that Juno put after it; the
+    source may hold brackets itself. `(on staging)` is part of the claim."""
+    text = line.removeprefix("- ").split(" · ")[0].strip()
+    end = SOURCE_RE.search(text)
+    depth = 0
+    for at in range(end.end() - 1 if end else -1, -1, -1):
+        depth += (text[at] == ")") - (text[at] == "(")
+        if not depth:
+            return text[:at].rstrip()
+    return text
+
+
 def join(lines: list[str]) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def add_item(
-    text: str, line: str, preset: str, section: str | None = None, base: str = ""
-) -> tuple[str, str]:
-    lines = (text or base).splitlines()
-    start, end = 0, len(lines)
+def section_bounds(lines: list[str], section: str) -> tuple[int, int] | None:
+    """[start, end) of the lines under `## section`."""
     mask = vaultfmt.fence_mask(lines)
+    head = f"## {section}"
+    at = next((i for i, x in enumerate(lines) if not mask[i] and x.strip() == head), None)
+    if at is None:
+        return None
+    after = (i for i in range(at + 1, len(lines)) if not mask[i] and lines[i].startswith("## "))
+    return at + 1, next(after, len(lines))
+
+
+def add_item(
+    text: str,
+    line: str,
+    preset: str,
+    section: str | None = None,
+    base: str = "",
+    flat: bool = False,
+) -> tuple[str, str]:
+    """The text with the line as an item of its section or of the file (`itemblock.insert`). It
+    takes the place of a near-duplicate only where that is one line that stands under nothing: the
+    rest of a longer item belongs to the old words."""
+    from juno.core import itemblock, sameline  # late: the hooks read this module and add nothing
+
+    lines = mdscan.rows(text or base)
+    start, end = 0, len(lines)
     if section is not None:
-        head = f"## {section}"
-        at = next((i for i, x in enumerate(lines) if not mask[i] and x.strip() == head), None)
-        if at is None:
+        found = section_bounds(lines, section)
+        if found is None:
             while lines and not lines[-1].strip():
                 lines.pop()
-            lines += ["", head, ""]
-            at = len(lines) - 2
-        start = at + 1
-        mask = vaultfmt.fence_mask(lines)
-        end = next(
-            (i for i in range(start, len(lines)) if not mask[i] and lines[i].startswith("## ")),
-            len(lines),
-        )
-    items = [i for i in range(start, end) if lines[i].startswith("- ") and not mask[i]]
-    found = duplicate([core_text(lines[i]) for i in items], core_text(line), preset)
-    if found:
-        index, exact = found
-        if exact:
-            return text, "same"
-        lines[items[index]] = line
+            lines += ["", f"## {section}"]
+            found = len(lines), len(lines)
+        start, end = found
+    part = itemblock.Items(lines[start:end])
+    items = part.bullets() if flat else itemblock.free(part)
+    alone = [i for i in items if part.span(i)[1] == i + 1]
+    wanted = claim(line)
+    same = duplicate([claim(part.lines[i]) for i in items], wanted, preset)
+    if same and (
+        same[1] or sameline.compare(claim(part.lines[items[same[0]]]), wanted, preset) == "old"
+    ):
+        return text, "same"  # the line there says all of it, and the reason too
+    near = duplicate([claim(part.lines[i]) for i in alone], wanted, preset)
+    if near:
+        lines[start + alone[near[0]]] = line
         return join(lines), "updated"
-    if items:
-        lines.insert(items[-1] + 1, line)
-    else:
-        spot = start if section is not None else end
-        while section is None and spot > 0 and not lines[spot - 1].strip():
-            spot -= 1
-        block = ["", line] if section is not None else [line]
-        if section is not None and spot < len(lines) and lines[spot].strip():
-            block.append("")
-        lines[spot:spot] = block
+    itemblock.insert(lines, [line], start, end if section is not None else None, flat)
     return join(lines), "added"
 
 
@@ -200,7 +272,7 @@ def frontmatter(fields: dict[str, str]) -> str:
 
 
 def set_field(text: str, name: str, value: str) -> str:
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     if not lines or lines[0].rstrip() != "---":
         return text
     end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
@@ -214,10 +286,29 @@ def set_field(text: str, name: str, value: str) -> str:
     return join(lines)
 
 
+def without_fields(text: str, *names: str) -> str:
+    """The text without the front matter keys in `names` and the list lines under them."""
+    lines = mdscan.rows(text)
+    if not lines or lines[0].rstrip() != "---":
+        return text
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), 0)
+    heads = tuple(name.casefold() + ":" for name in names)
+    out, gone = lines[:1], False
+    for line in lines[1:end]:
+        gone = line.casefold().startswith(heads) or (gone and under_key(line))
+        out += [] if gone else [line]
+    return join([*out, *lines[end:]]) if end else text
+
+
+def under_key(line: str) -> bool:
+    """A front matter line that belongs to the key above it."""
+    return line[:1] in (" ", "\t") or line.startswith("- ")
+
+
 def with_field(text: str, name: str, value: str) -> str:
     """The text with front matter key `name` set to `value` (one line): replaced in place with
     any list lines under it, added before the closing `---`, or the front matter made."""
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     end = (
         next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
         if lines and lines[0].rstrip() == "---"
@@ -228,7 +319,7 @@ def with_field(text: str, name: str, value: str) -> str:
     for i in range(1, end):
         if lines[i].startswith(name + ":"):
             stop = i + 1
-            while stop < end and (lines[stop][:1] in (" ", "\t") or lines[stop].startswith("- ")):
+            while stop < end and under_key(lines[stop]):
                 stop += 1
             lines[i:stop] = [f"{name}: {value}"]
             return join(lines)

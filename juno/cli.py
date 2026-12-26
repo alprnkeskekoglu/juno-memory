@@ -26,7 +26,10 @@ VERBS: dict[str, tuple[str, str]] = {
     "search": ("search", "search the vault (FTS5, typo tolerant)"),
     "recap": ("recap", "recap of recent cards and ticket updates"),
     "stale": ("stale", "flag knowledge and profiles that may be out of date"),
-    "eval": ("eval", "measure shadow-logged suggestions (sample, gate, recall, compare, ab)"),
+    "eval": (
+        "eval",
+        "measure suggestions and ticket attribution (gate, recall, compare, ab, tickets)",
+    ),
     "selftest": (
         "selftest",
         "ask your own saved questions and score whether search finds the note",
@@ -54,6 +57,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "procedure": ("procedure", "save a step sequence that worked"),
     "procedures": ("procedures", "list, pin, unpin, archive, restore, merges and sync procedures"),
     "pitfall": ("pitfall", "record a recurring mistake"),
+    "guard": ("guard", "list, replay, accept and turn off pitfall guards"),
     "idea": ("idea", "save or update an idea"),
     "capture": ("capture", "put a loose item in the inbox"),
     "glossary": ("glossary", "add, remove or list your synonym groups for search and recall"),
@@ -68,6 +72,8 @@ VERBS: dict[str, tuple[str, str]] = {
     "writes": ("writes", "list recorded writes with their undo ids (read-only)"),
     "cap": ("cap", "show or (user-approved) raise this session's write cap"),
     "decay": ("decay", "list vault files with no recorded use (read-only)"),
+    "evidence": ("evidence", "show what a vault line rests on, or confirm a doubtful line"),
+    "judge": ("judge", "label what the session-end judge said about injected items"),
     "report": ("report", "write the weekly report to _generated/reports (no model call)"),
     "job": ("job", "the Iris learning job: write a batch (no session) or choose its mode"),
     "schedule": ("schedule", "install, remove or show the weekly stale fixer schedule"),

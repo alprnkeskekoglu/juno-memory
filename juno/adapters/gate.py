@@ -12,6 +12,7 @@ from juno.core import (
     candidates,
     fold,
     injection,
+    mdscan,
     nativememory,
     privacy,
     staged,
@@ -20,12 +21,15 @@ from juno.core import (
 from juno.core.errors import CAP, EVIDENCE, FORMAT, PATH, Refused
 from juno.core.ledger import Segment
 
+BEFORE_MAX = 64 * 1024  # a larger file is undone by lines, as before
+
 
 @dataclass(frozen=True)
 class Result:
     id: str | None
     rel: str
     changed: bool
+    notes: tuple[str, ...] = ()  # what else the user should hear about the write
 
 
 def prefixes(cfg: config.Config) -> list[str]:
@@ -41,6 +45,8 @@ def scan_text(cfg: config.Config, text: str, label: str) -> str:
 
 def scan_line(cfg: config.Config, text: str, label: str, limit: int = writegate.LINE_MAX) -> str:
     value = privacy.clean_line(text, label, prefixes(cfg))
+    if writegate.loose_comment(value):
+        raise Refused(f"{label} has half of an HTML comment, which would hide other lines", FORMAT)
     writegate.check_line(value, label, limit)
     return value
 
@@ -65,6 +71,7 @@ def anchor(
     if len(text) >= cfg.get_int("caps", "quote_min_chars"):
         for pid, source in seg.quote_sources():
             if folded in fold.fold(source, preset):
+                seg.quoted[pid] = text  # the excerpt behind the line keeps this sentence (14.6)
                 return f"user {pid}"
     if user_only:
         short = len(text) < cfg.get_int("caps", "quote_min_chars")
@@ -177,10 +184,10 @@ def exact_links(cfg: config.Config, rel: str, text: str) -> str:
 def model_safe(new_text: str, old: str, rel: str) -> str:
     """The new lines without invisible format characters; refused when one carries an
     instruction aimed at the model, since every vault line comes back as CONTEXT."""
-    before = set(old.splitlines())
-    lines = new_text.splitlines(keepends=True)
+    before = set(mdscan.rows(old))
+    lines = new_text.split("\n")
     for i, line in enumerate(lines):
-        if line.rstrip("\r\n") in before:
+        if line in before:
             continue
         lines[i] = injection.clean(line)
         kind = injection.find(lines[i])
@@ -191,7 +198,16 @@ def model_safe(new_text: str, old: str, rel: str) -> str:
                 "in backticks when the note is about it",
                 FORMAT,
             )
-    return "".join(lines)
+    return "\n".join(lines)
+
+
+def exact_before(raw: str, new: str) -> dict[str, object]:
+    """What the lines of the new text cannot say of the old one, so that `juno undo` gives the
+    bytes back: no newline at the end. {} for a plain file, the usual case."""
+    end = writegate.open_end(raw)
+    if not end or (new and not new.endswith("\n")):
+        return {}
+    return {"open_end": end} if len(raw.encode("utf-8")) > BEFORE_MAX else {"before": raw}
 
 
 def commit(
@@ -208,29 +224,41 @@ def commit(
     run_cap: bool = True,
     refresh: bool = True,
     model_check: bool = True,
+    follow: bool = True,
+    wid: str = "",
 ) -> Result:
+    """`wid`: an id made before the write, for rows that name it already; without `follow` the
+    caller moves the excerpts itself (both: `adapters/moveio.py`)."""
     replaying = replay.active()
     if replaying:
         evidence = replaying.evidence
         extra = {**(extra or {}), **replaying.extra}
         if replaying.auto:
             engine, run_cap, refresh = True, False, False
+    rel = store.spelled(cfg, rel)
     path = vault_file(cfg, rel)
     existed = os.path.isfile(path)
-    old = store.read_text(path)
+    store.keep_letters(path, rel)
+    old, raw = store.read_text(path), (fs.read_bytes(path) or b"").decode("utf-8")
     if not delete and verb != "undo" and model_check:
         new_text = exact_links(cfg, rel, new_text)
         new_text = model_safe(new_text, old, rel)
-    if new_text == old and not delete:
+    left = ""
+    if delete:  # `new_text` is then what the file still held; an undo of an earlier write needs it
+        left, new_text = new_text, ""
+    undo = verb == "undo"
+    if new_text == (raw if undo else old) and not delete:
         return Result(None, rel, False)
     if run_cap and not engine and not (extra and "of" in extra):
         check_run_cap(cfg, seg)
+    written = new_text if undo else writegate.as_it_ends(raw, old, new_text)
+    before = exact_before(raw, written)
     store.backup(cfg, path)
     if delete:
         os.unlink(path)
     else:
-        fs.atomic_write(path, new_text.encode("utf-8"))
-    wid = writelog.new_id()
+        fs.atomic_write(path, written.encode("utf-8"))
+    wid = wid or writelog.new_id()
     writelog.append(
         cfg,
         {
@@ -242,8 +270,11 @@ def commit(
             "file": rel,
             "created": not existed,
             "evidence": evidence,
-            "after": fs.sha256(new_text.encode("utf-8")),
-            "hunks": writegate.encode(writegate.hunks(old, new_text)),
+            "after": fs.sha256(written.encode("utf-8")),
+            "hunks": writegate.encode(writegate.hunks(raw + writegate.open_end(raw), written)),
+            **({"cut": "\n"} if writegate.odd(raw + written) else {}),
+            **before,
+            **({"left": writegate.as_it_ends(raw, old, left)} if left and not undo else {}),
             **({"engine": True} if engine else {}),
             **(extra or {}),
         },
@@ -264,9 +295,35 @@ def commit(
     from juno.adapters import indexsync  # late: index imports the vault view
 
     indexsync.note(cfg)
+    if follow:
+        follow_evidence(cfg, seg, wid, verb, rel, old, new_text, evidence, extra)
     if rel.startswith("procedures/"):
         sync_skills(cfg)
+    if rel == "pitfalls.md":
+        from juno.adapters import guardio  # late: pitfalls only
+
+        return Result(wid, rel, True, tuple(guardio.follow(cfg, old, new_text, verb == "undo")))
     return Result(wid, rel, True)
+
+
+def follow_evidence(
+    cfg: config.Config,
+    seg: Segment,
+    wid: str,
+    verb: str,
+    rel: str,
+    old: str,
+    new: str,
+    proof: str,
+    extra: dict[str, object] | None,
+) -> None:
+    """The excerpts behind the changed lines (#129); the vault write stands whatever happens."""
+    from juno.adapters import evidenceio  # late: only a write pays for it
+
+    try:
+        evidenceio.follow(cfg, seg, wid, verb, rel, old, new, proof, dict(extra or {}))
+    except Exception as exc:
+        store.log_error(cfg, "evidence", exc)
 
 
 def sync_skills(cfg: config.Config) -> None:

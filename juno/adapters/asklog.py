@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 from juno.adapters import fs
+from juno.core import jsonl
 
 ASKS_FILE = "asks.jsonl"
 DAY = 86400
@@ -36,7 +37,7 @@ def prune(state: str, days: int, now: float | None = None) -> int:
         return 0
     cutoff = (time.time() if now is None else now) - days * DAY
     keep: list[str] = []
-    lines = raw.decode("utf-8", errors="replace").splitlines()
+    lines = jsonl.rows(raw)
     for line in lines:
         try:
             t = json.loads(line).get("t")
@@ -51,7 +52,7 @@ def prune(state: str, days: int, now: float | None = None) -> int:
 
 def read(state: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for line in (fs.read_bytes(path(state)) or b"").decode("utf-8", errors="replace").splitlines():
+    for line in jsonl.rows(fs.read_bytes(path(state))):
         try:
             row = json.loads(line)
         except ValueError:

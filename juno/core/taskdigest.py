@@ -1,6 +1,6 @@
 import re
 
-from juno.core import taskfile, vaultfmt
+from juno.core import itemblock, mdscan, taskfile, vaultfmt
 from juno.core.errors import Refused
 
 SECTION_RE = re.compile(r"^[A-Z][A-Za-z0-9 -]{1,29}$")
@@ -56,7 +56,7 @@ def blocks(doc: str, doc_title: str) -> list[tuple[str, str]]:
     """Digest blocks of a ticket file for its pack, as (title, body), in `digests:` order."""
     found: list[tuple[str, str]] = []
     for name in dict.fromkeys(listed(doc)):
-        body = vaultfmt.section(doc, name) if valid_section(name) else ""
+        body = mdscan.shown(vaultfmt.section(doc, name)) if valid_section(name) else ""
         if body:
             found.append((f"{name} · {doc_title}", body))
     return found
@@ -77,7 +77,9 @@ def put_line(body: str, digests: list[str], section: str, key: str, line: str) -
     """Put `line` under `## section` of a task file body; returns (new body, 'added'|'replaced').
     Raises Refused for a heading that is not a registered digest section."""
     lines = body.split("\n")
-    heads = [(i, m.group(1)) for i, text in enumerate(lines) if (m := HEADING_RE.match(text))]
+    dead = vaultfmt.fence_mask(lines)
+    live = [(i, x) for i, x in enumerate(lines) if not dead[i]]
+    heads = [(i, m.group(1)) for i, text in live if (m := HEADING_RE.match(text))]
     same = [(i, name) for i, name in heads if name.casefold() == section.casefold()]
     if same and not (len(same) == 1 and same[0][1] == section and section in digests):
         raise Refused(
@@ -89,18 +91,13 @@ def put_line(body: str, digests: list[str], section: str, key: str, line: str) -
         gap = "" if base.endswith("\n\n") or not base.strip() else "\n"
         return f"{base}{gap}## {section}\n{line}\n", "added"
     start = same[0][0] + 1
-    stop = next(
-        (i for i in range(start, len(lines)) if re.match(r"#{1,2}\s", lines[i])), len(lines)
-    )
+    stop = next((i for i, x in live if i >= start and re.match(r"#{1,2}\s", x)), len(lines))
     prefix = f"- [{key}] "
     for i in range(start, stop):
-        if lines[i].startswith(prefix):
+        if lines[i].startswith(prefix) and not dead[i]:
             lines[i] = line
             return "\n".join(lines), "replaced"
-    last = stop
-    while last > start and not lines[last - 1].strip():
-        last -= 1
-    lines.insert(last, line)
+    itemblock.insert(lines, [line], start, stop, flat=True)
     return "\n".join(lines), "added"
 
 

@@ -9,7 +9,7 @@ from typing import Any
 from juno import cli, config
 from juno.adapters import ledgerio, writelog
 from juno.adapters.vaultview import DiskVault
-from juno.core import doctor_fit, packfit, packs, vaultfmt
+from juno.core import doctor_fit, packfit, packs, topics, vaultfmt
 from tests.support.hooks import SID, HookCase
 from tests.support.write import WriteCase
 from tests.test_packs import FakeVault, vault
@@ -113,7 +113,12 @@ class Move(Base):
         moved = ["- Released on 2025-12-24 to staging · 2026-01-05", "- Plain note · 2026-01-09"]
         found = moved_provenance(profile, moved, "user abcd1234", "2026-12-04")
         self.assertEqual(
-            found, ("2026-01-05", "2026-02-01", ["repo:demo@abc1234", "user abcd1234"])
+            found,
+            {
+                "sources": "[repo:demo@abc1234, user abcd1234]",
+                "valid_from": "2026-01-05",
+                "verified": "2026-02-01",
+            },
         )
 
     def test_stale_line_numbers_and_bad_arguments_are_refused(self) -> None:
@@ -130,8 +135,9 @@ class Move(Base):
     def test_evidence_is_required_and_anchored(self) -> None:
         argv = ["knowledge", "move", f"{REL}:6", "--topic", "flags", "--triggers", "flag-one"]
         argv += ["--was", "Gotcha 03 alpha03"]
-        with contextlib.redirect_stderr(io.StringIO()), contextlib.suppress(SystemExit):
-            self.assertNotEqual(self.juno(*argv)[0], 0)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            self.juno(*argv)
+        self.assertEqual(stop.exception.code, 2)
         self.assertEqual(self.juno(*argv, "--evidence", "nobody said this at all")[0], 2)
 
     def test_existing_knowledge_file_is_not_overwritten(self) -> None:
@@ -236,7 +242,7 @@ class Overflow(Base):
         for g in groups:
             self.assertRegex(g["file"], r"^knowledge/demo-[a-z0-9-]+\.md$")
             self.assertTrue(g["triggers"])
-            self.assertLessEqual(len(g["lines"]), 2)
+            self.assertLessEqual(len(g["triggers"]), topics.MAX_TRIGGERS)
         self.assertIn("alpha01", groups[0]["triggers"])
         out = self.ok("rule", "pending")
         self.assertIn(f"{item['id']} · {REL} · move {len(cut)} Gotchas lines", out)

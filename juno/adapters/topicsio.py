@@ -1,16 +1,16 @@
 import contextlib
 import json
 import os
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from juno import config
-from juno.adapters import firesio, fs, ledgerio, procrunio, store
+from juno.adapters import firesio, fs, itemgate, ledgerio, procrunio, store
 from juno.adapters.vaultview import DiskVault
 from juno.core import sessionkey, skillfmt, topicgate, topics, trigshape, vaultfmt
 
 INDEX_FILE = "triggers.json"
-INDEX_VERSION = 3
+INDEX_VERSION = 4
 
 
 def preset_of(cfg: config.Config) -> str:
@@ -62,8 +62,16 @@ def index(cfg: config.Config) -> list[topics.Entry]:
             return list(data["entries"])
     except OSError, ValueError:
         pass
-    files = [(row[0], store.read_text(os.path.join(cfg.vault, *row[0].split("/")))) for row in sig]
+    files: list[tuple[str, str]] = []
+    for row in sig:
+        try:
+            text = store.read_text(os.path.join(cfg.vault, *row[0].split("/")))
+        except OSError:  # it fires nothing, the others do; doctor counts it
+            continue
+        files.append((row[0], text))
     entries = topics.build_entries(files, preset)
+    if len(files) < len(sig):
+        return entries  # not kept: a file that can be read again looks the same in `sig`
     try:
         doc = {"v": INDEX_VERSION, "preset": preset, "sig": sig, "entries": entries}
         store.state_dir(cfg)
@@ -122,8 +130,17 @@ def active_topics(cfg: config.Config, sid: object) -> list[str]:
 
 
 def main_holds(cfg: config.Config, sid: object, name: str) -> bool:
-    path = marker(cfg, sid, None, name.removesuffix(".again"))
+    return held_by(marker(cfg, sid, None, name.removesuffix(".again")))
+
+
+def held_by(path: str | None) -> bool:
     return path is not None and os.path.exists(path)
+
+
+def held_knowledge(cfg: config.Config, sid: object, agent: object, name: str) -> bool:
+    """A knowledge file already shown takes no share of the room the others get."""
+    known = name.startswith(topics.KNOWLEDGE_PREFIX)
+    return known and held_by(marker(cfg, sid, agent, name))
 
 
 def claimer(
@@ -133,7 +150,12 @@ def claimer(
     found: dict[str, list[str]] | None = None,
     hook: str = "",
     cwd: str = "",
+    pointers: Collection[str] = (),
+    lines: Mapping[str, list[str]] | None = None,
 ) -> Any:
+    """`pointers`: the procedures whose block names their skill instead of the steps; `lines`:
+    what `topics.render` fills with the lines a knowledge block shows."""
+
     def attempt(name: str) -> bool:
         if agent and name.startswith(topics.PITFALL_PREFIX) and main_holds(cfg, sid, name):
             return False
@@ -153,13 +175,15 @@ def claimer(
                 agent_id=str(agent or ""),
                 cwd=cwd,
                 weak=weak,
+                lines=(lines or {}).get(base),
             )
             if not agent and name.startswith("topic-") and not name.endswith(".again"):
                 ledgerio.append(cfg, sid, {"ev": "topic_fired", "slug": name[len("topic-") :]})
             if not agent and name.startswith(topics.PROCEDURE_PREFIX):
                 slug = base[len(topics.PROCEDURE_PREFIX) :]
-                event = {"ev": "proc_fired", "slug": slug}
-                ledgerio.append(cfg, sid, event | ({"weak": True} if weak else {}))
+                marks = {"weak": weak, "ptr": slug in pointers}
+                event = {"ev": "proc_fired", "slug": slug} | {k: v for k, v in marks.items() if v}
+                ledgerio.append(cfg, sid, event)
         return won
 
     return attempt
@@ -247,6 +271,16 @@ def invocable_skills(
     return out
 
 
+def failing_open[T](cfg: config.Config, what: str, step: Callable[[], T], without: T) -> T:
+    """A step of `itemgate` only measures or marks: when it fails, the hook goes on as `without`
+    it, and the error log has one line."""
+    try:
+        return step()
+    except Exception as exc:
+        store.log_error(cfg, f"itemgate.{what}", exc)
+        return without
+
+
 def for_text(
     cfg: config.Config,
     sid: object,
@@ -266,7 +300,10 @@ def for_text(
     preset = preset_of(cfg)
     view = view or DiskVault(cfg)
     judge = topicgate.judge(view)
-    hits = topics.matches(index(cfg), text, preset, execs, paths, judge, judge_text)
+    entries = index(cfg)
+    if hook == "PreToolUse":  # one with an error pattern comes with the failure (#126)
+        entries = [e for e in entries if len(e) <= 5 or not e[5]]
+    hits = topics.matches(entries, text, preset, execs, paths, judge, judge_text)
     hits = in_scope(cfg, view, hits, cwd, paths, known) if hits else hits
     if not hits:
         return ""
@@ -275,11 +312,22 @@ def for_text(
     haystack = topics.search_text(text, preset)
     views = topics.path_views(paths, preset)
     found = {h[0]: fired_by(h, haystack, views, execs) for h in hits}
+    every = hits
+    hits = failing_open(
+        cfg, "screen", lambda: itemgate.screen(cfg, sid, agent, every, found, hook), every
+    )
+    hits = [h for h in hits if not held_knowledge(cfg, sid, agent, h[0])]
     review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
-    return topics.render(
-        view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd), budget, 0, again,
-        review or frozenset(), invocable_skills(cfg, view, hits, agent, review or frozenset()),
+    skills = invocable_skills(cfg, view, hits, agent, review or frozenset())
+    none: dict[str, Any] = {}
+    marks = failing_open(cfg, "marks", lambda: itemgate.marks(cfg, hits), none)
+    lines: dict[str, list[str]] = {}
+    shown = topics.render(
+        view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd, skills, lines),
+        budget, 0, again, review or frozenset(), skills, found, marks, lines,
     )  # fmt: skip
+    failing_open(cfg, "note_shown", lambda: itemgate.note_shown(cfg, sid, shown), None)
+    return shown
 
 
 def for_tool(cfg: config.Config, payload: dict[str, Any], budget: int) -> str:
@@ -319,5 +367,11 @@ def for_subagent(cfg: config.Config, sid: object, agent: object, budget: int) ->
     return blocks
 
 
-def general_block(cfg: config.Config) -> str:
-    return topics.general_block(DiskVault(cfg), preset_of(cfg))
+def general_block(cfg: config.Config, sid: object = None) -> str:
+    """`sid`: the session it is shown to; without one (doctor's dry render) no arm applies."""
+    none: dict[str, str] = {}
+    marks = failing_open(cfg, "general_marks", lambda: itemgate.general_marks(cfg), none)
+    text = topics.general_block(DiskVault(cfg), preset_of(cfg), marks)
+    if not sid:
+        return text
+    return failing_open(cfg, "general", lambda: itemgate.general(cfg, sid, text), text)

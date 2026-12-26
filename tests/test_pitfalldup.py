@@ -1,7 +1,7 @@
 import itertools
 import unittest
 
-from juno.core import pitfalldup, topics
+from juno.core import dupcand, pitfalldup, topics
 
 # Texts shaped like the two real duplicate pairs from issue #8 (the originals were already
 # cleaned out of the vault, so the wording is reconstructed from the issue description).
@@ -21,6 +21,8 @@ ZSH_B = (
     "An unquoted echo == separator in zsh fails with equals expansion; quote the separator "
     "or use printf instead."
 )
+ZSH_TWIN = ZSH_A.replace("expands an unquoted", "always expands unquoted").rstrip(".")
+ZSH_LONG = f"{ZSH_TWIN}, because the shell stops."
 ZSH_ERR = "(eval):1: == not found"
 
 # The five distinct lines that were in the real pitfalls.md next to the pairs.
@@ -47,34 +49,27 @@ class Near(unittest.TestCase):
     def test_paraphrase_with_shared_words_is_near(self) -> None:
         self.assertTrue(pitfalldup.near_text(ZSH_A, ZSH_B))
 
-    def test_same_error_evidence_is_a_signal(self) -> None:
-        self.assertFalse(pitfalldup.near_text(CLAUDE_A, ZSH_A))
-        self.assertTrue(pitfalldup.same_error(f"{CLAUDE_ERR}; foo", f"x; {CLAUDE_ERR}"))
-        self.assertTrue(pitfalldup.same_error(ZSH_ERR, f"zsh said {ZSH_ERR}"))
-
-    def test_short_or_unrelated_evidence_is_not_error_evidence(self) -> None:
-        self.assertFalse(pitfalldup.same_error("src/money.py", "src/money.py"))
-        self.assertFalse(pitfalldup.same_error("Ran 1047 tests OK", "Ran 1047 tests OK"))
-        self.assertFalse(pitfalldup.same_error(ZSH_ERR, CLAUDE_ERR))
-
     def test_distinct_real_pitfalls_stay_separate(self) -> None:
         for a, b in itertools.combinations([*REAL_OTHERS, CLAUDE_A, ZSH_A], 2):
             self.assertFalse(pitfalldup.near_text(a, b), (a, b))
 
-    def test_find_by_text_or_evidence(self) -> None:
+    def test_find_by_the_words_never_by_the_evidence(self) -> None:
         lines = ["# Pitfalls", "", line(REAL_OTHERS[0]), line(ZSH_A, evidence=ZSH_ERR)]
-        self.assertEqual(pitfalldup.find(lines, ZSH_B, "other ev"), 3)
-        self.assertEqual(pitfalldup.find(lines, "something else entirely new", ZSH_ERR), 3)
-        self.assertIsNone(pitfalldup.find(lines, "something else entirely new", "other ev"))
+        self.assertEqual(dupcand.find(lines, ZSH_TWIN), 3)
+        self.assertEqual(dupcand.find(lines, ZSH_LONG), 3)
+        self.assertIsNone(dupcand.find(lines, ZSH_TWIN, skip=(3,)))
+        self.assertIsNone(dupcand.find(lines, ZSH_B))  # reworded: somebody's to judge
 
 
 class Merge(unittest.TestCase):
     def test_longer_text_wins_triggers_union_date_and_segment_updated(self) -> None:
         old = line(ZSH_A, "zsh, echo", ZSH_ERR)
-        new = pitfalldup.merge(old, ZSH_B, ["echo", "printf"], "other ev", "ffff0000", "2026-11-11")
+        new = pitfalldup.merge(
+            old, ZSH_LONG, ["echo", "printf"], "other ev", "ffff0000", "2026-11-11"
+        )
         found = topics.pitfall_line(new)
         assert found is not None
-        self.assertEqual(found["text"], ZSH_B)
+        self.assertEqual(found["text"], ZSH_LONG)
         self.assertEqual(found["triggers"], ["zsh", "echo", "printf"])
         self.assertEqual(found["date"], "2026-11-11")
         self.assertIn("segment ffff0000", new)
@@ -108,20 +103,25 @@ class Pairs(unittest.TestCase):
                 line(ZSH_A, evidence=ZSH_ERR),
                 line(REAL_OTHERS[1]),
                 line(CLAUDE_A, evidence=CLAUDE_ERR),
-                line(ZSH_B, evidence="other"),
+                line(ZSH_TWIN, evidence="other"),
                 line(CLAUDE_B, evidence=CLAUDE_ERR),
             ]
         )
-        self.assertEqual(pitfalldup.pairs(text), [(4, 7), (6, 8)])
+        self.assertEqual(dupcand.pairs(text), [(4, 7)])
 
     def test_real_distinct_lines_have_no_pairs(self) -> None:
         text = "\n".join(
             line(t, evidence=f"evidence number {i}") for i, t in enumerate(REAL_OTHERS)
         )
-        self.assertEqual(pitfalldup.pairs(text), [])
+        self.assertEqual(dupcand.pairs(text), [])
 
 
-class Relevant(unittest.TestCase):
+def shown_lines(rows: list[str], query: str, limit: int) -> str:
+    found = dupcand.closest(rows, query, limit)
+    return "\n".join(dupcand.prompt_line(name, rows[i]) for name, i in found.items())
+
+
+class Shown(unittest.TestCase):
     def test_lines_closest_to_the_digest_come_first_without_evidence(self) -> None:
         rows = [
             "# Pitfalls",
@@ -129,19 +129,29 @@ class Relevant(unittest.TestCase):
             line("A mocked clock in the billing tests hides the timezone bug at month end"),
             line("The docker build cache keeps a stale lockfile after a dependency bump"),
         ]
-        shown = pitfalldup.relevant(rows, "billing tests failed at month end in the timezone", 400)
-        self.assertTrue(shown.startswith("- A mocked clock in the billing tests"), shown)
+        shown = shown_lines(rows, "billing tests failed at month end in the timezone", 400)
+        self.assertRegex(shown, r"^- \[p[0-9a-f]{6}\] A mocked clock in the billing tests")
         self.assertNotIn("segment", shown)
         self.assertEqual(shown.count("\n- ") + 1, 3)
 
     def test_the_limit_keeps_whole_lines(self) -> None:
         rows = [line(f"Pitfall number {n} about a long running deploy step " * 2) for n in range(9)]
-        shown = pitfalldup.relevant(rows, "deploy", 300)
+        shown = shown_lines(rows, "deploy", 300)
         self.assertLessEqual(len(shown), 300)
         self.assertTrue(all(x.startswith("- ") for x in shown.splitlines()))
 
     def test_no_lines_gives_nothing(self) -> None:
-        self.assertEqual(pitfalldup.relevant(["# Pitfalls", ""], "anything", 300), "")
+        self.assertEqual(shown_lines(["# Pitfalls", ""], "anything", 300), "")
+
+    def test_a_line_with_the_segments_error_or_trigger_comes_before_more_shared_words(self) -> None:
+        rows = [
+            line("The word splitting of a value differs here", "word-split", "ev"),
+            line("An unmatched star aborts it", "glob", "zsh: no matches found: --include=*.txt"),
+            *[line(f"The build of the report ran in folder number {n}") for n in range(5)],
+        ]
+        digest = "The build of the report ran\nfailed: zsh: no matches found: --include=*.php"
+        self.assertIn("An unmatched star", shown_lines(rows, digest, 400).splitlines()[0])
+        self.assertIn("word splitting", shown_lines(rows, "word-split again", 400).splitlines()[0])
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ SNIPPET_MAX = 450  # a snippet that settles the question saves a Read
 MAX_HEADING_LINE = 500
 MAX_QUERY_TOKENS = 32
 MAX_TOKEN_LEN = 64
+TEXT_MAX = 2000  # characters read from a wording; the 32 words searched are near its start
 CORRECT_MIN_LEN = 4
 CORRECT_CUTOFF = 0.75
 CORRECT_MAX = 3
@@ -30,11 +31,13 @@ KEY_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
 HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*)$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 TOKEN_RE = re.compile(r"[^\W_]+")
-URL_RE = re.compile(r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.)\S+", re.IGNORECASE)
+# The scheme has a limit and a dotted name starts at a word: tried at every letter of one long
+# line without spaces, an open pattern takes quadratic time.
+URL_RE = re.compile(r"(?:\b[a-z][a-z0-9+.-]{0,30}://|\bwww\.)\S+", re.IGNORECASE)
 URL_PARTS_RE = re.compile(
     r"(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#@\s]*@)?([^/?#:\s]*)(?::[0-9]*)?([^?#\s]*)", re.IGNORECASE
 )
-DOTTED = r"\w+(?:\.\w+)+"
+DOTTED = r"(?<!\w)\w+(?:\.\w+)+"
 TERM_RE = re.compile(rf"(?P<url>{URL_RE.pattern})|(?P<dotted>{DOTTED})|[^\W_]+", re.IGNORECASE)
 MAX_PHRASES = 4
 TICKET_STEM_RE = re.compile(r"[A-Z][A-Z0-9]*-[0-9]+")
@@ -244,6 +247,11 @@ def url_terms(url: str) -> tuple[list[str], list[str]]:
     return [w for w in words if not w.isdigit()], phrase_of(labels)
 
 
+def clip(text: str) -> str:
+    """The part of a wording that is read: a prompt may be a pasted log of 100,000 characters."""
+    return text[:TEXT_MAX]
+
+
 def capped(tokens: list[str]) -> list[str]:
     return [t[:MAX_TOKEN_LEN] for t in tokens[:MAX_QUERY_TOKENS]]
 
@@ -255,11 +263,17 @@ class Terms(NamedTuple):
     phrases: list[list[str]]  # dotted names and URL hosts, word by word
 
 
-def query_terms(query: object, preset: str = "none", drop: Collection[str] = ()) -> Terms:
+def query_terms(
+    query: object,
+    preset: str = "none",
+    drop: Collection[str] = (),
+    skip: Collection[int] = (),
+) -> Terms:
     """The words of a query (#1235). A dotted name (`config.toml`, `v1.2.3`, `foo.bar.baz`)
     gives its words and one phrase of them; a URL gives `url_terms`, kept out of the word modes
     so a pasted link never matches on one of its words. A plain word whose `fold.fold` form is in
-    `drop` (folded cue words and stopwords) is left out."""
+    `drop` (folded cue words and stopwords) is left out, and so is one that starts at an offset
+    in `skip` (the words that only ask, `question.runs`)."""
     terms = Terms([], [], [], [])
     if not isinstance(query, str):
         return terms
@@ -269,7 +283,8 @@ def query_terms(query: object, preset: str = "none", drop: Collection[str] = ())
             words, phrase = url_terms(piece)
             terms.urls.extend(words)
         else:
-            if not match.group("dotted") and drop and fold.fold(piece, preset) in drop:
+            plain = not match.group("dotted")
+            if plain and (match.start() in skip or (drop and fold.fold(piece, preset) in drop)):
                 continue
             words = TOKEN_RE.findall(piece)
             phrase = phrase_of(words)
@@ -367,7 +382,8 @@ def pick(
         else:
             rest.append(cand)
     chosen += rest[: limit - len(out) - len(chosen)]
-    chosen.sort(key=lambda c: -c[4])
+    place = {id(c): n for n, c in enumerate(cands)}
+    chosen.sort(key=lambda c: place[id(c)])
     if raws is not None:
         raws += [c[2] for c in chosen]
     out += [

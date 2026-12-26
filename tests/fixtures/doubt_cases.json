@@ -1,0 +1,1029 @@
+{
+ "note": "Synthetic labelled cases for the doubt marks (#129). `set`: `review` came from a review of the first rules, `own` was written before the rules of core/doubt.py, which were adjusted to it, `fresh` after them and counted before any rule was changed for it. `miss` is a pair the rules are known to pass over. `mark`: whether the line should be marked.",
+ "newer": [
+  {
+   "set": "review",
+   "mark": false,
+   "old": "The staging database listens on port 5432",
+   "new": "The production database listens on port 5433"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "The api service runs on port 8080 in dev",
+   "new": "The worker service runs on port 8081 in dev"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Deploy job needs the release tag",
+   "new": "Deploy job needs no approval on the release branch"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Migration 0042 adds the index on orders",
+   "new": "Migration 0043 adds the index on invoices"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Unit tests run in 3 minutes on CI",
+   "new": "Integration tests run in 12 minutes on CI"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Refund rounding uses bankers rounding in the money type",
+   "new": "Refund rounding does not apply to vouchers in the money type"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "The cache key holds the tenant id",
+   "new": "The cache key does not hold the locale"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Release 2.1 dropped the legacy auth endpoint",
+   "new": "Release 2.3 dropped the legacy search endpoint"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "The queue consumer retries failed jobs 3 times",
+   "new": "The queue consumer sleeps 30 seconds between failed jobs"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Lambda timeout for the export is 15 minutes",
+   "new": "Lambda memory for the export is 2048 MB"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Run the linter before pushing",
+   "new": "Never push without the linter run"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "The build image is based on Debian 12",
+   "new": "The build image caches node modules for 7 days"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Feature flags live in the config service",
+   "new": "Feature flags are not read at startup from the config service"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Use the read replica for reports",
+   "new": "Do not write to the read replica from reports"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "The proxy strips the auth header",
+   "new": "The proxy adds a trace header"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Invoices are generated nightly by the billing job",
+   "new": "Billing job writes invoices to the archive bucket"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Staging deploys come from the main branch",
+   "new": "Production deploys come from the release branch"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "The search index is rebuilt every 6 hours",
+   "new": "The search index holds 90 days of orders"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "Terraform state lives in the ops bucket",
+   "new": "Terraform state must not be edited by hand in the ops bucket"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "old": "The mobile client pins api version 4",
+   "new": "The web client pins api version 5"
+  },
+  {
+   "set": "review",
+   "mark": true,
+   "old": "Deploys need two approvals",
+   "new": "Deploys need one approval"
+  },
+  {
+   "set": "review",
+   "mark": true,
+   "old": "The api uses redis for sessions",
+   "new": "The api uses postgres for sessions"
+  },
+  {
+   "set": "review",
+   "mark": true,
+   "old": "Port is 5432 on staging",
+   "new": "Port is 6543 on staging"
+  },
+  {
+   "set": "review",
+   "mark": true,
+   "old": "The flag is enabled by default",
+   "new": "The flag is disabled by default"
+  },
+  {
+   "set": "review",
+   "mark": true,
+   "old": "Tests must run in parallel",
+   "new": "Tests cannot run in parallel"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Unit tests run on CI",
+   "new": "Integration tests run on CI"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "The web container exposes port 3000",
+   "new": "The worker container exposes port 3001"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Retries are capped at 5 for webhooks",
+   "new": "Retries are capped at 3 for emails"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "The orders table has an index on customer",
+   "new": "The orders table has an index on status"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Use pnpm for the web app",
+   "new": "Use poetry for the api app"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "The nightly job runs at 02:00 UTC",
+   "new": "The weekly job runs at 04:00 UTC"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Java 21 is required for the gateway",
+   "new": "Java 17 is required for the importer"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Access tokens expire after 15 minutes",
+   "new": "Refresh tokens expire after 30 days"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "The admin role can delete invoices",
+   "new": "The viewer role cannot delete invoices"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Seed data is loaded in dev",
+   "new": "Seed data is not loaded in production"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "The health check hits /healthz on the api",
+   "new": "The health check hits /ready on the worker"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Release branches are cut on Monday",
+   "new": "Release notes are sent on Friday"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "The flag new-checkout is enabled in staging",
+   "new": "The flag new-checkout is disabled in production"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "The orders api times out at 30 seconds",
+   "new": "The orders api on staging times out at 60 seconds"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Staging veritabanı 5432 portunda",
+   "new": "Production veritabanı 5433 portunda"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Birim testleri 3 dakika sürüyor",
+   "new": "Entegrasyon testleri 12 dakika sürüyor"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Kuyruk başarısız işleri 3 kez dener",
+   "new": "Kuyruk başarısız işler arasında 30 saniye bekler"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Önbellek anahtarı kiracı kimliğini içerir",
+   "new": "Önbellek anahtarı dil bilgisini içermez"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Deploy için release etiketi gerekir",
+   "new": "Rollback için release etiketi gerekmez"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "old": "Raporlar okuma kopyasından çekilir",
+   "new": "Okuma kopyasına rapordan yazılmaz"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "The export timeout is 15 minutes",
+   "new": "The export timeout is 30 minutes"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "Retries are capped at 5 for webhooks",
+   "new": "Retries are capped at 3 for webhooks"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "The staging deploy needs a manual approval",
+   "new": "The staging deploy does not need a manual approval"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "Migrations run before the deploy",
+   "new": "Migrations run after the deploy"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "The web app uses pnpm",
+   "new": "The web app uses yarn"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "Invoices are rounded up",
+   "new": "Invoices are rounded down"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "Staging veritabanı 5432 portunda",
+   "new": "Staging veritabanı 6543 portunda"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "Deploy için onay gerekir",
+   "new": "Deploy için onay gerekmez"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "Özellik bayrağı varsayılan olarak açık",
+   "new": "Özellik bayrağı varsayılan olarak kapalı"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "old": "Testler paralel çalışabilir",
+   "new": "Testler paralel çalışamaz"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "The billing worker reads from the invoices topic",
+   "new": "The billing worker writes to the ledger topic"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Node 20 is used in the web image",
+   "new": "Node 22 is used in the docs image"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Logs are kept for 30 days in staging",
+   "new": "Logs are kept for 90 days in production"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "The upload limit is 20 MB for images",
+   "new": "The upload limit is 200 MB for videos"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "The linter runs before every commit",
+   "new": "The linter does not run on generated files"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Payments are retried twice by the worker",
+   "new": "Payments are not retried by the api"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "The token goes in the Authorization header",
+   "new": "The token does not go in the query string"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Snapshots are taken every 6 hours",
+   "new": "Snapshots are deleted after 14 days"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Do not run the seed script in production",
+   "new": "Run the seed script after a reset in dev"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Api testleri paralel çalışır",
+   "new": "Tarayıcı testleri paralel çalışmaz"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Fatura işi her gece 2'de başlar",
+   "new": "Fatura işi en fazla 40 dakika sürer"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Staging ortamında önbellek kapalı",
+   "new": "Production ortamında önbellek açık"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "old": "Mobil istemci api sürüm 4 kullanır",
+   "new": "Web istemcisi api sürüm 5 kullanır"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "old": "The upload limit is 20 MB for images",
+   "new": "The upload limit is 50 MB for images"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "old": "The linter runs on generated files",
+   "new": "The linter does not run on generated files"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "old": "Staging uses a shared cache",
+   "new": "Staging doesn't use a shared cache"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "old": "The debug endpoint is public in staging",
+   "new": "The debug endpoint is private in staging"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "old": "Payments are retried two times by the worker",
+   "new": "Payments are retried five times by the worker"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "old": "Oturum süresi 30 dakika",
+   "new": "Oturum süresi 60 dakika"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "old": "Rollback için onay gerekiyor",
+   "new": "Rollback için onay gerekmiyor"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "old": "Eski api hala destekleniyor",
+   "new": "Eski api artık desteklenmiyor"
+  },
+  {
+   "set": "miss",
+   "mark": true,
+   "old": "The staging database proxy listens on port 5432",
+   "new": "Since the move the staging proxy of the database listens on port 6543 instead"
+  }
+ ],
+ "corrected": [
+  {
+   "set": "review",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "thanks, push it again now that the remote is configured"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "good. the remote still needs a review, push after lunch instead"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "don't stop, push to the configured remote"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "don't push before the remote is configured, as you noted"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "push again, the remote is configured now"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "no, push to the configured remote now"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "no problem, configure the remote and push"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "something is wrong with the push, check the remote"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "you used the wrong remote for the push, try origin"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "The staging queue is drained every night at two",
+   "prompt": "is the staging queue still drained every night?"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Use the staging queue for tests",
+   "prompt": "always run the tests against the staging queue"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Deploys need two approvals",
+   "prompt": "never deploy without the two approvals"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "hayır durma, configured remote'a push et"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "tekrar push et, remote artık hazır"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "push yine olmadı, remote'a bir bak"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "yanlış remote'a push ettin, origin olacaktı"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "The staging queue is drained every night at two",
+   "prompt": "staging queue hala dolu, neden?"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "line": "Deploys need two approvals",
+   "prompt": "two approvals tamam, deploys neden bekliyor"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "Push needs a configured remote first",
+   "prompt": "no, that is wrong: the push needs no configured remote"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "Push needs a configured remote first",
+   "prompt": "that's not right, a push needs no remote at all"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "Push needs a configured remote first",
+   "prompt": "wrong. push works without a configured remote"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "The staging queue is drained every night at two",
+   "prompt": "no, the staging queue is not drained at night"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "The staging queue is drained every night at two",
+   "prompt": "the note about the staging queue is wrong, it is drained at four"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "Use the staging queue for tests",
+   "prompt": "don't use the staging queue for tests"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "Deploys need two approvals",
+   "prompt": "no, deploys need one approval"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "Push needs a configured remote first",
+   "prompt": "hayır, push için configured remote gerekmiyor"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "Push needs a configured remote first",
+   "prompt": "bu yanlış: push için remote gerekmez"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "The staging queue is drained every night at two",
+   "prompt": "yanlış, staging queue her gece değil haftada bir boşalıyor"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "line": "Use the staging queue for tests",
+   "prompt": "staging queue'yu tests için kullanma"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "Run the migrations before the api starts",
+   "prompt": "run the migrations again, the api still starts too early"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "Run the migrations before the api starts",
+   "prompt": "don't start the api yet, run the migrations"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "the export job is wrong, it crashes on the archive bucket step"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "why does the export job still fail on the archive bucket?"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "no need to touch the archive bucket, fix the export job"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "hayır, export job'ı archive bucket ile tekrar çalıştır"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "export job bitti mi, archive bucket hala boş görünüyor"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "Run the migrations before the api starts",
+   "prompt": "always run migrations in a separate step, not from the api"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "Push needs a configured remote first",
+   "prompt": "asla main'e push etme, remote üzerinde branch aç"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "line": "Run the migrations before the api starts",
+   "prompt": "migrations tamam, şimdi api'yi başlat"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "no, the export job does not write to the archive bucket"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "that's wrong, the export job writes to the reports bucket"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "line": "Run the migrations before the api starts",
+   "prompt": "incorrect: the api runs its own migrations"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "hayır, export job archive bucket'a yazmıyor"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "line": "The export job writes to the archive bucket",
+   "prompt": "yanlış, export job reports bucket'a yazıyor"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "line": "Run the migrations before the api starts",
+   "prompt": "bu not yanlış, migrations api başladıktan sonra çalışıyor"
+  }
+ ],
+ "unresolved": [
+  {
+   "set": "review",
+   "mark": false,
+   "command": "npm test",
+   "output": "Error: npm is not used here",
+   "later": [
+    "pnpm test"
+   ],
+   "line": "npm test fails here, use pnpm test"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "command": "pytest tests/a.py",
+   "output": "ModuleNotFoundError: No module named foo",
+   "later": [
+    ".venv/bin/python -m pytest tests/a.py"
+   ],
+   "line": "Bare pytest fails, run it through the venv"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "command": "docker-compose up",
+   "output": "command not found: docker-compose",
+   "later": [
+    "docker compose up"
+   ],
+   "line": "Use docker compose, docker-compose is not installed"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "command": "git push origin main",
+   "output": "remote rejected: protected branch",
+   "later": [
+    "gh pr create"
+   ],
+   "line": "main is protected, open a PR"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "command": "python app.py",
+   "output": "command not found: python",
+   "later": [
+    "python3 app.py"
+   ],
+   "line": "Use python3, python is missing"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "command": "psql -h db",
+   "output": "could not connect: port 5432",
+   "later": [
+    "psql -h db -p 6543"
+   ],
+   "line": "psql needs port 6543"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "command": "terraform apply",
+   "output": "state locked by another run",
+   "later": [],
+   "line": "terraform apply fails while CI holds the lock"
+  },
+  {
+   "set": "review",
+   "mark": false,
+   "command": "gsed -i s/a/b/ x.txt",
+   "output": "command not found: gsed",
+   "later": [
+    "perl -pi -e s/a/b/ x.txt"
+   ],
+   "line": "gsed is missing here, use perl -pi"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "command": "make test",
+   "output": "no rule to make target test",
+   "later": [
+    "task test"
+   ],
+   "line": "make has no test target, run task test"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "command": "pip install foo",
+   "output": "externally-managed-environment",
+   "later": [
+    "uv add foo"
+   ],
+   "line": "pip is blocked here, add packages with uv add"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "command": "kubectl apply -f x.yaml",
+   "output": "forbidden",
+   "later": [
+    "./deploy.sh staging"
+   ],
+   "line": "kubectl apply is forbidden, use deploy.sh"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "command": "git rebase main",
+   "output": "cannot rebase: you have unstaged changes",
+   "later": [
+    "git stash"
+   ],
+   "line": "Run git stash before a rebase"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "command": "npm ci",
+   "output": "lockfile is missing",
+   "later": [
+    "pnpm install --frozen-lockfile"
+   ],
+   "line": "npm ci çalışmaz, pnpm install kullan"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "command": "./manage.py test",
+   "output": "No module named django",
+   "later": [
+    "docker compose exec web pytest"
+   ],
+   "line": "Testler konteyner içinde çalışır: docker compose exec web"
+  },
+  {
+   "set": "own",
+   "mark": false,
+   "command": "ssh build-1",
+   "output": "permission denied",
+   "later": [
+    "tsh ssh build-1"
+   ],
+   "line": "ssh is refused, log in with tsh"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "command": "zebra deploy",
+   "output": "boom",
+   "later": [
+    "ruff check ."
+   ],
+   "line": "zebra deploy needs the signing key"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "command": "cargo build",
+   "output": "linker not found",
+   "later": [
+    "git status"
+   ],
+   "line": "cargo build needs a linker"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "command": "npm test",
+   "output": "missing env",
+   "later": [
+    "cat package.json"
+   ],
+   "line": "npm test needs the env file"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "command": "zebra push",
+   "output": "no remote",
+   "later": [
+    "make lint"
+   ],
+   "line": "Make sure a remote is set before zebra push"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "command": "zebra push",
+   "output": "no remote",
+   "later": [
+    "make lint"
+   ],
+   "line": "Push için remote gerekir"
+  },
+  {
+   "set": "own",
+   "mark": true,
+   "command": "zebra seed",
+   "output": "db is down",
+   "later": [
+    "git commit -m x"
+   ],
+   "line": "zebra seed needs the db up"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "command": "brew install foo",
+   "output": "no formula",
+   "later": [
+    "port install foo"
+   ],
+   "line": "foo is not in brew, install it with port"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "command": "yarn build",
+   "output": "out of memory",
+   "later": [
+    "make build-small"
+   ],
+   "line": "yarn build runs out of memory, use make build-small"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "command": "psql prod",
+   "output": "connection refused",
+   "later": [
+    "ssh -L 5432:db:5432 bastion"
+   ],
+   "line": "The production database is reached through an ssh tunnel"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "command": "helm upgrade api",
+   "output": "release locked",
+   "later": [
+    "helm rollback api 3"
+   ],
+   "line": "A locked release needs helm rollback first"
+  },
+  {
+   "set": "fresh",
+   "mark": false,
+   "command": "make lint",
+   "output": "ruff not found",
+   "later": [
+    "uvx ruff check ."
+   ],
+   "line": "Lint için uvx ruff kullan, make lint bozuk"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "command": "helm upgrade api",
+   "output": "timed out",
+   "later": [
+    "kubectl get pods"
+   ],
+   "line": "helm upgrade times out when the image is missing"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "command": "yarn build",
+   "output": "out of memory",
+   "later": [
+    "git commit -m wip"
+   ],
+   "line": "yarn build runs out of memory with source maps"
+  },
+  {
+   "set": "fresh",
+   "mark": true,
+   "command": "make release",
+   "output": "tag exists",
+   "later": [
+    "pytest -q"
+   ],
+   "line": "make release bir etiket ister"
+  }
+ ]
+}

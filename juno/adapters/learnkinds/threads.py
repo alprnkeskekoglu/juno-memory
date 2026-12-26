@@ -3,7 +3,8 @@ from typing import Any
 
 from juno.adapters import cardwrite, queues, staging, store
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today, vault_text
-from juno.core import candidates, extract, extract_place
+from juno.adapters.topicsio import preset_of
+from juno.core import candidates, extract, extract_place, mdscan
 from juno.core.textchecks import as_list
 from juno.core.vaultfmt import THREAD_RE
 
@@ -30,7 +31,7 @@ def instructions(ctx: Ctx) -> list[str]:
 def state(ctx: Ctx) -> str:
     rows = [
         row
-        for row in vault_text(ctx.cfg, "threads.md").splitlines()
+        for row in mdscan.live_rows(vault_text(ctx.cfg, "threads.md"))
         if THREAD_RE.match(row.rstrip())
     ]
     return "Open thread lines:\n" + ("\n".join(rows) or "-")
@@ -51,6 +52,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
         extract.segment_tags(list(ctx.seg.repos), list(ctx.seg.tickets)),
         today(),
         ctx.digest or "",
+        preset_of(ctx.cfg),
     )
     return [Placed("threads.md", old if text is None else text, "thread", notes=(out,))], dict(
         out["dropped_reasons"]
@@ -59,7 +61,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
 
 def write(ctx: Ctx, placed: list[Placed]) -> dict[str, Any]:
     for item in placed:
-        commit(ctx, item)
+        commit(ctx, item, replaces=True)
     out: dict[str, Any] = placed[0].notes[0]
     held = out.pop("held", [])
     if held:

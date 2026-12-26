@@ -1,7 +1,17 @@
 from typing import Any
 
 from juno import config, hookcore
-from juno.adapters import ledgerio, recall, repos, shadowio, status, store, topicsio, voiceio
+from juno.adapters import (
+    itemgate,
+    ledgerio,
+    recall,
+    repos,
+    shadowio,
+    status,
+    store,
+    topicsio,
+    voiceio,
+)
 from juno.adapters.vaultview import DiskVault
 from juno.core import correctioncue, fold, inject, pinned, prompts, replylang
 from juno.core.ledger import Segment
@@ -32,6 +42,7 @@ def store_prompt(
     tickets: list[str],
     nosave: bool,
     decided: bool = False,
+    cut: bool = False,
 ) -> None:
     pid = str(prompt_id or "-")[:64]
     matcher = repos.tickets_from(cfg)
@@ -43,6 +54,7 @@ def store_prompt(
                 cmd_tickets=matcher.command_tickets(typed)[:20],
                 nosave=nosave,
                 **({"cue": True} if decided else {}),
+                **({"cut": True} if cut else {}),
             )
         ledgerio.record(cfg, seg, rec)
 
@@ -102,7 +114,15 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
         ledgerio.record(cfg, seg, {"ev": "learn_cmd", "pid": payload.get("prompt_id")})
     if prompts.invoked_skill(prompt):
         ledgerio.record(cfg, seg, {"ev": "proc_used", "slug": prompts.invoked_skill(prompt)})
-    if prompts.is_synthetic(prompt):
+    command = prompts.typed_command(prompt)
+    synthetic = prompts.is_synthetic(prompt)
+    if command:
+        turn = seg.turns + (not synthetic)  # a typed one is part of the turn recorded below
+        call = {"ev": "skill", "name": command, "by": "user", "turn": turn}
+        if prompts.expanded_command(prompt):  # Claude Code knows it; a typed `/word` may be prose
+            call["known"] = True
+        ledgerio.record(cfg, seg, call)
+    if synthetic:
         status.update(cfg, seg)
         head = "\n\n".join(t for t in (pins, drift) if t)
         return output(cfg, "UserPromptSubmit", head) if head else None
@@ -113,7 +133,8 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     notice = nosave_notice(seg, own, nosave)
     preset = cfg.get_str("language", "preset")
     decided = fold.has_cue(typed, cfg.language_list("decision_cues"), preset)
-    store_prompt(cfg, seg, payload.get("prompt_id"), typed, tickets, nosave, decided)
+    pid, cut = payload.get("prompt_id"), prompts.has_paste(own)
+    store_prompt(cfg, seg, pid, typed, tickets, nosave, decided, cut)
     corrects = correctioncue.addresses_assistant(
         typed, cfg.language_list("correction_cues"), preset
     )
@@ -143,6 +164,9 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     )  # fmt: skip
     left = budget - len(delivered) - len(topic_text) - 4
     recalled = recall.block(cfg, typed, left) if main_session(payload) else ""
+    topicsio.failing_open(
+        cfg, "note_recall", lambda: itemgate.note_recall(cfg, sid, recalled), None
+    )
     status.update(cfg, seg)
     shadowio.observe(cfg, seg, view, typed, own, nosave, tickets, before, delivered)
     parts = (pins, drift, notice, cue, voice, delivered, topic_text, recalled)

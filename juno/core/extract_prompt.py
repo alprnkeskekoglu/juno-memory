@@ -2,7 +2,7 @@ from juno.core.digest import clip
 from juno.core.extract import MARKER
 from juno.core.redact import redact
 
-STATE_CHARS = 5000
+STATE_CHARS = 9800  # of it 2,400 each for the pitfall and self lines
 STATE_FLOOR = 2000
 
 

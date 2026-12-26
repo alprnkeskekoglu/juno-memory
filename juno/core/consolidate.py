@@ -1,8 +1,9 @@
 """Pure helpers for `juno consolidate` and `juno fix --merge`: sections, near-duplicate groups."""
 
 import re
+from collections.abc import Collection
 
-from juno.core import pitfalldup, writegate
+from juno.core import dupcand, pitfalldup, sameline, writegate
 from juno.core.errors import Refused
 
 MERGE_RE = re.compile(r"^(?P<rel>[^:\n]+\.md):(?P<nums>[1-9][0-9]{0,5}(?:,[1-9][0-9]{0,5})+)$")
@@ -27,23 +28,53 @@ def section_of(lines: list[str], index: int) -> str:
     return ""
 
 
-def near_groups(items: list[tuple[int, str]], preset: str) -> list[list[int]]:
-    """Groups (size 2+) of line numbers whose texts pitfalldup counts as the same fact."""
-    parent = {n: n for n, _ in items}
+def same_fact(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
+    """Whether two lines say the same, by the rule the engine merges by (`sameline`)."""
+    if acked and dupcand.pair_key(dupcand.text_of(x), dupcand.text_of(y)) in acked:
+        return False
+    if pitfalldup.split(x) and pitfalldup.split(y):
+        return dupcand.same_lines(x, y, preset)
+    return bool(sameline.compare(writegate.claim(x), writegate.claim(y), preset))
 
-    def root(n: int) -> int:
-        while parent[n] != n:
-            n = parent[n]
-        return n
 
+def alike(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
+    """Whether two lines share most of their words, for a list a person reads. Pitfalls have their
+    own (`dupcand.groups`)."""
+    if kept_apart(x, y, preset, acked) or pitfalldup.split(x) or pitfalldup.split(y):
+        return False
+    return pitfalldup.near_text(writegate.core_text(x), writegate.core_text(y), preset)
+
+
+def kept_apart(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
+    """Whether a person said that the two are different lines."""
+    return bool(acked) and dupcand.pair_key(dupcand.text_of(x), dupcand.text_of(y)) in acked
+
+
+def near_groups(
+    items: list[tuple[int, str]],
+    preset: str,
+    acked: Collection[dupcand.Pair] = (),
+    listed: bool = False,
+) -> list[list[int]]:
+    """Groups (size 2+) of line numbers: lines that all say the same, or, `listed`, lines joined by
+    likeness (`alike`) for a person to read."""
+    group = {n: [n] for n, _ in items}
+    lines = dict(items)
+    near = alike if listed else same_fact
     for i, (a, x) in enumerate(items):
         for b, y in items[i + 1 :]:
-            if pitfalldup.near_text(writegate.core_text(x), writegate.core_text(y), preset):
-                parent[root(b)] = root(a)
-    found: dict[int, list[int]] = {}
-    for n, _ in items:
-        found.setdefault(root(n), []).append(n)
-    return [g for g in found.values() if len(g) > 1]
+            one, two = group[a], group[b]
+            if one is two or not near(x, y, preset, acked):
+                continue
+            rest = [(lines[m], lines[n]) for m in one for n in two]
+            if any(kept_apart(*p, preset, acked) for p in rest) or not (
+                listed or all(same_fact(*p, preset, acked) for p in rest)
+            ):
+                continue
+            joined = sorted([*one, *two])
+            for n in joined:
+                group[n] = joined
+    return [g for n, g in group.items() if len(g) > 1 and g[0] == n]
 
 
 MOVE_RE = re.compile(
@@ -62,16 +93,16 @@ def split_move_ref(ref: str) -> tuple[str, list[int]]:
     return match["repo"], numbers
 
 
-def split_merge_ref(ref: str) -> tuple[str, list[int]]:
+def split_merge_ref(ref: str, flag: str = "--merge") -> tuple[str, list[int]]:
     match = MERGE_RE.match(ref.strip())
     if not match:
-        raise Refused("--merge must look like <vault-relative file>.md:<line>,<line>[,<line>...]")
+        raise Refused(f"{flag} must look like <vault-relative file>.md:<line>,<line>[,<line>...]")
     rel = match["rel"].replace("\\", "/").lstrip("/")
     if ".." in rel.split("/"):
         raise Refused("ref must stay inside the vault")
     numbers = [int(x) for x in match["nums"].split(",")]
     if len(set(numbers)) != len(numbers):
-        raise Refused("--merge lists a line more than once")
+        raise Refused(f"{flag} lists a line more than once")
     return rel, numbers
 
 

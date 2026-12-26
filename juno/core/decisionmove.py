@@ -9,7 +9,7 @@ import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
-from juno.core import owners, taskfile, vaultfmt
+from juno.core import itemblock, mdscan, owners, taskfile, vaultfmt
 from juno.core.detect import Tickets
 from juno.core.errors import Refused
 
@@ -117,8 +117,8 @@ def plan(
             continue
         created = found.rel not in owner_now
         current = vaultfmt.section(body, "Current")
-        if created and not any(x.strip() for x in current.splitlines()):
-            history = [x for x in vaultfmt.section(body, "History").splitlines() if x.strip()]
+        if created and not any(x.strip() for x in mdscan.rows(current)):
+            history = itemblock.blocks(vaultfmt.section(body, "History"))
             archive_rel = owners.archive_rel(found.topic)
             archive_text = None
             if history:
@@ -136,7 +136,7 @@ def plan(
         base = owners.ensure_section(base, "Decisions", first=True)
         merged = owners.merged_decisions(vaultfmt.section(base, "Decisions"), current)
         owner_now[found.rel] = owners.set_section_lines(base, "Decisions", merged)
-        history = [x for x in vaultfmt.section(body, "History").splitlines() if x.strip()]
+        history = itemblock.blocks(vaultfmt.section(body, "History"))
         archive_rel = owners.archive_rel(found.topic)
         archive_text = None
         if history:
@@ -152,7 +152,7 @@ def plan(
                 created,
                 archive_rel,
                 archive_text,
-                len([x for x in current.splitlines() if x.strip()]),
+                len(itemblock.blocks(current)),
                 len(history),
             )
         )

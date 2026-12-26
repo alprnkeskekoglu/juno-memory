@@ -462,8 +462,8 @@ class Pitfalls(ExtractCase):
         self.seed(self.ZSH_OLD)
         self.start("zsh said nope")
         longer = (
-            "An unquoted echo == separator in zsh fails with equals expansion; quote the "
-            "separator or use printf instead."
+            "zsh always expands an unquoted == in echo ==== as an equals expansion; quote it or "
+            "use printf, because the command stops."
         )
         row = self.ext(
             pitfalls=[{"text": longer, "evidence": "zsh said nope", "triggers": ["printf", "zsh"]}]
@@ -475,7 +475,7 @@ class Pitfalls(ExtractCase):
         self.assertIn(f"segment {SID[:8]}", kept)
         self.assertNotIn("2026-11-01", kept)
 
-    def test_same_error_evidence_updates_the_line(self) -> None:
+    def test_the_same_error_does_not_join_another_text(self) -> None:
         err = "(eval):1: == not found"
         self.seed(self.ZSH_OLD.replace("stderr", err))
         self.start(f"the shell printed {err}")
@@ -489,10 +489,9 @@ class Pitfalls(ExtractCase):
             ]
         )
         self.assertEqual(self.sections(row)["pitfalls"], "ok")
-        (kept,) = self.pitfall_rows()
-        self.assertIn("zsh expands an unquoted ==", kept)
-        self.assertIn("triggers: zsh, echo, separator ·", kept)
-        self.assertNotIn("2026-11-01", kept)
+        old, new = self.pitfall_rows()
+        self.assertIn("zsh expands an unquoted ==", old)
+        self.assertIn("Separator lines made", new)
 
     def test_two_near_items_in_one_run_collapse_into_one_line(self) -> None:
         self.start("zsh said nope")

@@ -3,6 +3,7 @@ symlink or a missing file read as empty."""
 
 from juno import config
 from juno.adapters import store
+from juno.core import mdscan
 from juno.core import userglossary as core
 
 
@@ -20,7 +21,7 @@ def read(cfg: config.Config) -> tuple[str, bool]:
     text = data[: core.MAX_BYTES].decode("utf-8-sig", errors="replace")
     if over:
         text = text.rpartition("\n")[0]  # the cut line is not read
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     if len(lines) > core.MAX_LINES:
         over = True
         text = "\n".join(lines[: core.MAX_LINES])

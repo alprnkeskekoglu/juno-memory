@@ -10,7 +10,7 @@ from juno import config
 from juno.adapters import armseg, armsio, asklog, cardjob, evalio, fs, shadowio
 from juno.cmd import backlog, write
 from juno.cmd.write import Refused
-from juno.core import armmetrics, arms, fold
+from juno.core import armmetrics, arms, effectmetrics, fold
 from juno.core.errors import CAP, CONFLICT, FORMAT, MISSING
 
 LOG_BYTES = 1 << 20
@@ -82,6 +82,9 @@ def measure(cfg: config.Config, name: str) -> dict[str, Any]:
         inputs.update(linked_inputs(cfg, name))
     if code in ("recommended_pick", "pushback_rate"):
         inputs.update(self_inputs(cfg))
+    if code in effectmetrics.CODES:
+        armseg.sweep(cfg, force=True)
+        inputs["rows"] = armsio.read_segments(cfg)
     return armmetrics.METRICS[code](name, inputs)
 
 
@@ -179,7 +182,9 @@ def do_decide(cfg: config.Config, args: argparse.Namespace) -> int:
         reason = arms.decide_refusal(prereg, data["started"], now, outcome)
         if reason:
             raise Refused(f"arm {args.name}: {reason}", CONFLICT)
-        data.update(status="decided", result={"decided": int(now), **outcome})
+        short = arms.short_of(prereg["min_n"], outcome.get("n")) and not outcome["stop_fired"]
+        settled = {"conclusion": "no conclusion"} if short else {}
+        data.update(status="decided", result={"decided": int(now), **outcome, **settled})
         save(cfg, data)
         log(cfg, "decide", args.name)
     write.emit(args, data["result"], json.dumps(data["result"], ensure_ascii=False, sort_keys=True))
@@ -245,7 +250,10 @@ def status_report(cfg: config.Config, as_json: bool) -> int:
             f"{r['name']}: {r['status']}, fraction {r['fraction']}, since {day}, "
             f"segments on {n.get('on', '-')} / off {n.get('off', '-')}, "
             f"min_n {r['min_n']}, max_days {r['max_days']}"
+            + (", no conclusion" if n and arms.short_of(r["min_n"], n) else "")
         )
+        for line in effectmetrics.lines(live, r["min_n"]):
+            print(f"  {line}")
     for feature, row in sorted(forced.items()):
         print(f"feature {feature}: {row['forced']} (arm {row['arm']} {row['status']})")
     return 0

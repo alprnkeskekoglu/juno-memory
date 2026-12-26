@@ -13,7 +13,18 @@ from dataclasses import dataclass, field
 
 from juno import config
 from juno.adapters import fs, gate, ledgerio, prefsstate, queues
-from juno.core import autonomy, extract, fold, migrate, prefs, ruledup, rulepolicy, selfguard
+from juno.core import (
+    autonomy,
+    extract,
+    fold,
+    jsonl,
+    mdscan,
+    migrate,
+    prefs,
+    ruledup,
+    rulepolicy,
+    selfguard,
+)
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -248,7 +259,7 @@ def refresh(cfg: config.Config, now: float) -> tuple[State, list[prefs.Pref]]:
 def seen_sids(cfg: config.Config) -> list[str]:
     raw = fs.read_bytes(os.path.join(cfg.state, prefs.SEEN_FILE))
     sids: list[str] = []
-    for line in (raw or b"").decode("utf-8", "replace").splitlines():
+    for line in jsonl.rows(raw):
         try:
             rec = json.loads(line)
         except ValueError:
@@ -431,7 +442,7 @@ def promote(
     )
     prefsstate.save(cfg, state)  # saved before the mark: a failed mark then holds it as undone
     marked = prefs.promoted_line(pref.line, day)
-    full = gate.read(cfg, prefs.REL).splitlines()
+    full = mdscan.rows(gate.read(cfg, prefs.REL))
     full[pref.number - 1] = marked
     commit(cfg, seg, "self", prefs.REL, "\n".join(full) + "\n", "promote", pref.id, run)
     shown = time.strftime("%Y-%m-%d", time.localtime(prefs.number(entry.get("shown_t"))))

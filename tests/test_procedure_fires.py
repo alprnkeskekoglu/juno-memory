@@ -9,6 +9,7 @@ from juno import config
 from juno.adapters import firesio, ledgerio, proccurator, procrunio
 from juno.core import proccurate, procfmt, procrun
 from tests.support.hooks import HookCase
+from tests.support.procflows import track
 from tests.test_writegate_cli import Base
 
 STEPS = [
@@ -129,7 +130,7 @@ class Outcome(Base):
     def track(self, commands: list[tuple[str, str, bool]], sid: str, weak: bool) -> None:
         event = {"ev": "proc_fired", "slug": "inspection"} | ({"weak": True} if weak else {})
         ledgerio.append(self.cfg, sid, event)
-        procrunio.track(self.cfg, ledgerio.fold(self.cfg, sid), commands)
+        track(self.cfg, ledgerio.fold(self.cfg, sid), commands)
 
     def outcome(self) -> str:
         return str(procrunio.load(self.cfg)["inspection"][-1]["outcome"])

@@ -17,11 +17,12 @@ def ranked_on(cfg: config.Config, sid: str) -> bool:
 
 
 def deferred_packs(seg: Segment) -> Wanted:
-    """Packs a hook gave only as a pointer for lack of room, oldest first."""
+    """Packs a hook gave only as a pointer for lack of room, oldest first. A ticket the segment
+    is not attributed to stays a pointer (a ledger from before #118 can hold one)."""
     out: Wanted = []
     for pack_key, mode in seg.packs.items():
         kind, _, key = pack_key.partition(":")
-        if mode == "pointer" and key:
+        if mode == "pointer" and key and (kind != "ticket" or key in seg.tickets):
             out.append((kind, key))
     return out
 

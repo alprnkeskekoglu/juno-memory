@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from juno.adapters import fs, store
-from juno.core import backlog, schedule, stalerow, vaultfmt
+from juno.core import backlog, jsonl, schedule, stalerow, vaultfmt
 from juno.core import dashboard_grade as grade
 from juno.core import dashboard_learning as learning
 from juno.core import dashboard_parse as parse
@@ -84,9 +84,7 @@ def read_jsonl(path: str) -> tuple[list[Block], int]:
     rows: list[Block] = []
     bad = 0
     raw = fs.read_bytes(path)
-    for line in (raw or b"").decode("utf-8", "replace").splitlines():
-        if not line.strip():
-            continue
+    for line in jsonl.rows(raw):
         try:
             row = json.loads(line)
         except ValueError:

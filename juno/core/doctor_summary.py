@@ -54,6 +54,13 @@ def unreadable_checks(paths: Sequence[str]) -> list[Check]:
     return [("WARN", "unreadable", f"{unreadable.describe(paths)}; their checks above ignore them")]
 
 
+def encoding_checks(paths: Sequence[str]) -> list[Check]:
+    if not paths:
+        return []
+    said = unreadable.describe(paths, what="with bytes that are not UTF-8")
+    return [("WARN", "encoding", f"{said}; Juno does not write there until you save as UTF-8")]
+
+
 def stale_path_checks(
     recorded: Mapping[str, Sequence[str]], missing: Sequence[str], vault: str
 ) -> list[Check]:

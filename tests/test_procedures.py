@@ -3,6 +3,7 @@ import os
 
 from juno.adapters import learnio
 from juno.core import topics
+from tests.support import procflows
 from tests.support.cardcase import CardCase
 
 DIGEST = "Commands: git tag v1.2.0 ; git push origin v1.2.0 ; gh run watch\n"
@@ -24,6 +25,7 @@ def item(**over: object) -> dict[str, object]:
 class Extraction(CardCase):
     def learn(self, *items: object) -> dict[str, str]:
         self.dirty()
+        procflows.seen_before(self.cfg(), items[0])
         raw = json.dumps({"procedures": list(items)})
         return learnio.apply(self.cfg(), self.seg(), raw, DIGEST, [])[1]
 
@@ -53,6 +55,7 @@ class Extraction(CardCase):
     def test_a_step_that_ran_counts_even_when_the_digest_clipped_it(self) -> None:
         self.dirty()
         steps = ["Run make deploy-staging", "Run ./scripts/smoke.sh", "Watch the logs"]
+        procflows.seen_before(self.cfg(), item(steps=steps))
         raw = json.dumps({"procedures": [item(steps=steps)]})
         ran = [("make deploy-staging", False), ("./scripts/smoke.sh --fast", False)]
         sections = learnio.apply(self.cfg(), self.seg(), raw, DIGEST, [], commands=ran)[1]

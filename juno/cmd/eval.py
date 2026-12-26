@@ -1,4 +1,5 @@
 import argparse
+import dataclasses
 import json
 import os
 import sys
@@ -7,9 +8,10 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from juno import config, paths
-from juno.adapters import evalio, index, store
+from juno.adapters import evalio, index, ledgerio, store
 from juno.cmd import arm
 from juno.core import eval as core
+from juno.core import ticketreplay
 
 
 class Refused(Exception):
@@ -37,6 +39,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     compare.add_argument("--setting", choices=["keys"], required=True)
     compare.add_argument("--weights", default="0,1,2,4", help="comma list of keys weights")
     sub.add_parser("ab", help="alias of juno arm status")
+    sub.add_parser("tickets", help="cards that lose a ticket they only had from a branch name")
     for action in sub.choices.values():
         action.add_argument("--json", action="store_true")
 
@@ -129,6 +132,24 @@ def ab(args: argparse.Namespace, cfg: config.Config) -> int:
     return arm.status_report(cfg, args.json)
 
 
+def tickets(args: argparse.Namespace, cfg: config.Config) -> int:
+    """Read-only: the stored ledgers folded with the attribution rule before and after #118."""
+    rules = ledgerio.rules_from(cfg)
+    sids = sorted(ledgerio.ledger_ids(cfg), key=lambda s: ledgerio.mtime(cfg, s))
+    paths = [(sid, ledgerio.ledger_path(cfg, sid)) for sid in sids]
+    seen = [ticketreplay.change(s, ledgerio.lines_of(p), rules) for s, p in paths if p]
+    found = [c for c in seen if c]
+    head = (
+        f"{len(found)} of {len(seen)} stored ledgers lose a ticket (read-only; ledgers are kept "
+        f"{cfg.get_int('retention', 'ledger_days')} days, older cards cannot be replayed)"
+    )
+    rows = [dataclasses.asdict(c) for c in found]
+    emit(
+        args, {"ledgers": len(seen), "changes": rows}, "\n".join([head, *(c.line() for c in found)])
+    )
+    return 0
+
+
 ACTIONS: dict[str, Callable[[argparse.Namespace, config.Config], int]] = {
     "sample": sample,
     "freeze": freeze,
@@ -138,6 +159,7 @@ ACTIONS: dict[str, Callable[[argparse.Namespace, config.Config], int]] = {
     "agree": agree,
     "compare": compare,
     "ab": ab,
+    "tickets": tickets,
 }
 
 

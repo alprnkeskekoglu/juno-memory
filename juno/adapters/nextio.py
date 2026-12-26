@@ -5,6 +5,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs
+from juno.core import jsonl
 
 BLOCK_CHARS = 400
 MAX_BYTES = 1 << 22
@@ -22,7 +23,7 @@ def append(cfg: config.Config, seg8: str, rel: str, pairs: list[dict[str, str]])
 def load(cfg: config.Config) -> dict[str, list[dict[str, str]]]:
     raw = fs.read_bytes(path(cfg))
     found: dict[str, list[dict[str, str]]] = {}
-    for line in (raw or b"").decode("utf-8", errors="replace").splitlines():
+    for line in jsonl.rows(raw):
         try:
             row: Any = json.loads(line)
         except ValueError:

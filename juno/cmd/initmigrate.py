@@ -11,17 +11,16 @@ import io
 from collections.abc import Callable, Mapping
 
 from juno import config
-from juno.adapters import fs, migratesteps, protocolio, vault
-from juno.adapters.vaultview import DiskVault
+from juno.adapters import emptyio, fs, migratesteps, protocolio, vault
 from juno.cmd import initui, migratedecisions, migratenotes
 from juno.cmd.initui import say
 from juno.core import migrate as core_migrate
-from juno.core import notebody, settings_merge
+from juno.core import settings_merge
 
 SCHEMA_QUESTION = "Migrate the vault now (a backup is taken first)? [Y/n] "
 CLEANUP_QUESTION = "Apply these now? [Y/n] "
 # Applied in this order: links last, because moving cards or decisions can share a name anew.
-FLAGS = ("protocol", "cards", "decisions", "notes", "style", "links")
+FLAGS = ("protocol", "cards", "decisions", "notes", "empty", "style", "links")
 Pending = tuple[str, str]  # (flag, what is waiting)
 
 
@@ -130,10 +129,14 @@ def pending(cfg: config.Config, settings: str) -> list[Pending]:
         found["cards"] = "card copies to drop or move, or empty handoff files"
     if would(captured(lambda: migratedecisions.move_decisions(cfg, True))[1]):
         found["decisions"] = "decisions files that belong in a profile or ticket file"
-    view = DiskVault(cfg)
-    bare = [n for n in view.names("notes") if notebody.bodyless(view.read(f"notes/{n}"))]
+    bare = migratenotes.bodyless(cfg)
     if bare:
         found["notes"] = f"{plural(len(bare), 'note')} with no body line to archive"
+    empty = emptyio.find(cfg)
+    if empty:
+        found["empty"] = (
+            f"{plural(len(empty), 'knowledge or rule file')} with no content to archive"
+        )
     style = retired_style(settings)
     if style:
         found["style"] = f"the retired output style {style} to rename"
@@ -153,6 +156,7 @@ def apply(cfg: config.Config, settings: str, flag: str) -> int:
         "cards": lambda: migrate.drop_card_copies(cfg, False),
         "decisions": lambda: migratedecisions.move_decisions(cfg, False),
         "notes": lambda: migratenotes.archive_bodyless(cfg, False),
+        "empty": lambda: migratenotes.archive_empty(cfg, False),
         "links": lambda: migrate.exact_links(cfg, False),
     }
     return relay(runs[flag])

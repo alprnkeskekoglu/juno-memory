@@ -2,7 +2,7 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from juno.core import privacy
+from juno.core import jsonl, mdscan, privacy
 from juno.core.errors import Refused
 from juno.core.redact import find_secrets
 
@@ -56,7 +56,7 @@ def record(file: str, span: str, line: int, evidence: str, when: str) -> dict[st
 
 def parse(text: str) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
-    for raw in text.splitlines():
+    for raw in jsonl.rows(text):
         try:
             rec = json.loads(raw)
         except ValueError:
@@ -81,7 +81,7 @@ def hashes(records: Sequence[Record], file: str | None = None) -> frozenset[str]
 
 def resolve(text: str, rec: Record, prefixes: Sequence[str] | None = None) -> int | None:
     """Current line number of the acknowledged span in `text`, or None when it is gone."""
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     order: list[int] = [int(rec.get("line") or 0) - 1, *range(len(lines))]
     for index in order:
         if 0 <= index < len(lines) and any(
@@ -101,7 +101,7 @@ def rehome(
     kept = {(r["file"], r["h"]) for r in parse(text)}
     out: list[str] = []
     moved = stayed = 0
-    for raw in text.splitlines():
+    for raw in jsonl.rows(text):
         rows = parse(raw)
         rec = rows[0] if rows else None
         target = targets.get(rec["file"]) if rec else None

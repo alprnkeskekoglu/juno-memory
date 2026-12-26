@@ -2,7 +2,7 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from juno.core import ruledup, topics, vaultfmt
+from juno.core import itemblock, mdscan, ruledup, topics, vaultfmt
 from juno.core.errors import FORMAT, Refused
 from juno.core.redact import TICKET_SHAPE_RE as TICKET_SHAPE_RE
 from juno.core.vaultfmt import RuleEntry, injected_rules, rule_entries
@@ -94,18 +94,20 @@ def check_caps(
     preset: str = "none",
     stopwords: Collection[str] = (),
     skip: int = 0,
+    distinct: bool = False,
 ) -> bool:
     """True when `rule` is already in the file word for word; refuses a rule that restates one
     in other words (#86) and a rule over the caps. `skip` is the rule number `rule change`
-    replaces: it is left out of the comparison and of the caps."""
+    replaces: it is left out of the comparison and of the caps. `distinct`: the user says that a
+    rule like it is another one; one that says the opposite is still refused."""
     entries = rule_entries(text)
     if skip:
         text = remove_line(text, entries[skip - 1].number)
     if any(e.text == rule for i, e in enumerate(entries, 1) if i != skip):
         return True
-    near = ruledup.find(entries, rule, preset, stopwords, skip)
+    near = ruledup.find(entries, rule, preset, stopwords, skip, distinct)
     if near is not None:
-        raise ruledup.refusal(scope, relpath, near)
+        raise ruledup.refusal(scope, relpath, near, rule, skip)
     entries = rule_entries(text)
     if len(entries) >= line_cap:
         raise Refused(
@@ -138,13 +140,25 @@ def append_line(text: str, scope: str, line: str, triggers: list[str] | None) ->
 
 
 def remove_line(text: str, number: int) -> str:
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     del lines[number - 1]
     return "\n".join(lines) + "\n"
 
 
+def check_alone(text: str, number: int, relpath: str) -> None:
+    """A person may have written "  but not on staging" below a rule: it would then hang on the
+    rule above."""
+    lines = mdscan.rows(text)
+    below = lines[number : itemblock.span(lines, number - 1)[1]]
+    if any(itemblock.width(x) for x in below if x.strip()):
+        raise Refused(
+            f"line {number} of {relpath} has {len(below)} more lines that belong to it; they "
+            "are the user's own, so ask them to take those out of the file first"
+        )
+
+
 def replace_line(text: str, number: int, line: str) -> str:
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     lines[number - 1] = line
     return "\n".join(lines) + "\n"
 
@@ -154,7 +168,3 @@ def entry_at(text: str, relpath: str, index: int) -> RuleEntry:
     if not 1 <= index <= len(entries):
         raise Refused(f"{relpath} has no rule number {index}")
     return entries[index - 1]
-
-
-def has_rules(text: str) -> bool:
-    return any(line.startswith("- ") for line in text.splitlines())

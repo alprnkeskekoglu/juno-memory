@@ -18,6 +18,7 @@ from juno.core import fold
 
 # Languages the check can expect, by `[language] reply` value. Only Turkish is detected so far.
 LANGUAGES = {"tr": "Turkish"}
+VAULT = "en"  # the language vault text is written in (core.md)
 AUTO, OFF = "auto", "off"
 SETTINGS = (AUTO, OFF, *LANGUAGES)
 # `auto` expects a language only under a preset that is that language (`multi` is any).
@@ -25,6 +26,7 @@ PRESET_LANGUAGE = {"tr": "tr"}
 
 LIMIT = 6000  # characters read from the start of each text block
 TURN_LIMIT = 16000  # characters read from a turn, newest blocks first
+ENGLISH_MIN = 3  # English function words that make the prompts of a session clearly English
 MIN_WORDS = 25  # prose words before a reply is judged at all
 EN_SHARE = 0.2  # English function words per prose word, at least
 TR_PER_EN = 0.25  # Turkish evidence per English function word, at most
@@ -72,6 +74,26 @@ def expected(setting: str, preset: str) -> str:
     if setting == AUTO:
         return PRESET_LANGUAGE.get(preset, "")
     return ""
+
+
+def clearly_english(prompts: Sequence[str]) -> bool:
+    """Whether the typed prompts are clearly English; a few short ones ("ok", "devam") are not."""
+    if any(fold.looks_turkish(text) for text in prompts):
+        return False
+    _, tr, en = counts(prose("\n".join(prompts)))
+    return en >= ENGLISH_MIN and not tr
+
+
+def spoken(setting: str, preset: str, prompts: Sequence[str]) -> str:
+    """The language the user talks to Claude in, when it is not English ('' otherwise): the one
+    the config names unless the prompts are clearly English, else under `multi` Turkish when most
+    of them look Turkish. Vault text is always English (core.md), so '' also means: the same as
+    the vault."""
+    named = setting if setting in LANGUAGES else PRESET_LANGUAGE.get(preset, "")
+    if named or preset != "multi":
+        return "" if clearly_english(prompts) else named
+    turkish = sum(fold.looks_turkish(text) for text in prompts)
+    return "tr" if turkish * 2 > len(prompts) else ""
 
 
 def name(lang: str) -> str:

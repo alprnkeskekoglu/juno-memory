@@ -3,6 +3,7 @@ from typing import Any
 
 from juno.adapters import autolink, cardwrite, repos, store, vaultview
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today, vault_text
+from juno.adapters.topicsio import preset_of
 from juno.core import extract, extract_place, extract_prompt, vaultfmt
 from juno.core.digest import clip
 from juno.core.textchecks import as_list
@@ -98,6 +99,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
         profile_path=profile_path,
         allowed=lambda rel: fact_allowed(ctx, retired, rel),
         exists=lambda rel: autolink.exists(cfg, rel),
+        preset=preset_of(cfg),
     )
     placed = [
         Placed(

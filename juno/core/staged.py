@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import candidates, fold, inject, threadscan
+from juno.core import candidates, fold, inject, sameline
 from juno.core.digest import clip
 from juno.core.errors import BUSY, CAP, EVIDENCE
 
@@ -121,12 +121,12 @@ def held(queue: list[candidates.Item]) -> list[candidates.Item]:
 
 
 def same_thread(one: candidates.Item, two: candidates.Item) -> bool:
-    """Two held threads with a shared tag and near-duplicate texts."""
+    """Two held threads with a shared tag, the second with nothing the first does not say."""
     a, b = one.get("fields") or {}, two.get("fields") or {}
     tags = {str(t).casefold() for t in a.get("tag") or []}
     if not tags & {str(t).casefold() for t in b.get("tag") or []}:
         return False
-    return threadscan.near(str(a.get("text") or ""), str(b.get("text") or ""))
+    return sameline.covers(str(a.get("text") or ""), str(b.get("text") or ""))
 
 
 def supersede(queue: list[candidates.Item], cid: str, now: float) -> bool:

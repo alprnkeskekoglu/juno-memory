@@ -1,0 +1,124 @@
+{
+ "notes": [
+  {
+   "path": "knowledge/orion-connection-pool.md",
+   "text": "# Orion connection pool\n\nThe API runs out of database connections when the worker count is above 40. The pool size is `DB_POOL_MAX=20` per process, set in `deploy/orion/values.yaml`. Raising it past 25 makes Postgres refuse new sessions.\n"
+  },
+  {
+   "path": "knowledge/login-loop.md",
+   "text": "# Login redirect loop on Safari\n\nSafari drops the session cookie because SameSite was None without Secure. Fix: set both flags in `src/auth/session.ts`.\n"
+  },
+  {
+   "path": "decisions/queue.md",
+   "text": "# Queue choice\n\n## Current\n\nWe picked RabbitMQ over Kafka on 2026-03-02 because the volume is small and the team already runs it.\n\n## History\n\nRedis streams were used before.\n"
+  },
+  {
+   "path": "knowledge/econnreset.md",
+   "text": "# Upload fails with ECONNRESET\n\nThe proxy closes idle sockets after 60 seconds. Error: `read ECONNRESET at TLSWrap.onStreamRead`. Raise `proxy_read_timeout` to 300.\n"
+  },
+  {
+   "path": "handoffs/KLM-204.md",
+   "text": "# KLM-204\n\n## 2026-08-02 10:00 · KLM-204 · aaaa1111\n\nMoved the export job to a nightly cron. Left: alert when the file is empty. Test plan is in the PR.\n"
+  },
+  {
+   "path": "tasks/KLM-204.md",
+   "text": "---\ntitle: Nightly export\nstatus: done\n---\n# KLM-204 Nightly export\n\nExport customers to CSV every night.\n"
+  },
+  {
+   "path": "knowledge/deploy-freeze.md",
+   "text": "# Deploy freeze\n\nNo production deploys from Friday 16:00 until Monday 09:00. Exceptions need the on-call lead.\n"
+  },
+  {
+   "path": "knowledge/staging-secrets.md",
+   "text": "# Staging secrets\n\nThe staging keys are in the vault path `kv/staging/api`. Rotate with `make rotate-staging`. They expire every 90 days.\n"
+  },
+  {
+   "path": "notes/2026-05-03-meeting.md",
+   "text": "# Planning meeting\n\nUser: \"faturaları ay sonunda tek seferde keselim, müşteri şikayet ediyor\". Agreed: invoices go out once at the end of the month.\n"
+  },
+  {
+   "path": "notes/2026-06-10-sunucu.md",
+   "text": "# Sunucu taşıma planı\n\nSunucu taşıma işi Ağustos ayında yapılacak. Önce yedek alınacak, sonra DNS değişecek.\n"
+  },
+  {
+   "path": "knowledge/pdf-font.md",
+   "text": "# PDF export shows wrong font\n\nThe container has no Inter font. Install `fonts-inter` in the Dockerfile.\n"
+  },
+  {
+   "path": "knowledge/timezone-reports.md",
+   "text": "# Reports are one day off\n\nThe report job uses UTC while the database stores local time. Convert with `AT TIME ZONE 'Europe/Istanbul'`.\n"
+  },
+  {
+   "path": "procedures/release.md",
+   "text": "# Release procedure\n\n1. Bump the version.\n2. Run the tests.\n3. Tag and push.\n4. Announce in the channel.\n"
+  },
+  {
+   "path": "knowledge/image-size.md",
+   "text": "# Image size limits\n\nUploads over 8 MB are rejected by the gateway with 413. Resize in the client first.\n"
+  },
+  {
+   "path": "knowledge/cache-invalidation.md",
+   "text": "# Cache invalidation for product pages\n\nProduct pages are cached for 10 minutes at the edge. Purge by tag `product:<id>` after a price change.\n"
+  },
+  {
+   "path": "decisions/monorepo.md",
+   "text": "# Monorepo\n\n## Current\n\nAll services live in one repository since 2026-01-15. Shared code is in `packages/`.\n"
+  },
+  {
+   "path": "knowledge/typescript-strict.md",
+   "text": "# TypeScript strict mode\n\nStrict mode is on for new packages only. `noUncheckedIndexedAccess` stays off until the parser is rewritten.\n"
+  },
+  {
+   "path": "knowledge/flaky-checkout.md",
+   "text": "# Flaky checkout test\n\n`tests/e2e/checkout.spec.ts` fails when the payment stub answers after 5 seconds. Wait for the request instead of a fixed sleep.\n"
+  },
+  {
+   "path": "notes/2026-07-01-kahve.md",
+   "text": "# Ofis notu\n\nUser: \"yarınki toplantı ertelendi, kahve makinesi bozuk\".\n"
+  },
+  {
+   "path": "knowledge/webhook-signature.md",
+   "text": "# Webhook signature check\n\nThe signature is HMAC-SHA256 over the raw body. Parsing the JSON first breaks it.\n"
+  },
+  {
+   "path": "knowledge/memory-leak.md",
+   "text": "# Memory leak in the image worker\n\nThe worker kept every decoded bitmap. Heap grew to 4 GB in two days. Fixed by closing the bitmap.\n"
+  },
+  {
+   "path": "knowledge/search-ranking.md",
+   "text": "# Product search ranking\n\nSponsored items get a boost of 1.3. Out of stock items go last.\n"
+  },
+  {
+   "path": "decisions/logging.md",
+   "text": "# Logging format\n\n## Current\n\nJSON lines with `trace_id` in each line. Plain text logs are gone.\n"
+  },
+  {
+   "path": "knowledge/ios-push.md",
+   "text": "# iOS push tokens\n\nTokens change after a restore from backup. Register again at every start.\n"
+  },
+  {
+   "path": "knowledge/rate-limit.md",
+   "text": "# Partner API rate limit\n\nThe partner allows 100 calls per minute. Back off on 429 with the Retry-After header.\n"
+  },
+  {
+   "path": "projects/orion.md",
+   "text": "# orion\n\nBackend API in Go. Runs on Kubernetes. Owner team: platform.\n"
+  },
+  {
+   "path": "notes/2026-09-09-veri-silme.md",
+   "text": "# Veri silme talebi\n\nKullanıcı hesabını silince 30 gün bekliyoruz, sonra kayıtlar kalıcı olarak siliniyor. Hukuk ekibi böyle istedi.\n"
+  },
+  {
+   "path": "knowledge/dark-mode.md",
+   "text": "# Dark mode colours\n\nThe dark palette comes from `tokens/dark.json`. Contrast must stay above 4.5.\n"
+  },
+  {
+   "path": "knowledge/null-price.md",
+   "text": "# Null price in the cart\n\nTypeError: Cannot read properties of undefined (reading 'amount'). The cart was read before the price list was loaded.\n"
+  },
+  {
+   "path": "knowledge/backup-restore.md",
+   "text": "# Backup and restore\n\nA full dump runs at 03:00 and is kept for 14 days. Restore with `scripts/restore.sh <date>`.\n"
+  }
+ ]
+}

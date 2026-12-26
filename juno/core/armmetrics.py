@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
-from juno.core import fold, selfmodel
+from juno.core import effectmetrics, fold, selfmodel
 
 Outcome = dict[str, Any]
 Metric = Callable[[str, Mapping[str, Any]], Outcome]
@@ -275,3 +275,4 @@ def recommended_pick(name: str, data: Mapping[str, Any]) -> Outcome:
 
 METRICS["recommended_pick"] = recommended_pick
 METRICS["pushback_rate"] = pushback_rate
+METRICS.update(effectmetrics.METRICS)
