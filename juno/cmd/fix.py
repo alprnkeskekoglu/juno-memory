@@ -91,10 +91,6 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         lines[index : vaultfmt.item_end(lines, index, text)] = [new]
         check_patterns(rel, new)
         res = gate.commit(cfg, seg, "fix", rel, writegate.join(lines), evidence)
-    if rel == "pitfalls.md":
-        from juno.adapters import guardio  # late: pitfalls only
-
-        guardio.after_write(cfg)
     return gateio.report(res, "line corrected in")
 
 

@@ -1,10 +1,12 @@
 """Which commands a script may run without anybody looking at each one (#133).
 
-An allow rule, not a list of dangerous words: only a program known to look, check or build passes,
-and one that builds or checks only with options known here, since many of them load code or write
-where they are told to (`--plugin`, `--init-hook`, `-o`). Everything else, known to be harmful or
-just unknown (`python tool.py` may upload anything), stays a step of the skill text, where the
-user's permission prompt and the model's judgment meet it.
+An allow rule, not a list of dangerous words: a program that only looks, checks or builds, with
+options that are each on its own list. An option gets on a list only when no value of it writes a
+file, loads code, reads options from a file or connects. `-o`, `--output-format` (a reporter class
+for one linter, a file for another), `--config` and `--plugin` are on none, and a program that
+connects or logs on its own terms (media probes) is not here at all. Everything else, known to be
+harmful or just unknown (`python tool.py` may upload anything), stays a step of the skill text,
+where the user's permission prompt and the model's judgment meet it.
 
 Three things rest on trust: a runner's target (`make lint`) is taken by its name, a project's
 tests and tool settings may do what they like, and a build may fetch its dependencies. A formatter
@@ -17,54 +19,82 @@ from collections.abc import Sequence
 
 from juno.core import cmdflags, cmdseq
 
-# Programs that only look, with any option but these: they run a program, write or never end.
-LOOK: dict[str, tuple[str, ...]] = {
-    **dict.fromkeys(
-        "cat cksum cmp diff du ffprobe grep head jq ls md5 md5sum mediainfo sha1sum sha256sum "
-        "sha512sum shasum stat test wc".split(),
-        (),
-    ),
-    "file": ("-C", "--compile"),
-    "find": ("-delete", "-exec", "-ok", "-fprint", "-fls"),
-    "rg": ("--pre", "--hostname-bin"),
-    "tail": ("-f", "-F", "--follow", "--retry"),
+# program -> its options. A single letter stands for itself, for `-abc` and for `-n5`; a longer
+# name for `-name` or `--name`, alone or with `=value`.
+OPTIONS: dict[str, frozenset[str]] = {
+    name: frozenset(options.split())
+    for name, options in {
+        # look
+        "cat": "b e n s t v A E T",
+        "cksum": "a",
+        "cmp": "b l s",
+        "diff": "a b B c i N q r s u U w y --brief --color --unified",
+        "du": "a c d h k m s",
+        "file": "b i I --brief --mime --mime-type",
+        "find": "-a -empty -iname -maxdepth -mindepth -mtime -name -newer -not -o -path -print "
+        "-print0 -size -type",
+        "grep": "A B C E F G H L R c e h i l m n o q r s v w x --color --count --exclude "
+        "--exclude-dir --include",
+        "head": "c n q",
+        "ls": "A F R S a d h l r t",
+        "md5": "q r",
+        "rg": "A B C F S c e g i l n o q s t v w x --count --files --glob --hidden --type",
+        "shasum": "a b",
+        "stat": "L c f x --format --printf",
+        "tail": "c n q r",
+        "test": "-d -e -eq -f -ge -gt -h -L -le -lt -n -ne -nt -ot -r -s -w -x -z",
+        "wc": "L c l m w",
+        **dict.fromkeys(("md5sum", "sha1sum", "sha256sum", "sha512sum"), "b t --tag"),
+        # check and build
+        "black": "l q v --check --diff --line-length --quiet --verbose",
+        "cargo": "p q v --all --all-features --all-targets --check --frozen --lib --locked "
+        "--no-default-features --offline --package --quiet --release --tests --verbose "
+        "--workspace",
+        "compileall": "q",
+        "eslint": "--color --ext --fix --max-warnings --no-color --quiet",
+        "flake8": "q v --count --ignore --max-line-length --select --statistics",
+        "git": "b n p q s w --abbrev --abbrev-ref --all --always --cached --check --color --dirty "
+        "--exit-code --format --name-only --name-status --no-color --numstat --oneline "
+        "--porcelain --quiet --short --shortstat --show-toplevel --since --staged --stat "
+        "--tags --until --",
+        "go": "-count -race -run -short -v",
+        "jest": "i t --bail --ci --runInBand --silent --verbose",
+        "json.tool": "--compact --indent --sort-keys",
+        "make": "j k s",
+        "mypy": "p v --ignore-missing-imports --no-incremental --pretty --python-version "
+        "--show-error-codes --strict",
+        "openssl": "-hex -md5 -r -sha1 -sha256 -sha384 -sha512",
+        "prettier": "c l w --check --list-different --write",
+        "pytest": "q s v x --co --color --collect-only --durations --exitfirst --ff --lf "
+        "--maxfail --quiet --tb --verbose",
+        "ruff": "q v --check --diff --exit-zero --fix --ignore --line-length --no-cache --preview "
+        "--quiet --select --statistics --verbose",
+        "shellcheck": "S a e s x --severity",
+        "tsc": "--noEmit --pretty --skipLibCheck --strict",
+        "unittest": "b c f q v",
+        "vitest": "t --bail --silent",
+    }.items()
 }
-TARGETS = frozenset(
-    "build check compile fmt format lint test tests typecheck type-check types unit".split()
-)
-MAKES = frozenset({"make", "gmake", "just"})
-RUNS = frozenset({"npm", "pnpm", "yarn", "bun"})  # `npm run <target>`
-# Programs that check or build: the first words after them that are allowed, () for any.
-TOOLS: dict[str, tuple[str, ...]] = {
-    **dict.fromkeys(
-        "black compileall eslint flake8 jest json.tool mypy prettier pylint pyright pytest "
-        "shellcheck stylelint tsc unittest vitest".split(),
-        (),
-    ),
+FIRST = {  # the first word after the program must be one of these
     "cargo": ("build", "check", "clippy", "fmt", "test"),
     "git": ("blame", "describe", "diff", "log", "ls-files", "rev-parse", "show", "status"),
     "go": ("build", "fmt", "test", "vet"),
     "openssl": ("dgst",),
     "ruff": ("check", "format"),
+    "tsc": ("--noEmit",),  # else it writes `a.js` next to `a.ts`
+    "vitest": ("run",),  # `init` installs, and alone it may watch
 }
-MODULES = frozenset("compileall json.tool mypy pytest ruff unittest".split())  # `python -m`
-COMMON = frozenset(
-    "-- -k -q -s -v -vv -x --all --all-features --all-targets --check --color --diff --durations "
-    "--fix --frozen --line-length --locked --maxfail --no-cache --no-color --noEmit --offline "
-    "--output-format --quiet --release --silent --strict --tb --verbose --workspace --write".split()
+MODULE_ONLY = frozenset({"compileall", "json.tool", "unittest"})  # no programs of their own
+MODULES = MODULE_ONLY | {"black", "flake8", "mypy", "pytest", "ruff"}  # `python -m`
+TARGETS = frozenset(
+    "build check compile fmt format lint test tests typecheck type-check types unit".split()
 )
-OPTIONS: dict[str, frozenset[str]] = {  # instead of COMMON
-    "git": frozenset(
-        "-- -b -n -p -q -s -w --abbrev --abbrev-ref --all --always --cached --check --color "
-        "--dirty --exit-code --format --name-only --name-status --no-color --numstat --oneline "
-        "--porcelain --quiet --short --shortstat --show-toplevel --since --staged --stat "
-        "--tags --until".split()
-    ),
-    "go": frozenset("-count -race -short -v".split()),
-    "openssl": frozenset("-hex -md5 -r -sha1 -sha256 -sha384 -sha512".split()),
-}
+RUNS = frozenset({"npm", "pnpm", "yarn", "bun"})  # `npm run <target>`
+IMPORTS = frozenset({"pytest", "unittest"})  # they run the module they are given
+TEST_RE = re.compile(r"(?:^|[./_])tests?(?=[./_:]|$)")
 FOLDERS = (".venv/bin/", "venv/bin/", "node_modules/.bin/")  # where a project keeps its tools
-REMOTE_RE = re.compile(r"://|^[\w.-]+@[\w.-]+:|^/dev/(?:tcp|udp)/")
+# `@opts.txt` is a file of options, `tcp:host:80` an address with or without `//`.
+OUTSIDE_RE = re.compile(r"^@|^[A-Za-z][A-Za-z0-9+.-]*:|://|^[\w.-]+@[\w.-]+:|^/dev/(?:tcp|udp)/")
 
 
 def program(token: str) -> str:
@@ -81,34 +111,43 @@ def allowed(argv: Sequence[str]) -> bool:
     `npx` are other programs."""
     name = program(argv[0]) if argv else ""
     rest = list(argv[1:])
-    if cmdflags.of(argv).force or any(REMOTE_RE.search(a) for a in rest):
+    if cmdflags.of(argv).force or any(outside(a) for a in rest):
         return False
-    if name in LOOK:
-        return not any(has_flag(a, flag) for a in rest for flag in LOOK[name])
-    if name in MAKES:  # bare targets only: `-E`, `--justfile` and `SHELL=x` run anything
-        targets = [a for a in rest if not re.fullmatch(r"-[ks]|-j\d*", a)]
-        return bool(targets) and set(targets) <= TARGETS
     if name in RUNS:  # nothing after the target: `-- --publish` goes on to the project's script
         return rest == ["test"] or (len(rest) == 2 and rest[0] == "run" and rest[1] in TARGETS)
     if re.fullmatch(r"python[\d.]*", name):
         if len(rest) < 2 or rest[0] != "-m" or rest[1] not in MODULES:
             return False
         name, rest = rest[1], rest[2:]
-    if name not in TOOLS or (TOOLS[name] and rest[:1] not in [[w] for w in TOOLS[name]]):
+    elif name in MODULE_ONLY:
         return False
-    known = OPTIONS.get(name, COMMON)
-    options = [a.partition("=")[0] for a in rest if a.startswith("-")]
-    if any(o not in known and not re.fullmatch(r"-\d+", o) for o in options):
+    name = "make" if name == "gmake" else name
+    words = [a for a in rest if not a.startswith("-")]
+    if name == "just":  # its short options mean other things: bare targets only
+        return bool(rest) and set(rest) <= TARGETS
+    if name not in OPTIONS or (name in FIRST and rest[:1] not in [[w] for w in FIRST[name]]):
         return False
-    return name != "json.tool" or len(rest) - len(options) == 1  # it writes to a second file
+    if any(a.startswith("-") and not known(a, OPTIONS[name]) for a in rest):
+        return False
+    if name == "make":  # `-E`, `--eval` and `SHELL=x` run anything
+        return bool(words) and set(words) <= TARGETS
+    if name in IMPORTS:
+        return all(TEST_RE.search(w) or w == "discover" for w in words)
+    return name != "json.tool" or len(words) == 1  # it writes to a second file
 
 
-def has_flag(arg: str, flag: str) -> bool:
-    """`-C` is in `-C`, `-Cweb` and `-sC`; `--output` in `--output=x` and, shortened, `--outp`."""
-    if len(flag) == 2:
-        return arg[:1] == "-" and arg[:2] != "--" and flag[1] in arg[1:]
-    short = arg.partition("=")[0]
-    return arg.startswith(flag) or (len(short) > 2 and short[:2] == "--" and flag.startswith(short))
+def outside(arg: str) -> bool:
+    """The argument, or the value of a `--name=value`, names a file of options or an address."""
+    return any(OUTSIDE_RE.search(a) for a in (arg, arg.partition("=")[2]))
+
+
+def known(arg: str, options: frozenset[str]) -> bool:
+    """Every letter of `-rn` or `-n5` is on the list, or the whole name is. A shortened `--outp`
+    is not."""
+    if arg == "-" or arg.partition("=")[0] in options:
+        return True
+    letters = re.fullmatch(r"-([A-Za-z]*)\d*", arg)
+    return letters is not None and set(letters[1]) <= options
 
 
 SHELL = frozenset("|&;<>$`*?[]{}()\\\n\r!#")

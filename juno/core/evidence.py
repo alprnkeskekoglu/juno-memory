@@ -7,7 +7,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from juno.core import cmdseq, doubt, fold, pitfallfmt, privacy
+from juno.core import cmdseq, commandmask, doubt, fold, pitfallfmt, privacy
 from juno.core.doubt import disputes as disputes
 from juno.core.linekey import SOURCE_RE, key, source_start, statement
 from juno.core.redact import redact
@@ -63,16 +63,20 @@ def clean(text: str, prefixes: Sequence[str], home: str = "") -> str:
     return " ".join((safe.replace(home, "~") if len(home) > 1 else safe).split())
 
 
+def command(text: str, prefixes: Sequence[str], home: str = "") -> str:
+    return clean(commandmask.mask(redact(text)), prefixes, home)
+
+
 def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def run_excerpt(run: Run, prefixes: Sequence[str], home: str = "") -> str:
     """`$ command -> the end of its output`: the error stands last."""
-    safe = privacy.mask(redact(run.output), prefixes)[0]
+    safe = privacy.mask(commandmask.mask(redact(run.output)), prefixes)[0]
     tail = " | ".join([" ".join(x.split()) for x in safe.splitlines() if x.strip()][-2:])
     tail = tail.replace(home, "~") if len(home) > 1 else tail
-    head = f"$ {clip(clean(run.command, prefixes, home), COMMAND_CHARS)} -> "
+    head = f"$ {clip(command(run.command, prefixes, home), COMMAND_CHARS)} -> "
     room = EXCERPT_CHARS - len(head)
     return head + ("…" + tail[-(room - 1) :] if len(tail) > room else tail or "(no output)")
 
@@ -123,7 +127,8 @@ def words_excerpt(text: str, quote: str, prefixes: Sequence[str], home: str = ""
 
 def given(text: str, prefixes: Sequence[str], home: str = "") -> str:
     """The evidence as it was given, when no command and no prompt holds it."""
-    return "" if privacy.scan(text, prefixes) else clip(clean(text, prefixes, home), EXCERPT_CHARS)
+    safe = "" if privacy.scan(text, prefixes) else command(text, prefixes, home)
+    return clip(safe, EXCERPT_CHARS)
 
 
 def tokens(text: str) -> set[str]:
@@ -136,9 +141,10 @@ def match(runs: Sequence[Run], proof: str, said: str) -> int | None:
     folded, wanted, about = " ".join(fold.fold(proof).split()), tokens(proof), tokens(said)
     best: tuple[float, int] | None = None
     for index, run in enumerate(runs):
-        hay = " ".join(
-            fold.fold(f"{run.command}\n{run.output[:1000]}\n{run.output[-4000:]}").split()
-        )
+        ran = run.command
+        if "[" in proof:  # copied from the digest, where the command is masked
+            ran += "\n" + commandmask.shown(ran)
+        hay = " ".join(fold.fold(f"{ran}\n{run.output[:1000]}\n{run.output[-4000:]}").split())
         have = set(TOKEN_RE.findall(hay))
         shared = wanted & have
         if len(folded) >= 8 and folded in hay:

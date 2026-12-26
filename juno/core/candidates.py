@@ -393,6 +393,7 @@ def rules_nudge(items: list[Item]) -> str:
                 f"- {item['id']} · guard · {item.get('lesson')} · {item.get('rule')} · proposed "
                 f"because the mistake came back; it matched {item.get('failed')} failed and "
                 f"{item.get('succeeded')} successful past commands{partial}; "
+                f"label its option `{item['id']} \u00b7 Accept the guard`; "
                 f"show the user some before asking: {' | '.join((item.get('commands') or [])[:2])}"
             )
             lines.append(clip(inject.neutralize(said), 600))

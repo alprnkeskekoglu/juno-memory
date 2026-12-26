@@ -21,6 +21,7 @@ from typing import Any, NamedTuple
 from juno import config
 from juno.adapters import fs, procscripts, store, vaultview
 from juno.core import (
+    commandmask,
     proccredit,
     proccurate,
     procearn,
@@ -297,7 +298,7 @@ def earned(cfg: config.Config, slug: str, text: str) -> bool:
 
 
 def short(command: str) -> str:
-    return " ".join(command.split())[:CHARS]
+    return commandmask.shown(command)[:CHARS]
 
 
 def ask_rows(cfg: config.Config) -> dict[str, dict[str, dict[str, Any]]]:
@@ -499,7 +500,9 @@ def track(
         row |= {"outcome": result, "how": HOW.get(found.src, way), "src": found.src}
         row |= {"led": found.led} if found.led else {}
         if result == "ok":
-            row[procrun.FIXED] = procscript.fixed_marks(steps, [(r, bad) for r, _, bad in commands])
+            row[procrun.FIXED] = procscript.fixed_marks(
+                procscript.steps_of(body), [(r, bad) for r, _, bad in commands]
+            )
         judged.append(Judged(slug, row, steps, said and script_row(row, script.text, said)))
         for number, broke, fixed in fixes[:2]:
             lines.append(

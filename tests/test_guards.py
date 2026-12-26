@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from juno.adapters import agentcalls, guardio, topicsio
-from juno.core import guards, trigshape
+from juno.core import guardrecord, guards, trigshape
 from juno.handlers import pre_tool_use
 from tests.support import patched_environ, slack, timing
 from tests.support.guardcase import (
@@ -124,11 +124,11 @@ class NotActive(GuardCase):
         self.pitfalls(pitfall())
         self.assertTrue(self.denied(WRONG))
 
-    def test_a_reworded_pitfall_keeps_its_accepted_guard(self) -> None:
+    def test_a_pitfall_reworded_by_hand_is_a_candidate_again(self) -> None:
         self.pitfalls(pitfall())
         activate(self.cfg())
         self.pitfalls(pitfall(TEXT + ", also in a loop"))
-        self.assertIn("also in a loop", self.denied(WRONG))
+        self.assertEqual(self.denied(WRONG), "")
 
     def test_the_same_pattern_on_another_pitfall_is_not_accepted_with_it(self) -> None:
         other = "Another lesson about the same words"
@@ -302,7 +302,7 @@ class Verb(WriteCase):
     def test_the_active_windows_are_kept(self) -> None:
         self.juno("guard", "off", self.name)
         activate(self.cfg)
-        found = guardio.windows(guardio.load(self.cfg)[self.name])
+        found = guardrecord.windows(guardio.load(self.cfg)[self.name])
         self.assertEqual(len(found), 2)
         self.assertIsNotNone(found[0][1])
         self.assertIsNone(found[1][1])

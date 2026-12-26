@@ -7,7 +7,8 @@ word (`git push`, `make deploy-staging`, `pytest`, `manage.py migrate`), with en
 it: `npm run build:web`, `make e2e`, `docker compose up`, `aws s3 sync`. A command's shape is its
 last part that counts: in `ruff format . ; ruff check . && mypy x` it is `mypy`, the part a
 failure most likely came from. Look-around parts (`ls`, `cat`, `grep`, `sed`, `git status`, an
-inline script) never count.
+inline script) never count. A program that starts another one is dropped with its own flags:
+`uv run a.py` is `a.py`, `npx --yes prettier` is `prettier`.
 """
 
 import hashlib
@@ -21,6 +22,24 @@ FIX_REACH = 6  # a fix must come within this many counting commands of the failu
 ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 PATHISH_RE = re.compile(r"[/.]\w|\w[/.]")
 SKIP = frozenset({"sudo", "env", "time", "nice", "command", "exec", "uv", "poetry", "npx"})
+# Programs that run another one, with the words that come before its name (`uv run x`).
+RUNNERS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "uv": (("run",), ("tool", "run")),
+    "uvx": ((),),
+    "npx": ((),),
+    "bunx": ((),),
+    "poetry": (("run",),),
+    "pipx": (("run",),),
+    "deno": (("run",),),
+    "pnpm": (("dlx",), ("exec",)),
+    "yarn": (("dlx",), ("exec",)),
+    "npm": (("exec",),),
+}
+RUNNER_VALUE_FLAGS = frozenset(
+    "--config --directory --env-file --extra --from --group --index-url --package --project "
+    "--python --with --with-editable --with-requirements -C -c -p --spec".split()
+)
+VERSION_RE = re.compile(r"(?<=[\w-])@[\w.^~-]+$")  # `npx prettier@3`
 NOISE = frozenset(
     "cd ls pwd cat echo printf head tail grep rg find wc sed awk jq sort uniq cut tr diff xargs "
     "which test true false sleep mkdir rm cp mv touch chmod open stat file less tee export "
@@ -38,7 +57,7 @@ SHELL_WORDS = frozenset(
 )
 SPLIT_RE = re.compile(r"\s*(?:\n|&&|\|\||;|\|)\s*")
 NAME_RE = re.compile(r"^[A-Za-z0-9_][\w.+-]*$")
-INTERPRETER_RE = re.compile(r"^(?:python[\d.]*|node|ruby|perl|bash|sh|zsh|deno|bun)$")
+INTERPRETER_RE = re.compile(r"^(?:python[\d.]*|node|ruby|perl|bash|sh|zsh|deno|bun|tsx|ts-node)$")
 
 
 def tokens_of(part: str) -> list[str]:
@@ -46,8 +65,30 @@ def tokens_of(part: str) -> list[str]:
         tokens = shlex.split(part)
     except ValueError:
         tokens = part.split()
-    while tokens and (ENV_RE.match(tokens[0]) or tokens[0] in SKIP or tokens[0] in LEADS):
-        tokens = tokens[1:]
+    while tokens:
+        if found := run_by(tokens):
+            tokens = found
+        elif ENV_RE.match(tokens[0]) or tokens[0] in SKIP or tokens[0] in LEADS:
+            tokens = tokens[1:]
+        else:
+            break
+    return tokens
+
+
+def run_by(tokens: list[str]) -> list[str]:
+    """The command a runner starts, without the runner: `gen.py --all` for `uv run -q gen.py
+    --all`. [] when it runs none (`uv sync`, `npm run build`)."""
+    for words in RUNNERS.get(tokens[0], ()) if tokens else ():
+        rest = after_flags(tokens[1:])
+        if tuple(rest[: len(words)]) == words:
+            rest = after_flags(rest[len(words) :]) if words else rest
+            return [VERSION_RE.sub("", rest[0]), *rest[1:]] if rest else []
+    return []
+
+
+def after_flags(tokens: list[str]) -> list[str]:
+    while tokens and tokens[0].startswith("-"):
+        tokens = tokens[2:] if tokens[0] in RUNNER_VALUE_FLAGS else tokens[1:]
     return tokens
 
 

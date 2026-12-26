@@ -2,9 +2,9 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import dupack, gate, guardio, triggervet
+from juno.adapters import dupack, gate, triggervet
 from juno.cmd import dupnotice, gateio, write
-from juno.core import dupcand, patterns, pitfalldup, pitfallfmt, topics, writegate
+from juno.core import commandmask, dupcand, patterns, pitfalldup, pitfallfmt, topics, writegate
 from juno.core.errors import FORMAT, LENGTH, Refused
 
 REL = "pitfalls.md"
@@ -50,7 +50,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     text = gate.scan_line(cfg, args.text, "pitfall")
     gate.anchor(cfg, seg, args.evidence, user_only=False)
-    evidence = gate.scan_line(cfg, args.evidence, "evidence")
+    evidence = commandmask.mask(gate.scan_line(cfg, args.evidence, "evidence"))
     guard = pattern_of(cfg, args.guard, "--guard")
     error = pattern_of(cfg, args.error, "--error")
     found = topics.split_triggers(args.triggers, write.preset(cfg))
@@ -91,7 +91,6 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                 LENGTH,
             )
         res = gate.commit(cfg, seg, "pitfall", REL, new, evidence)
-    guardio.after_write(cfg)
     triggervet.report(vetted)
     code = gateio.report(res, "pitfall written to")
     notice = dupnotice.line(REL, gate.read(cfg, REL).splitlines(), written, acked, preset)
