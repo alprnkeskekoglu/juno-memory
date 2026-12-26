@@ -47,21 +47,29 @@ def block(cfg: config.Config, typed: str, budget: int) -> str:
         return ""
     import sqlite3  # late: only a recall prompt pays for sqlite and the search module
 
-    from juno.adapters import glossaryio, index, indexquery
-    from juno.core import question, userglossary
+    from juno.adapters import coverage, glossaryio, index, indexquery
+    from juno.core import coverage as plan
+    from juno.core import question, search, userglossary
 
     db = index.db_path(cfg)
     if not os.path.isfile(db):
         return ""
     query = typed.removeprefix("/juno").strip()[:400]
     preset = cfg.get_str("language", "preset")
-    english = glossary.english_terms(question.topic(query, preset))
+    words = glossary.matches(question.topic(query, preset))
+    english = list(dict.fromkeys(t for _, added in words for t in added.split()))
     found = userglossary.expand(glossaryio.load(cfg), query, preset, english)
+    drop = dropped(cfg, typed, preset)
+    # What the user asked, with the added words under the word they stand for: the hits are judged
+    # on it, so an added word never counts as one more word the note lacks (#122).
+    units = plan.plan(query, preset, {w: t.split() for w, t in words}, found, drop)
+    asked = query
     query = " ".join([query, *english, *(t for terms in found.values() for t in terms)])
     try:
-        hits = indexquery.search(
-            db, query, limit=TOP, spread=True, preset=preset, drop=dropped(cfg, typed, preset)
-        )
+        hits = indexquery.search(db, query, limit=TOP, spread=True, preset=preset, drop=drop)
+        with coverage.reading(db, search.KEYS_WEIGHT, {}) as reader:
+            if hits and not reader.answers(units, hits, asked, preset):
+                return ""
     except (sqlite3.Error, OSError, ValueError) as exc:
         store.log_error(cfg, "recall", exc)
         return ""

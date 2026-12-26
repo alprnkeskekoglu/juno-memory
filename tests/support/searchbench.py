@@ -2,7 +2,7 @@
 language, on a temp vault built from a file of notes. Nothing outside a temp folder is touched.
 
     .venv/bin/python -m tests.support.searchbench NOTES.json QUESTIONS.json
-        [--preset tr] [--limit 5] [--keys-weight W] [--detail] [--json]
+        [--preset tr] [--limit 5] [--keys-weight W] [--recall] [--detail] [--json]
 
 NOTES.json: `{"notes": [{"path": "notes/a.md", "text": "# A\\n...", "facts": ["..."]}]}`, or the
 list alone, or a plain `{"notes/a.md": "# A\\n..."}`. `facts` (optional) are stored as the fact
@@ -15,26 +15,30 @@ QUESTIONS.json: `{"questions": [{"id": "d1", "lang": "tr", "question": "...",
 (any of them is a hit). `"control": true` and no `expect` is a question that must return nothing.
 
 Each question goes through the `juno search` command itself, so every wording and merge step
-counts, and is scored by `core/selftest`: a hit is a rank up to K, whatever the search returns.
+counts (with `--recall` through the recall block of a prompt, at most 3 notes), and is scored by `core/selftest`: a hit is a rank up to K, whatever the search returns.
 The output holds totals only, so a holdout set can be run without showing its questions;
 `--detail` adds a line per question, for the development set."""
 
 import argparse
 import json
 import os
+import re
 import statistics
 import sys
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any
+from unittest import mock
 
 from juno import config
-from juno.adapters import keysio
+from juno.adapters import keysio, recall
 from juno.core import keys as keycore
 from juno.core import search, selftest, vaultfmt
 from tests.support import Sandbox
 
 TOTAL = "all"
+RECALL_ROOM = 9000
+RECALL_LINE_RE = re.compile(r"^- (\S+\.md) · ", re.MULTILINE)
 KEYS_WEIGHT = float(config.DEFAULTS["keys"]["weight"])
 
 
@@ -110,22 +114,36 @@ def ask(sb: Sandbox, question: str, limit: int) -> list[dict[str, Any]]:
     return hits
 
 
+def ask_recall(sb: Sandbox, question: str) -> list[dict[str, Any]]:
+    """The notes of the recall block, as if the question were a recall prompt."""
+    cfg = config.load({**sb.env})
+    with mock.patch.object(recall, "is_recall", return_value=True):
+        block = recall.block(cfg, question, RECALL_ROOM)
+    return [{"relpath": rel, "snippet": ""} for rel in RECALL_LINE_RE.findall(block)]
+
+
 def measure(
     notes: Mapping[str, Mapping[str, Any]],
     questions: Sequence[Mapping[str, Any]],
     preset: str = "tr",
     limit: int = 5,
     keys_weight: float = KEYS_WEIGHT,
+    through_recall: bool = False,
 ) -> dict[str, Any]:
     """`summary` per language and for all of them, and `results` with what each question got."""
     sb = Sandbox()
     try:
         build(sb, notes, preset, keys_weight)
+        ask(sb, "x", 1)  # builds the index, which recall never does
         results = []
         times = []
         for row in questions:
             started = time.perf_counter()
-            hits = ask(sb, row["question"], limit)
+            hits = (
+                ask_recall(sb, row["question"])
+                if through_recall
+                else ask(sb, row["question"], limit)
+            )
             times.append((time.perf_counter() - started) * 1000)
             res = selftest.score(row, hits, limit=limit, budget=None)
             got = [h["relpath"] for h in hits]
@@ -179,6 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--preset", default="tr")
     parser.add_argument("--limit", type=int, default=selftest.DEFAULT_LIMIT)
     parser.add_argument("--keys-weight", type=float, default=KEYS_WEIGHT)
+    parser.add_argument("--recall", action="store_true", help="measure the recall block")
     parser.add_argument("--detail", action="store_true", help="also one line per question")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -188,7 +207,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (BadSet, KeyError, TypeError, AttributeError) as error:
         sys.stderr.write(f"searchbench: bad set: {type(error).__name__}: {error}\n")
         return 2
-    report = measure(notes, questions, args.preset, args.limit, args.keys_weight)
+    report = measure(notes, questions, args.preset, args.limit, args.keys_weight, args.recall)
     if args.json:
         shown = report if args.detail else {k: v for k, v in report.items() if k != "results"}
         print(json.dumps(shown, ensure_ascii=False, indent=2, sort_keys=True))

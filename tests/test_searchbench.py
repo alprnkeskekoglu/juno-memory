@@ -73,6 +73,11 @@ class Measure(unittest.TestCase):
         with mock.patch.object(searchbench, "ask", return_value=hits):
             self.assertIn("hit@5 0/1", self.main(questions=only)[1])
 
+    def test_the_recall_block_can_be_measured(self) -> None:
+        out = self.main("--recall", "--detail")[1]
+        self.assertIn("en   hit@1 1/1  hit@5 1/1  controls passed 1/1", out)
+        self.assertIn("got: notes/kavun.md", out)
+
     def test_a_question_may_start_with_a_dash(self) -> None:
         only = [{"lang": "en", "question": "--steady wind", "expect": "notes/kite.md"}]
         self.assertIn("hit@1 1/1", self.main(questions=only)[1])

@@ -84,6 +84,33 @@ class Block(Base):
         self.put("glossary.md", "- resend = retries\n")
         self.assertIn("knowledge/retry.md · Retry policy", recall.block(self.cfg, typed, 4000))
 
+    def test_an_unrelated_prompt_gets_no_block(self) -> None:
+        self.put("notes/demo.md", "# Demo day\n\nThe export of the spring trip took an hour.\n")
+        index.sync(self.cfg)
+        for typed in (
+            "ev yapımı pizza hamuru export tarifi neydi",
+            "remind me about the spring flight tickets to the Lisbon office",
+        ):
+            self.assertEqual(recall.block(self.cfg, typed, 4000), "", typed)
+
+    def test_added_words_do_not_make_a_match_look_weak(self) -> None:
+        self.put("glossary.md", "- resend = retries = repeat = redo = rerun = replay = again\n")
+        index.sync(self.cfg)
+        text = recall.block(self.cfg, "remind me about resend export", 4000)
+        self.assertIn("knowledge/retry.md", text)
+        self.put("knowledge/night.md", "# Quiet hours\n\nNo push goes out in the night.\n")
+        index.sync(self.cfg)
+        text = recall.block(self.cfg, "gece gelen bildirimleri nasıl susturmuştuk", 4000)
+        self.assertIn("knowledge/night.md", text)
+
+    def test_a_key_or_a_name_in_a_long_prompt_still_gets_its_note(self) -> None:
+        self.put("notes/exact.md", "# Exact\n\nSeen in ABC-12 and conf/limits.toml.\n")
+        index.sync(self.cfg)
+        for name in ("ABC-12", "conf/limits.toml", "retry policy"):
+            typed = f"remind me what zeppelin umbrella giraffe volcano said about {name}"
+            rel = "knowledge/retry.md" if name == "retry policy" else "notes/exact.md"
+            self.assertIn(rel, recall.block(self.cfg, typed, 4000), name)
+
     def test_off_or_no_room_gives_nothing(self) -> None:
         index.sync(self.cfg)
         self.assertEqual(recall.block(self.cfg, "export job retry neydi?", 100), "")
