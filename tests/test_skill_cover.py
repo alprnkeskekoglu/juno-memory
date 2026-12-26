@@ -158,6 +158,12 @@ class Covering(unittest.TestCase):
         assert found is not None
         self.assertFalse(found.covers)
 
+    def test_another_script_of_the_same_runner_is_another_command(self) -> None:
+        text = "```\ngit commit -m x\ngit push\nnpm run lint\n```\n"
+        steps = [f"Run `{c}`" for c in ("npm run migrate", "npm run seed", "git push")]
+        found = self.best(steps, text)
+        self.assertEqual(found and round(found.share, 2), 0.33)
+
     def test_a_script_of_another_folder_is_another_script(self) -> None:
         steps = [f"Run `services/api/tool.py {s}`" for s in ("build", "push", "check")]
         text = "```\n" + "\n".join(f"services/web/tool.py {s}" for s in ("build", "push", "check"))

@@ -11,6 +11,36 @@ from tests.test_writegate_cli import Base
 
 
 class Shapes(unittest.TestCase):
+    def test_a_runner_keeps_the_name_of_what_it_runs(self) -> None:
+        same = {
+            "npm run build-icons": "npm run build-icons",
+            "npm run-script test:e2e -- --ci": "npm run test:e2e",
+            "npm --prefix web run --silent build": "npm run build",
+            "pnpm --filter=web run lint": "pnpm run lint",
+            "yarn build:prod": "yarn build:prod",
+            "bun run seed": "bun run seed",
+            "npm test": "npm test",
+            "npm run <script>": "npm run",
+            "make -C infra -j 4 e2e V=1": "make e2e",
+            "make": "make",
+            "just deploy_v2 staging": "just deploy_v2",
+            "docker compose -f dev.yml up -d": "docker compose up",
+            "docker-compose -p x down": "docker-compose down",
+            "docker build -t x .": "docker build",
+            "aws --profile ops s3 sync a b": "aws s3 sync",
+            "aws s3api put-object --bucket b": "aws s3api put-object",
+        }
+        for command, shape in same.items():
+            self.assertEqual(cmdseq.shape(command), shape, command)
+
+    def test_two_scripts_of_one_runner_do_not_fix_each_other(self) -> None:
+        self.assertFalse(cmdseq.related("npm run lint", "npm run build"))
+        self.assertTrue(cmdseq.related("npm run lint", "npm run lint -- --fix"))
+
+    def test_a_placeholder_for_the_script_still_names_any(self) -> None:
+        self.assertIn("npm run", cmdseq.shapes("cd web && npm run build"))
+        self.assertIn("docker compose", cmdseq.shapes("docker compose up"))
+
     def test_shape_drops_env_sudo_cd_and_arguments(self) -> None:
         self.assertEqual(cmdseq.shape("FOO=1 sudo make deploy-staging V=2"), "make deploy-staging")
         self.assertEqual(cmdseq.shape("cd api && git push origin main"), "git push")

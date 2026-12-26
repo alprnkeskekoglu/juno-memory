@@ -3,9 +3,11 @@
 A part is one simple command of a Bash line (split on newlines, `&&`, `||`, `;` and `|`, heredoc
 bodies dropped). Its shape is the executable and the word right after it when that is a plain
 word (`git push`, `make deploy-staging`, `pytest`, `manage.py migrate`), with env assignments,
-`sudo` and paths dropped. A command's shape is its last part that counts: in
-`ruff format . ; ruff check . && mypy x` it is `mypy`, the part a failure most likely came from.
-Look-around parts (`ls`, `cat`, `grep`, `sed`, `git status`, an inline script) never count.
+`sudo` and paths dropped. A runner keeps the name of what it runs, whatever flags come before
+it: `npm run build:web`, `make e2e`, `docker compose up`, `aws s3 sync`. A command's shape is its
+last part that counts: in `ruff format . ; ruff check . && mypy x` it is `mypy`, the part a
+failure most likely came from. Look-around parts (`ls`, `cat`, `grep`, `sed`, `git status`, an
+inline script) never count.
 """
 
 import hashlib
@@ -61,11 +63,57 @@ def name_of(token: str) -> str:
     return name if NAME_RE.match(name) and "$(" not in token else ""
 
 
+RUN_WORDS = frozenset({"run", "run-script"})
+SCRIPT_RUNNERS = frozenset({"npm", "pnpm", "yarn"})
+TARGET_RUNNERS = frozenset({"make", "gmake", "just", "docker-compose"})
+TARGET_RE = re.compile(r"^@?[A-Za-z_][\w:./@-]*$")
+VALUE_FLAGS = frozenset(  # flags of the runners that take the next word
+    "-C -f -F -j -p -w --prefix --dir --cwd --workspace --filter --file --makefile --directory "
+    "--project-name --env-file --profile --region --output --endpoint-url".split()
+)
+
+
+def targets(tokens: Sequence[str], count: int) -> list[str]:
+    """The first `count` plain words, without flags, their values, `VAR=x` and numbers. A
+    placeholder ends them: `npm run <script>` names no script."""
+    out: list[str] = []
+    skip = False
+    for token in tokens:
+        if skip or token.isdigit() or ENV_RE.match(token):
+            skip = False
+        elif token.startswith("-"):
+            skip = token in VALUE_FLAGS
+        elif len(out) < count and TARGET_RE.match(token):
+            out.append(token.casefold())
+        else:
+            break
+    return out
+
+
+def runner_shape(name: str, tokens: Sequence[str]) -> str:
+    """The shape of a command whose second word alone would make different ones equal (`npm run
+    lint` and `npm run deploy`); "" for any other command."""
+    if name in SCRIPT_RUNNERS or (name == "bun" and tokens[1:2] == ["run"]):
+        found = targets(tokens[1:], 2)
+        if found[:1] and found[0] in RUN_WORDS:
+            return " ".join([name, "run", *found[1:]])
+        return " ".join([name, *found[:1]])
+    if name in TARGET_RUNNERS:
+        return " ".join([name, *targets(tokens[1:], 1)])
+    if name == "docker" and tokens[1:2] == ["compose"]:
+        return " ".join([name, "compose", *targets(tokens[2:], 1)])
+    if name == "aws":
+        return " ".join([name, *targets(tokens[1:], 2)])
+    return ""
+
+
 def part_shape(tokens: list[str]) -> str:
     """`""` for a part that is no command name (`$(mktemp -td)`, `{`) or an inline script."""
     name = name_of(tokens[0])
     if not name or name in SHELL_WORDS:
         return ""
+    if found := runner_shape(name, tokens):
+        return found
     if INTERPRETER_RE.match(name):
         if len(tokens) > 2 and tokens[1] == "-m":
             tokens = tokens[2:]  # `python -m pytest` is pytest
@@ -92,9 +140,17 @@ def shape(command: str) -> str:
     return ""
 
 
+def forms(tokens: list[str]) -> set[str]:
+    """What a part may be called: its shape, and for `npm run build` also `npm run`, which is how
+    a step with a placeholder (`npm run <script>`) names it."""
+    found = part_shape(tokens)
+    return {found, " ".join(found.split()[:2])} if found else set()
+
+
 def shapes(command: str) -> set[str]:
-    """Every counting part's shape: `cd x && ruff check . && mypy x` is {ruff check, mypy}."""
-    return {s for s in (part_shape(t) for t in parts(command)) if s}
+    """What every counting part may be called: `cd x && ruff check . && mypy x` is {ruff check,
+    mypy}."""
+    return {s for t in parts(command) for s in forms(t)}
 
 
 def counts(command: str) -> bool:

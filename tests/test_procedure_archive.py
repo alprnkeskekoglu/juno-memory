@@ -181,6 +181,23 @@ class CardRun(CardCase):
         sections = learnio.apply(self.cfg(), self.seg(), raw, "-", [], commands=ran)[1]
         self.assertEqual(sections["procedures"], "ok")
 
+    def test_other_scripts_of_one_runner_are_another_flow(self) -> None:
+        old = ["Asset work", "Execute `npm run build-icons` in web", "Then `npm run sprite`",
+               "Finish: `npm run upload-cdn`"]  # fmt: skip
+        ran = ["npm run migrate-ledger", "npm run seed-tenants", "npm run verify-ledger"]
+        new = ["Release data", *(f"Run `{c}`" for c in ran)]
+        for reason in ("copy", "idle"):
+            before = self.archive("old-flow", old, reason)
+            self.dirty()
+            item = procflows.item("new-flow", new)
+            procflows.seen_before(self.cfg(), item)
+            raw = json.dumps({"procedures": [item]})
+            commands = [(c, False) for c in ran]
+            sections = learnio.apply(self.cfg(), self.seg(), raw, "-", [], commands=commands)[1]
+            self.assertEqual(sections["procedures"], "ok", reason)
+            self.assertEqual(self.read("procedures/old-flow.md"), before)
+            os.unlink(self.vp("procedures/new-flow.md"))
+
     def test_the_prompt_names_only_live_procedures(self) -> None:
         self.archive("old-flow", LOOP)
         self.write("procedures/live-flow.md", procflows.text(LOOP))
