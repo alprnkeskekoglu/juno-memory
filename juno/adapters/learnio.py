@@ -46,7 +46,8 @@ def vault_state(
     )
     ranked = sorted(kinds or learnkinds.KINDS, key=lambda kind: kind.STATE_RANK)
     body = [kind.state(ctx) for kind in ranked if kind.STATE_RANK < STATE_TAIL]
-    tail = "".join(kind.state(ctx) for kind in ranked if kind.STATE_RANK >= STATE_TAIL)
+    parts = [kind.state(ctx) for kind in ranked if kind.STATE_RANK >= STATE_TAIL]
+    tail = "\n\n".join(text for text in parts if text)
     return extract_prompt.vault_state([text for text in body if text], tail)
 
 

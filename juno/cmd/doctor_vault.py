@@ -10,6 +10,7 @@ from juno.adapters import (
     armsio,
     cardjob,
     decisionmoveio,
+    dupack,
     firesio,
     glossaryio,
     hubsio,
@@ -370,7 +371,10 @@ def content_checks(
         for n, _, t in loud
     }
     out += doctor_topics.noisy(loud, limit, commands)
-    out += dv.pitfall_checks(view.read("pitfalls.md"), cfg.get_str("language", "preset"))
+    known = dupack.read(cfg, topics.PITFALLS_FILE)
+    out += dv.pitfall_checks(
+        view.read(topics.PITFALLS_FILE), cfg.get_str("language", "preset"), known
+    )
     out += doctor_glossary.checks(glossaryio.load(cfg))
     pending_threads = len(queues.pending(cfg, queues.THREADS))
     out += dv.thread_checks(

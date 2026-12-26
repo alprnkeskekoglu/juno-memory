@@ -5,10 +5,10 @@ import shlex
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate, repos, stalefix, treefacts
+from juno.adapters import dupack, gate, repos, stalefix, treefacts
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import write
-from juno.core import consolidate, packfit, stale, vaultfmt
+from juno.core import consolidate, dupcand, packfit, stale, vaultfmt
 from juno.core.errors import MISSING, USAGE, Refused
 from juno.core.packs import Caps
 
@@ -123,6 +123,36 @@ def cut_report(
     return out
 
 
+def possible_report(
+    rel: str,
+    items: list[tuple[int, str]],
+    near: list[list[int]],
+    acked: frozenset[dupcand.Pair],
+    preset: str,
+) -> list[str]:
+    """Pitfall lines that share an error or a specific trigger and are not a near group yet."""
+    text = dict(items)
+    found = [
+        (sign, numbers)
+        for sign, numbers in dupcand.groups(items, acked, preset)
+        if not any(set(numbers) <= set(group) for group in near)
+    ]
+    if not found:
+        return []
+    out = [
+        "Possible duplicates (lines that share an error or a specific trigger; read them, the "
+        "same words can be two lessons):"
+    ]
+    for number, (sign, numbers) in enumerate(found, 1):
+        out.append(f"  possible {number} ({sign}): lines {', '.join(map(str, numbers))}")
+        out += [f"    {n}: {text[n]}" for n in numbers]
+        ref = shlex.quote(f"{rel}:" + ",".join(map(str, numbers)))
+        was = "--was <fragment> " * len(numbers)
+        out.append(f'    one lesson: juno fix --merge {ref} {was}--evidence E "<one new line>"')
+        out.append(f"    not a duplicate: juno fix --distinct {ref} {was}--evidence E")
+    return out
+
+
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     rel = args.file.strip().replace("\\", "/").lstrip("/")
     if not rel.endswith(".md") or ".." in rel.split("/"):
@@ -135,7 +165,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     items = [(n, lines[n - 1]) for n in range(start + 1, end + 1) if lines[n - 1].startswith("- ")]
     where = f"{rel} ## {args.section}" if args.section else rel
     out = [f"Juno: {where}: {len(items)} lines (read-only; nothing was written)"]
-    groups = consolidate.near_groups(items, write.preset(cfg))
+    acked = dupack.read(cfg, rel)
+    groups = consolidate.near_groups(items, write.preset(cfg), acked)
     out.append(
         "Near-duplicate groups (same check as pitfall duplicates):"
         if groups
@@ -150,6 +181,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             + "--was <fragment> " * len(group)
             + '--evidence E "<one new line>"'
         )
+    out += possible_report(rel, items, groups, acked, write.preset(cfg))
     if args.section:
         out += cut_report(cfg, rel, args.section, items)
     facts = Facts(cfg)

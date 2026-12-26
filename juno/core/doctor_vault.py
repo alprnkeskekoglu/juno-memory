@@ -3,13 +3,22 @@ import re
 import shlex
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from juno.core import cardcopies, doctor_threads, linkcheck, pitfalldup, privacy, threadscan, topics
+from juno.core import (
+    cardcopies,
+    doctor_dups,
+    doctor_threads,
+    linkcheck,
+    privacy,
+    threadscan,
+    topics,
+)
 from juno.core.doctor_runs import number as num
 from juno.core.doctor_runs import seg8 as seg8_of
 from juno.core.doctor_stale import stale_cache_checks as stale_cache_checks
+from juno.core.dupcand import Pair
 from juno.core.vaultfmt import (
     CARD_HEAD_RE,
     card_field,
@@ -307,7 +316,7 @@ def knowledge_checks(files: Mapping[str, tuple[str, bool]]) -> list[Check]:
     return out or [("PASS", "knowledge", "knowledge files within size and sources checks")]
 
 
-def pitfall_checks(text: str, preset: str) -> list[Check]:
+def pitfall_checks(text: str, preset: str, acked: Collection[Pair] = ()) -> list[Check]:
     if not text:
         return [("PASS", "pitfalls", "no pitfalls.md lines")]
     lines = [(n, x) for n, x in enumerate(text.splitlines(), 1) if x.startswith("- ")]
@@ -326,19 +335,10 @@ def pitfall_checks(text: str, preset: str) -> list[Check]:
         for n in bad
     ]
     out += [("WARN", "pitfalls", p) for p in [topics.plain_pitfalls_warning(text, preset)] if p]
-    twins = pitfalldup.pairs(text, preset)
-    if twins:
-        shown = ", ".join(f"{a}/{b}" for a, b in twins[:5]) + (", ..." if len(twins) > 5 else "")
-        out.append(
-            (
-                "WARN",
-                "pitfalls",
-                f"pitfalls.md: {len(twins)} near-duplicate pair{'s' if len(twins) > 1 else ''} "
-                f"(lines {shown}); keep the better one and remove the other with "
-                "juno forget pitfalls.md:<line> --was '<fragment>' --evidence '<why>'",
-            )
-        )
-    return out or [("PASS", "pitfalls", f"pitfalls.md: {len(lines)} lines")]
+    copies = doctor_dups.pitfall_checks(text, preset, acked)
+    out += [c for c in copies if c[0] == "WARN"]
+    out = out or [("PASS", "pitfalls", f"pitfalls.md: {len(lines)} lines")]
+    return out + [c for c in copies if c[0] != "WARN"]
 
 
 def thread_summary(text: str, now: float, days: int = 7) -> Check:

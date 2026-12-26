@@ -165,7 +165,50 @@ def skills_over_budget(case: WriteCase) -> None:
 GLOSSARY_REMOVE = ("glossary", "remove", "2", "--evidence", QUOTE)
 
 
+GLOB_A = "Quote the pattern of a file flag"
+GLOB_B = "A star that hits nothing ends the command"
+MERGED = (
+    "- Quote every pattern with a star · triggers: grep · "
+    "zsh: no matches found: --include=*.txt; segment abcd1234 · 2026-11-01"
+)
+
+
+def same_error_pitfalls(case: WriteCase) -> None:
+    line = "- {} · triggers: {} · zsh: no matches found: --include=*.{}; segment a · 2026-11-01\n"
+    case.put("pitfalls.md", line.format(GLOB_A, "grep", "txt") + line.format(GLOB_B, "star", "md"))
+
+
+def pair_argv(flag: str, *more: str) -> tuple[str, ...]:
+    was = ("--was", GLOB_A, "--was", GLOB_B)
+    return ("fix", flag, "pitfalls.md:1,2", *was, "--evidence", QUOTE, *more)
+
+
 EXTRA_ROWS = (
+    Row(
+        "possible duplicates list",
+        "juno consolidate",
+        "possible duplicates",
+        "juno consolidate pitfalls.md",
+        ("consolidate", "pitfalls.md"),
+        same_error_pitfalls,
+        lists=True,
+    ),
+    Row(
+        "possible duplicates merge",
+        "juno fix --merge",
+        "possible duplicates",
+        "juno fix --merge",
+        pair_argv("--merge", MERGED),
+        same_error_pitfalls,
+    ),
+    Row(
+        "possible duplicates distinct",
+        "juno fix --distinct",
+        "possible duplicates",
+        "juno fix --distinct",
+        pair_argv("--distinct"),
+        same_error_pitfalls,
+    ),
     Row(
         "skill listing",
         "juno procedures sync",

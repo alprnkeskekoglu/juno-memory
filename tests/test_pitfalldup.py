@@ -1,7 +1,7 @@
 import itertools
 import unittest
 
-from juno.core import pitfalldup, topics
+from juno.core import dupcand, pitfalldup, topics
 
 # Texts shaped like the two real duplicate pairs from issue #8 (the originals were already
 # cleaned out of the vault, so the wording is reconstructed from the issue description).
@@ -121,7 +121,12 @@ class Pairs(unittest.TestCase):
         self.assertEqual(pitfalldup.pairs(text), [])
 
 
-class Relevant(unittest.TestCase):
+def shown_lines(rows: list[str], query: str, limit: int) -> str:
+    found = dupcand.closest(rows, query, limit)
+    return "\n".join(dupcand.prompt_line(name, rows[i]) for name, i in found.items())
+
+
+class Shown(unittest.TestCase):
     def test_lines_closest_to_the_digest_come_first_without_evidence(self) -> None:
         rows = [
             "# Pitfalls",
@@ -129,19 +134,29 @@ class Relevant(unittest.TestCase):
             line("A mocked clock in the billing tests hides the timezone bug at month end"),
             line("The docker build cache keeps a stale lockfile after a dependency bump"),
         ]
-        shown = pitfalldup.relevant(rows, "billing tests failed at month end in the timezone", 400)
-        self.assertTrue(shown.startswith("- A mocked clock in the billing tests"), shown)
+        shown = shown_lines(rows, "billing tests failed at month end in the timezone", 400)
+        self.assertRegex(shown, r"^- \[p[0-9a-f]{6}\] A mocked clock in the billing tests")
         self.assertNotIn("segment", shown)
         self.assertEqual(shown.count("\n- ") + 1, 3)
 
     def test_the_limit_keeps_whole_lines(self) -> None:
         rows = [line(f"Pitfall number {n} about a long running deploy step " * 2) for n in range(9)]
-        shown = pitfalldup.relevant(rows, "deploy", 300)
+        shown = shown_lines(rows, "deploy", 300)
         self.assertLessEqual(len(shown), 300)
         self.assertTrue(all(x.startswith("- ") for x in shown.splitlines()))
 
     def test_no_lines_gives_nothing(self) -> None:
-        self.assertEqual(pitfalldup.relevant(["# Pitfalls", ""], "anything", 300), "")
+        self.assertEqual(shown_lines(["# Pitfalls", ""], "anything", 300), "")
+
+    def test_a_line_with_the_segments_error_or_trigger_comes_before_more_shared_words(self) -> None:
+        rows = [
+            line("The word splitting of a value differs here", "word-split", "ev"),
+            line("An unmatched star aborts it", "glob", "zsh: no matches found: --include=*.txt"),
+            *[line(f"The build of the report ran in folder number {n}") for n in range(5)],
+        ]
+        digest = "The build of the report ran\nfailed: zsh: no matches found: --include=*.php"
+        self.assertIn("An unmatched star", shown_lines(rows, digest, 400).splitlines()[0])
+        self.assertIn("word splitting", shown_lines(rows, "word-split again", 400).splitlines()[0])
 
 
 if __name__ == "__main__":

@@ -27,6 +27,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "(one write id, one undo, one cap unit); the removed lines go to the archive. "
         "Give no <file>:<line> then. `juno consolidate` lists candidates",
     )
+    parser.add_argument(
+        "--distinct",
+        metavar="FILE:A,B",
+        help="record that these lines, listed as possible duplicates, are different ones: doctor "
+        "and `juno consolidate` stop listing them together. One --was per line; no line changes",
+    )
     gateio.evidence_option(parser)
     parser.add_argument("text", nargs="?", help="the corrected line")
 
@@ -54,6 +60,10 @@ def locate(cfg: config.Config, ref: str, was: str, forget: bool) -> tuple[str, l
 
 
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
+    if args.distinct:
+        from juno.cmd import fixdistinct
+
+        return fixdistinct.do(cfg, args)
     if args.merge:
         from juno.cmd import fixmerge
 

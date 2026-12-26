@@ -162,10 +162,10 @@ class Learner(CardCase):
         self.learn({"self": [self.entry("Wants the refactor now over the small fix", Q3)]}, Q3)
         self.assertNotIn("superseded", self.read("self/values.md"))
 
-    def test_instruction_mentions_supersedes_and_supports(self) -> None:
+    def test_instruction_mentions_supersedes_and_the_id_of_a_repeated_line(self) -> None:
         text = "\n".join(learnio.instructions(self.cfg(), self.seg()))
         self.assertIn('"supersedes"', text)
-        self.assertIn('"supports"', text)
+        self.assertIn('self line already says, in any words, add "same_as"', text)
 
     def test_supports_bumps_the_named_line_in_its_own_file(self) -> None:
         self.learn({"self": [self.entry(TEXT, Q1)]}, Q1)

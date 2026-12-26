@@ -1,8 +1,9 @@
 """Pure helpers for `juno consolidate` and `juno fix --merge`: sections, near-duplicate groups."""
 
 import re
+from collections.abc import Collection
 
-from juno.core import pitfalldup, writegate
+from juno.core import dupcand, pitfalldup, writegate
 from juno.core.errors import Refused
 
 MERGE_RE = re.compile(r"^(?P<rel>[^:\n]+\.md):(?P<nums>[1-9][0-9]{0,5}(?:,[1-9][0-9]{0,5})+)$")
@@ -27,7 +28,20 @@ def section_of(lines: list[str], index: int) -> str:
     return ""
 
 
-def near_groups(items: list[tuple[int, str]], preset: str) -> list[list[int]]:
+def same_fact(x: str, y: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> bool:
+    """Whether pitfalldup counts two lines as one: by their words, or by the error two pitfall
+    lines quote."""
+    if acked and dupcand.pair_key(dupcand.text_of(x), dupcand.text_of(y)) in acked:
+        return False
+    a, b = pitfalldup.split(x), pitfalldup.split(y)
+    if a and b:
+        return pitfalldup.near_text(a[0], b[0], preset) or pitfalldup.same_error(a[2], b[2], preset)
+    return pitfalldup.near_text(writegate.core_text(x), writegate.core_text(y), preset)
+
+
+def near_groups(
+    items: list[tuple[int, str]], preset: str, acked: Collection[dupcand.Pair] = ()
+) -> list[list[int]]:
     """Groups (size 2+) of line numbers whose texts pitfalldup counts as the same fact."""
     parent = {n: n for n, _ in items}
 
@@ -38,7 +52,7 @@ def near_groups(items: list[tuple[int, str]], preset: str) -> list[list[int]]:
 
     for i, (a, x) in enumerate(items):
         for b, y in items[i + 1 :]:
-            if pitfalldup.near_text(writegate.core_text(x), writegate.core_text(y), preset):
+            if same_fact(x, y, preset, acked):
                 parent[root(b)] = root(a)
     found: dict[int, list[int]] = {}
     for n, _ in items:
@@ -62,16 +76,16 @@ def split_move_ref(ref: str) -> tuple[str, list[int]]:
     return match["repo"], numbers
 
 
-def split_merge_ref(ref: str) -> tuple[str, list[int]]:
+def split_merge_ref(ref: str, flag: str = "--merge") -> tuple[str, list[int]]:
     match = MERGE_RE.match(ref.strip())
     if not match:
-        raise Refused("--merge must look like <vault-relative file>.md:<line>,<line>[,<line>...]")
+        raise Refused(f"{flag} must look like <vault-relative file>.md:<line>,<line>[,<line>...]")
     rel = match["rel"].replace("\\", "/").lstrip("/")
     if ".." in rel.split("/"):
         raise Refused("ref must stay inside the vault")
     numbers = [int(x) for x in match["nums"].split(",")]
     if len(set(numbers)) != len(numbers):
-        raise Refused("--merge lists a line more than once")
+        raise Refused(f"{flag} lists a line more than once")
     return rel, numbers
 
 

@@ -1,15 +1,17 @@
 from typing import Any
 
 from juno.adapters import gate, selfio, store
-from juno.adapters.learnkinds.base import Ctx, status_of, today
-from juno.core import selfmodel, writegate
+from juno.adapters.learnkinds.base import STATE_TAIL, Ctx, status_of, today
+from juno.core import dupcand, selfmodel
 from juno.core.errors import Refused
+from juno.core.redact import redact
 from juno.core.textchecks import as_list, text_field
 
 KEY = "self"
 SHAPE = list
 LOCKED = True
-STATE_RANK = 6
+STATE_RANK = STATE_TAIL  # after the capped part, which cut these lines off on a full vault (#8)
+STATE_CHARS = 2400
 
 
 def instructions(ctx: Ctx) -> list[str]:
@@ -34,23 +36,31 @@ def instructions(ctx: Ctx) -> list[str]:
         'stance on a topic ("believes X is best", "thinks Y is wrong"). Never health, religion, '
         "politics, sexuality, ethnicity, immigration or legal status, personal finances, family "
         "or relationships. When the user's words show again what an existing self line already "
-        'says, return {"file", "supports": "<that line\'s exact text>", "quote"} instead of a '
-        'new line: that raises the line\'s support. Add "supersedes": '
-        "the exact text of one existing line, only when the user's new words clearly reverse "
+        'says, in any words, add "same_as": "<the id in that line\'s brackets>" and keep "text" '
+        "for what these words show: the line's support is raised and no line is added. Another "
+        'wish about the same subject is a new line, without it. Add "supersedes": '
+        "the id of one existing line, only when the user's new words clearly reverse "
         "that behaviour." + note
     ]
 
 
 def state(ctx: Ctx) -> str:
-    blocks = []
-    for name in selfmodel.FILES:
-        text = store.read_text(store.vault_file(ctx.cfg, f"self/{name}.md") or "")
-        lines = [
-            x for x in text.splitlines() if x.startswith("- ") and not selfmodel.parse(x).superseded
-        ]
-        if lines:
-            blocks.append(f"[self/{name}.md]\n" + "\n".join(writegate.core_text(x) for x in lines))
-    return "Existing self lines:\n" + ("\n".join(blocks) or "-")
+    lines = [dupcand.self_line(key, *found) for key, found in shown_ids(ctx).items()]
+    listed = redact("\n".join(lines)) or "-"
+    return "Existing self lines ([id] file: text, those closest to this segment first):\n" + listed
+
+
+def self_files(ctx: Ctx) -> dict[str, str]:
+    return {
+        name: store.read_text(store.vault_file(ctx.cfg, f"self/{name}.md") or "")
+        for name in selfmodel.FILES
+    }
+
+
+def shown_ids(ctx: Ctx) -> dict[str, tuple[str, str]]:
+    """The ids `state` showed, with the file and text of each line."""
+    preset = ctx.cfg.get_str("language", "preset")
+    return dupcand.closest_self(self_files(ctx), ctx.digest or "", STATE_CHARS, preset)
 
 
 def write(ctx: Ctx, found: dict[str, str]) -> str | None:
@@ -83,13 +93,31 @@ def with_support(ctx: Ctx, item: object) -> object | None:
     `record` bumps it; None when no active line has that text."""
     if not isinstance(item, dict) or not text_field(item.get("supports")) or item.get("text"):
         return item
-    files = {
-        name: store.read_text(store.vault_file(ctx.cfg, f"self/{name}.md") or "")
-        for name in selfmodel.FILES
-    }
     preset = ctx.cfg.get_str("language", "preset")
-    found = selfmodel.supported(files, text_field(item["supports"]), preset)
+    found = selfmodel.supported(self_files(ctx), text_field(item["supports"]), preset)
     return {**item, "file": found[0], "text": found[1]} if found else None
+
+
+def repeated(ctx: Ctx, item: object, shown: dict[str, tuple[str, str]]) -> tuple[object, str]:
+    """An item that names the shown line it repeats (`same_as`) becomes that line, so `record`
+    bumps it, and what became of the claim: `merged`, `unknown` (an id that was not shown) or
+    `unrelated` (nothing in common, `dupcand.related_self`). A refused claim is a new line."""
+    key = dupcand.clean_id(text_field(item.get("same_as"))) if isinstance(item, dict) else ""
+    if not key or not isinstance(item, dict):
+        return item, ""
+    if key not in shown:
+        return item, "unknown"
+    name, text = shown[key]
+    preset = ctx.cfg.get_str("language", "preset")
+    if not dupcand.related_self(text, text_field(item.get("text")), preset):
+        return item, "unrelated"
+    return {**item, "file": name, "text": text, "supports": ""}, "merged"
+
+
+def named_line(shown: dict[str, tuple[str, str]], value: str) -> str:
+    """The text of the line `supersedes` names, by id or by its exact text."""
+    found = shown.get(dupcand.clean_id(value))
+    return found[1] if found else value
 
 
 def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
@@ -100,10 +128,15 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     preset, quote_min = cfg.get_str("language", "preset"), cfg.get_int("caps", "quote_min_chars")
     written: list[str] = []
     reasons: dict[str, int] = {}
+    claims: dict[str, int] = {}
+    shown = shown_ids(ctx)
     for item in items[: selfmodel.CONSIDERED]:
         if len(written) >= selfmodel.PER_RUN:
             break
-        supported = with_support(ctx, item)
+        named, claim = repeated(ctx, item, shown)
+        if claim:
+            claims[claim] = claims.get(claim, 0) + 1
+        supported = with_support(ctx, named)
         if supported is None:
             reasons["unsupported"] = reasons.get("unsupported", 0) + 1
             continue
@@ -111,7 +144,7 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
         sources = ctx.seg.quote_sources()
         problem, found = selfmodel.check(supported, sources, preset, quote_min, existing)
         if problem == "ok" and isinstance(item, dict):
-            found["supersedes"] = text_field(item.get("supersedes"))
+            found["supersedes"] = named_line(shown, text_field(item.get("supersedes")))
         failure = None if problem == "ok" else problem
         failure = failure or write(ctx, found)
         if failure:
@@ -119,4 +152,6 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
         else:
             written.append(found["file"])
     ctx.result[KEY] = {"written": written, "dropped": reasons}
+    if claims:
+        ctx.result[KEY]["same_as"] = claims
     sections[KEY] = status_of(len(items), len(written), reasons)

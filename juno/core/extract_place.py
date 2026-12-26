@@ -1,10 +1,11 @@
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from juno.core import (
     autolinks,
+    dupcand,
     fold,
     pitfalldup,
     pitfallfmt,
@@ -237,9 +238,32 @@ def apply_facts(
     return texts, written, dict(dropped)
 
 
+def repeated_line(
+    lines: list[str], item: object, value: dict[str, Any], shown: Mapping[str, int]
+) -> tuple[int | None, str]:
+    """The line a proposed pitfall says it repeats (`same_as`), and what became of the claim:
+    `merged`, `unknown` (an id the prompt did not show), `unrelated` (the two lines have nothing
+    in common, `dupcand.related`) or empty without one. A refused claim is judged as new."""
+    name = dupcand.clean_id(text_field(item.get("same_as"))) if isinstance(item, dict) else ""
+    if not name:
+        return None, ""
+    if name not in shown:
+        return None, "unknown"
+    index = shown[name]
+    if not dupcand.related(lines[index], value["text"], value["triggers"], value["evidence"]):
+        return None, "unrelated"
+    return index, "merged"
+
+
 def apply_pitfalls(
-    text: str, items: list[object], digest: str, sid8: str, today: str
+    text: str,
+    items: list[object],
+    digest: str,
+    sid8: str,
+    today: str,
+    shown: Mapping[str, int] | None = None,
 ) -> tuple[str | None, list[dict[str, Any]], dict[str, int]]:
+    """`shown`: the ids of the lines in the prompt, to their index in `text` (`same_as`)."""
     written: list[dict[str, Any]] = []
     dropped: Counter[str] = Counter()
     if len(items) > PITFALLS_CONSIDERED:
@@ -256,13 +280,17 @@ def apply_pitfalls(
         if problem or value is None:
             dropped[problem or "invalid"] += 1
             continue
-        near = pitfalldup.find(lines, value["text"], value["evidence"])
+        near, claim = repeated_line(lines, item, value, shown or {})
+        note = {"text": value["text"][:160], "triggers": value["triggers"]}
+        note |= {"same_as": claim} if claim else {}
+        if near is None:
+            near = pitfalldup.find(lines, value["text"], value["evidence"])
         if near is not None:
             lines[near] = pitfalldup.merge(
                 lines[near], value["text"], value["triggers"], value["evidence"], sid8, today
             )
             known.add(key)
-            written.append({"text": value["text"][:160], "triggers": value["triggers"]})
+            written.append(note)
             continue
         trig = ", ".join(value["triggers"]) or "-"
         lines.append(
@@ -273,7 +301,7 @@ def apply_pitfalls(
             )
         )
         known.add(key)
-        written.append({"text": value["text"][:160], "triggers": value["triggers"]})
+        written.append(note)
     if not written:
         return None, written, dict(dropped)
     if not text.strip():
