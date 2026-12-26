@@ -21,6 +21,7 @@ from typing import Any
 from juno.core import (
     doubt,
     fold,
+    jsonl,
     patterns,
     pitfalldup,
     pitfallfmt,
@@ -368,7 +369,7 @@ def groups(
 def parse_acks(text: str, file: str | None = None) -> frozenset[Pair]:
     """The pairs recorded as different lessons, of one file or of all."""
     found: set[Pair] = set()
-    for raw in text.splitlines():
+    for raw in jsonl.rows(text):
         try:
             rec = json.loads(raw)
         except ValueError:
@@ -387,7 +388,7 @@ def parse_acks(text: str, file: str | None = None) -> frozenset[Pair]:
 def add_acks(text: str, file: str, texts: Sequence[str], fields: Mapping[str, Any]) -> str:
     """The record with every pair of `texts` marked as different lessons."""
     known = set(parse_acks(text, file))
-    rows = text.splitlines()
+    rows = jsonl.rows(text)
     for i, a in enumerate(texts):
         for b in texts[i + 1 :]:
             pair = pair_key(a, b)

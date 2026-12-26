@@ -6,6 +6,7 @@ import unicodedata
 
 from juno import config
 from juno.adapters import fs
+from juno.core.errors import FORMAT, Refused
 
 BACKUP_VERSIONS = 20
 
@@ -18,7 +19,32 @@ def read_text(path: str) -> str:
         return ""
 
 
+def foreign(path: str) -> bool:
+    """Whether the file holds bytes that are not UTF-8. `read_text` shows U+FFFD for them, so such
+    a text must never be written back: the letters would be gone for good."""
+    try:
+        (fs.read_bytes(path) or b"").decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def keep_letters(path: str, name: str) -> None:
+    if foreign(path):
+        raise Refused(
+            f"{name} is not UTF-8, and a write would lose its letters; save it as UTF-8 first",
+            FORMAT,
+        )
+
+
+def short_name(path: str) -> str:
+    """How a message names a vault file it only has the path of."""
+    return "/".join(path.split(os.sep)[-2:])
+
+
 def write_text(path: str, text: str) -> None:
+    """Write a vault file; refused over one that is not UTF-8."""
+    keep_letters(path, short_name(path))
     fs.atomic_write(path, text.encode("utf-8"))
 
 
@@ -90,6 +116,23 @@ def vault_file(cfg: config.Config, *parts: str) -> str | None:
     found = vault_rel(cfg, current)
     same = found is not None and [norm(p) for p in found] == [norm(p) for p in clean]
     return current if same else None
+
+
+def spelled(cfg: config.Config, rel: str) -> str:
+    """A vault path as the disk spells it. macOS opens `rules/global.md` for `Rules/global.md`, so
+    a path a caller typed is spelled first: guards, logs and links compare names."""
+    here, out = cfg.vault, []
+    for part in rel.split("/"):
+        try:
+            names = os.listdir(here)
+        except OSError:
+            names = []
+        if part not in names and os.path.exists(os.path.join(here, part)):
+            same = (n for n in names if norm(n) == norm(part))
+            part = unicodedata.normalize("NFC", next(same, part))
+        out.append(part)
+        here = os.path.join(here, part)
+    return "/".join(out)
 
 
 def in_vault(cfg: config.Config, path: str) -> bool:

@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from typing import Any
 from unittest import mock
 
 from juno.adapters import noticeack, repos
@@ -10,7 +11,7 @@ from juno.cmd import dashboard as dash_cmd
 from juno.core import dashboard_collect, dashboard_grade
 from juno.handlers import session_start
 from tests.support import fakeclaude
-from tests.support.stalefix import REL, StaleCase
+from tests.support.stalefix import OLD_LINE, REL, StaleCase, knowledge_text
 
 
 class Verb(StaleCase):
@@ -216,6 +217,25 @@ class DefaultRef(unittest.TestCase):
             self.assertIsNone(repos.local_default_ref(tmp, ["develop", "master"]))
             git("remote", "add", "origin", "/nonexistent/origin.git")
             self.assertTrue(repos.has_origin(tmp))
+
+
+class Whole(StaleCase):
+    """Issue #124: a line found gone goes with its own next lines, never with other facts."""
+
+    def archived(self, under: str) -> dict[str, Any]:
+        self.put(REL, knowledge_text().replace(f"{OLD_LINE}\n", f"{OLD_LINE}\n{under}"))
+        return self.run_job(self.world.all_entries())[0].row
+
+    def test_a_continuation_line_goes_along(self) -> None:
+        row = self.archived("  unless the lock is held\n")
+        self.assertEqual(row["archived"], 1, row)
+        self.assertNotIn("the lock is held", self.get(REL))
+
+    def test_a_nested_fact_keeps_the_line(self) -> None:
+        row = self.archived("  - the lock is held for a minute\n")
+        self.assertEqual(row["archived"], 0, row)
+        self.assertIn("hang on this one", " ".join(r["reason"] for r in row["rejected"]))
+        self.assertIn(f"{OLD_LINE}\n  - the lock is held", self.get(REL))
 
 
 if __name__ == "__main__":

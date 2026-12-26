@@ -11,7 +11,7 @@ import difflib
 import re
 from collections.abc import Sequence
 
-from juno.core import fold, knowblock, writegate
+from juno.core import fold, itemblock, knowblock, knowunits, writegate
 from juno.core.overflowgroup import Known
 from juno.core.overflowkeys import text_of
 
@@ -23,7 +23,7 @@ SAME, NEAR = "same", "near"
 def plain(line: str, preset: str) -> str:
     """The words of a line: no bullet, fields, code or bold marks, or end stop."""
     text = re.sub(r"\s*\([^()]*segment [0-9a-f]{8}\)", "", text_of(line))
-    return fold.fold(re.sub(r"[`*]", "", text), preset).rstrip(".; ")
+    return fold.fold(" ".join(re.sub(r"[`*]", "", text).split()), preset).rstrip(".; ")
 
 
 def says(line: str, preset: str) -> set[str]:
@@ -47,9 +47,11 @@ class Lines:
         self.parts: dict[str, str] = {}
         self.texts: list[tuple[str, str]] = []
         for known in files:
-            for line in known.lines:
-                if not line.startswith("- "):
+            mask = knowunits.fences(known.lines)
+            for i, first in enumerate(known.lines):
+                if not first.startswith("- ") or mask[i]:
                     continue
+                line = "\n".join(known.lines[i : itemblock.span(known.lines, i)[1]])
                 text = plain(line, preset)
                 self.texts.append((known.file, text))
                 if shows(known, line, preset):

@@ -8,7 +8,7 @@ from typing import Any
 
 from juno import config, paths
 from juno.adapters import fs, ledgerio, store
-from juno.core import privacy, sessionkey
+from juno.core import jsonl, privacy, sessionkey
 from juno.core.ledger import Segment
 
 SESSION_VARS = (
@@ -85,7 +85,7 @@ def job_active(cfg: config.Config, sid: object, now: float | None = None) -> boo
 
 def read_runs(cfg: config.Config) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for line in store.read_text(os.path.join(cards_dir(cfg), RUNS_FILE)).splitlines():
+    for line in jsonl.rows(store.read_text(os.path.join(cards_dir(cfg), RUNS_FILE))):
         try:
             row = json.loads(line)
         except ValueError:
@@ -126,7 +126,7 @@ def log_decision(
 def read_decisions(cfg: config.Config) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for name in (ENDS_FILE + ".1", ENDS_FILE):
-        for line in store.read_text(os.path.join(cards_dir(cfg), name)).splitlines():
+        for line in jsonl.rows(store.read_text(os.path.join(cards_dir(cfg), name))):
             try:
                 row = json.loads(line)
             except ValueError:

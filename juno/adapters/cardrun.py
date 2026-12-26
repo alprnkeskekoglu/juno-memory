@@ -35,6 +35,7 @@ from juno.core import (
     digest,
     extract,
     glossarylearn,
+    jsonl,
     ownruns,
     privacy,
     routing,
@@ -109,7 +110,7 @@ def transcript_lines(path: object, start: int | None = None) -> list[str]:
             data = handle.read(TRANSCRIPT_BYTES)
     except OSError:
         return []
-    return data.decode("utf-8", "replace").splitlines()
+    return jsonl.rows(data)
 
 
 def build(

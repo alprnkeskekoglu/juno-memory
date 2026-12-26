@@ -8,6 +8,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store
+from juno.core import jsonl
 
 FILE = "repos.json"
 PRUNED_FILE = "repos-pruned.jsonl"
@@ -89,7 +90,7 @@ def prune(cfg: config.Config, now: float | None = None) -> list[str]:
 
 def pruned(cfg: config.Config, since: float) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
-    for line in store.read_text(os.path.join(cfg.state, PRUNED_FILE)).splitlines():
+    for line in jsonl.rows(store.read_text(os.path.join(cfg.state, PRUNED_FILE))):
         try:
             row = json.loads(line)
         except ValueError:

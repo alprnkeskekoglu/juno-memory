@@ -5,7 +5,7 @@ import shlex
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import dupack, gate, repos, stalefix, treefacts
+from juno.adapters import dupack, gate, repos, stalefix, store, treefacts
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import write
 from juno.core import consolidate, dupcand, packfit, stale, vaultfmt
@@ -158,6 +158,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     rel = args.file.strip().replace("\\", "/").lstrip("/")
     if not rel.endswith(".md") or ".." in rel.split("/"):
         raise Refused("give a vault-relative .md file, e.g. projects/<repo>.md", USAGE)
+    rel = store.spelled(cfg, rel)
     text = gate.read(cfg, rel)
     if not text:
         raise Refused(f"{rel} is empty or does not exist", MISSING)

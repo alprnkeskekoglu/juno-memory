@@ -17,6 +17,7 @@ from juno.adapters import forgotten, gate, knowledgetriggers, moveio, overflowta
 from juno.adapters.vaultview import CountingVault, DiskVault
 from juno.core import (
     candidates,
+    itemblock,
     overflow,
     overflowkeys,
     triggerprop,
@@ -208,7 +209,10 @@ def apply(
     def archive(wid: str) -> gate.Result:
         day = time.strftime("%Y-%m-%d")
         kept = [
-            f"{line} · repeated in {file or 'a line moved with it'} {day} · from {rel} · {wid}"
+            itemblock.stamped(
+                line,
+                f" · repeated in {file or 'a line moved with it'} {day} · from {rel} · {wid}",
+            )
             for line, file in drops
         ]
         ahead = {**extra, **moveio.AHEAD}

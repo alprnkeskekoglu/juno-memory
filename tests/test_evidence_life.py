@@ -229,9 +229,16 @@ def load_tests(
 
 class Overflow(moves.Base):
     def test_an_overflow_move_takes_excerpt_and_mark_along_and_undo_brings_them_back(self) -> None:
+        self.carried("")
+
+    def test_so_does_the_move_of_a_bullet_with_more_lines(self) -> None:
+        self.carried("\n  but never at night\n  - nested")
+
+    def carried(self, more: str) -> None:
         lines = moves.about_script()
-        self.put(moves.REL, moves.profile(*lines))
         k = linekey.key(lines[0])
+        lines[0] += more
+        self.put(moves.REL, moves.profile(*lines))
         excerpt = {"id": "e1", "t": 1.0, "sid8": "abcd1234", "text": "said so", "transcript": ""}
         row = {"text": "", "excerpts": [excerpt]}
         entry = {"t": time.time(), "sid8": "abcd1234", "rel": moves.REL, "lines": {k: row}}

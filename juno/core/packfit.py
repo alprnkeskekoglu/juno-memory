@@ -2,6 +2,7 @@
 current trim (positional; a ranked trim may keep other lines) and reads the section block back."""
 
 import re
+from collections.abc import Iterable
 
 from juno.core import packs, vaultfmt
 from juno.core.inject import neutralize
@@ -23,6 +24,16 @@ def kept_lines(pack: str, section: str, rel: str) -> set[str]:
             break
         body.add(line)
     return body
+
+
+def cut_items(
+    view: VaultView, caps: Caps, repo: str, section: str, items: Iterable[str]
+) -> list[str]:
+    """Those of `items`, each one item of the section with all its lines, that the pack does not
+    carry whole."""
+    pack = packs.render_pack(view, caps, "repo", repo, packs.all_cards(view))
+    kept = kept_lines(pack, section, f"projects/{repo}.md")
+    return [x for x in items if any(y.strip() and neutralize(y) not in kept for y in x.split("\n"))]
 
 
 def cut_lines(view: VaultView, caps: Caps, repo: str, section: str) -> list[str]:

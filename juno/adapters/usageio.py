@@ -7,7 +7,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store
-from juno.core import sessionkey
+from juno.core import jsonl, sessionkey
 
 USAGE_FILE = "usage.jsonl"
 DAY = 86400
@@ -94,7 +94,7 @@ def cited_rels(cfg: config.Config, texts: Iterable[str]) -> list[str]:
 def every_row(state: str) -> list[dict[str, Any]]:
     raw = fs.read_bytes(path(state))
     rows: list[dict[str, Any]] = []
-    for line in (raw or b"").decode("utf-8", errors="replace").splitlines():
+    for line in jsonl.rows(raw):
         try:
             row = json.loads(line)
         except ValueError:

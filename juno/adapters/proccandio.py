@@ -9,8 +9,8 @@ from collections.abc import Callable
 
 from juno import config
 from juno.adapters import fs, ledgerio, store
+from juno.core import jsonl, procmatch
 from juno.core import proccandidate as pc
-from juno.core import procmatch
 
 FILE = "procedure-candidates.json"
 VERSION = 1
@@ -27,7 +27,7 @@ def worked_at(cfg: config.Config, sid: str, now: float) -> float:
     morning, and so may the `end` record of a session left open."""
     source = ledgerio.ledger_path(cfg, sid)
     last = 0.0
-    for line in store.read_text(source).splitlines() if source else ():
+    for line in jsonl.rows(store.read_text(source)) if source else ():
         try:
             row = json.loads(line)
         except ValueError:

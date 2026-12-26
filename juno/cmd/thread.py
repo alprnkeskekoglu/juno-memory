@@ -5,7 +5,7 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import fs, gate, ledgerio, queues, store
+from juno.adapters import gate, ledgerio, queues, store
 from juno.cmd import fix, gateio, write
 from juno.cmd.write import Refused
 from juno.core import extract, fold, threadscan, writegate
@@ -155,7 +155,7 @@ def remove_lines(cfg: config.Config, path: str, items: list[queues.Item]) -> set
             kept.append(line)
     if closed:
         store.backup(cfg, path)
-        fs.atomic_write(path, ("\n".join(kept) + "\n").encode("utf-8"))
+        store.write_text(path, "\n".join(kept) + "\n")
     return closed
 
 

@@ -12,7 +12,7 @@ from collections.abc import Sequence
 
 from juno import config
 from juno.adapters import fs, store
-from juno.core import cmdseq, commandmask
+from juno.core import cmdseq, commandmask, jsonl
 from juno.core.redact import redact
 
 FILE = "cmdseq.jsonl"
@@ -27,7 +27,7 @@ def path(cfg: config.Config) -> str:
 
 def rows(cfg: config.Config, now: float) -> list[dict[str, object]]:
     out: list[dict[str, object]] = []
-    for line in (store.read_text(path(cfg)) or "").splitlines():
+    for line in jsonl.rows(store.read_text(path(cfg))):
         try:
             row = json.loads(line)
         except ValueError:

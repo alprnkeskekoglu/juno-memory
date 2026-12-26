@@ -4,12 +4,13 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from juno import config
-from juno.adapters import gate, knowledgetriggers, moveio, queues, triggervet
+from juno.adapters import gate, knowledgetriggers, moveio, queues, store, triggervet
 from juno.cmd import fix, gateio, linkargs, write
 from juno.core import (
     candidates,
     consolidate,
     linkline,
+    overflow,
     privacy,
     rulepolicy,
     topics,
@@ -130,7 +131,7 @@ def triggers_check(cfg: config.Config, raw: str) -> list[str]:
 
 def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
-    rel = args.file
+    rel = store.spelled(cfg, args.file)
     head, _, name = rel.partition("/")
     if head != "knowledge" or not topics.KNOWLEDGE_RE.match(name):
         raise Refused("give a knowledge file as knowledge/<topic>.md", USAGE)
@@ -160,7 +161,8 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     slug = writegate.check_slug(args.topic, "topic")
     found = triggers_check(cfg, args.triggers)
     src = gate.anchor(cfg, seg, args.evidence, user_only=False)
-    profile = f"projects/{repo}.md"
+    profile = store.spelled(cfg, f"projects/{repo}.md")
+    repo = profile.partition("/")[2][:-3]
     rel = f"knowledge/{repo}-{slug}.md"
     if not topics.KNOWLEDGE_RE.match(rel.partition("/")[2]):
         raise Refused(f"{rel} is not a valid knowledge file name", FORMAT)
@@ -171,16 +173,13 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         lines: list[str] = []
         for number, was in zip(numbers, args.was, strict=True):
             _, lines, _ = fix.locate(cfg, f"{profile}:{number}", was, forget=True)
+        spans = dict(overflow.gotchas_spans(lines))  # each bullet with all its lines
         for number in numbers:
-            line = lines[number - 1]
-            if (
-                not line.startswith("- ")
-                or consolidate.section_of(lines, number - 1) != "## Gotchas"
-            ):
+            if number - 1 not in spans or consolidate.section_of(lines, number - 1) != "## Gotchas":
                 raise Refused(
                     f"line {number} of {profile} is not a bullet under ## Gotchas", FORMAT
                 )
-            moved.append(line)
+            moved.append("\n".join(lines[number - 1 : spans[number - 1]]))
         head = writegate.frontmatter(
             {
                 "title": f"{repo} {slug}",
@@ -191,7 +190,7 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         )
         body = f"{head}\n# {repo}-{slug}\n\n" + "\n".join(moved) + "\n"
         for number in sorted(numbers, reverse=True):
-            del lines[number - 1]
+            del lines[number - 1 : spans[number - 1]]
         text = knowledgetriggers.with_triggers(body, found)
         res = moveio.move(
             cfg,

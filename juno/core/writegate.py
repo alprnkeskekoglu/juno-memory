@@ -48,7 +48,11 @@ def check_line(text: str, label: str, limit: int = LINE_MAX) -> None:
 
 
 def duplicate(lines: list[str], text: str, preset: str) -> tuple[int, bool] | None:
+    """(index, exact) of the line that says the same. A near one is no duplicate when it negates
+    what the other says or names the opposite: replacing it would turn the fact around."""
     import difflib
+
+    from juno.core import doubt  # late: only a write pays for it
 
     wanted = fold.fold(text, preset)
     best: tuple[int, bool] | None = None
@@ -58,7 +62,7 @@ def duplicate(lines: list[str], text: str, preset: str) -> tuple[int, bool] | No
         if have == wanted:
             return index, True
         ratio = difflib.SequenceMatcher(None, have, wanted, autojunk=False).ratio()
-        if ratio >= NEAR_RATIO and ratio > top:
+        if ratio >= NEAR_RATIO and ratio > top and not doubt.differ(line, text, preset):
             best, top = (index, False), ratio
     return best
 
@@ -128,10 +132,11 @@ def split_ref(ref: str) -> tuple[str, int]:
 
 
 def check_target(rel: str, forget: bool) -> None:
-    top = rel.split("/", 1)[0]
-    if top in FORGET_DENIED or rel in FIX_DENIED_FILES:
+    # As a Mac opens it: `Rules/global.md` is `rules/global.md`.
+    name = fold.nfc(rel).casefold()
+    if name.split("/", 1)[0] in FORGET_DENIED or name in FIX_DENIED_FILES:
         raise Refused(f"{rel} is not corrected through fix/forget (rules use `juno rule`)")
-    if forget and rel == "threads.md":
+    if forget and name == "threads.md":
         raise Refused(
             "close threads with `juno thread close` (--line N --was TEXT --evidence YOUR_WORDS)"
         )

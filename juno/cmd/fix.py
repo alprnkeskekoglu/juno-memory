@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import gate, store
 from juno.cmd import gateio, write
 from juno.core import fold, patterns, vaultfmt, writegate
 from juno.core.errors import CONFLICT, FORMAT, LENGTH, MISSING, USAGE, Refused
@@ -39,6 +39,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def locate(cfg: config.Config, ref: str, was: str, forget: bool) -> tuple[str, list[str], int]:
     rel, number = writegate.split_ref(ref)
+    rel = store.spelled(cfg, rel)
     writegate.check_target(rel, forget)
     lines = gate.read(cfg, rel).splitlines()
     preset = write.preset(cfg)

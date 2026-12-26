@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import forgotten, gate
 from juno.cmd import fix, gateio, write
-from juno.core import emptyfile, writegate
+from juno.core import emptyfile, itemblock, writegate
 from juno.core.ledger import Segment
 
 
@@ -26,7 +26,9 @@ def move(
 ) -> gate.Result:
     day = write.today()
     original = gate.read(cfg, rel)
-    gone = lines.pop(index)
+    start, end = itemblock.span(lines, index)
+    gone = "\n".join(lines[start:end])
+    del lines[start:end]
     # The last content line takes the whole file with it: one write, one undo.
     left = "\n".join(lines) + "\n"
     empty = emptyfile.empty(rel, left)
@@ -41,9 +43,10 @@ def move(
         delete=empty,
         run_cap=run_cap,
     )
-    kept = f"{gone} · forgotten {day} · from {rel} · {res.id}"
+    tail = f" · forgotten {day} · from {rel} · {res.id}"
     if empty:
-        kept = emptyfile.archive_line(gone, "forgotten", day, rel, res.id, left)
+        tail = emptyfile.archive_line("", "forgotten", day, rel, res.id, left)
+    kept = itemblock.stamped(gone, tail)
     hidden = forgotten.private(original)
     forgotten.keep(cfg, seg, "forget-archive", [kept], evidence, res.id, extra, hidden=hidden)
     return res
@@ -60,9 +63,12 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
     with write.locked(cfg):
         rel, lines, index = fix.locate(cfg, args.ref, args.was, forget=True)
+        taken = lines[slice(*itemblock.span(lines, index))]
         res = move(cfg, seg, rel, lines, index, evidence)
         note = left_note(cfg, rel)
-    code = gateio.report(res, "line moved to the archive from")
+    more = f" with the {len(taken) - 1} that belong to it" if len(taken) > 1 else ""
+    code = gateio.report(res, f"line{more} moved to the archive from")
+    print("\n".join(f"  {x}" for x in taken))
     if note:
         print(note)
     return code

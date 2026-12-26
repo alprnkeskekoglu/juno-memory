@@ -6,6 +6,7 @@ The share comes from the shadow log, which holds the user's prompts (redacted), 
 a trigger that matches commands only (`head -n`) is caught by the stoplist, not by the share."""
 
 import time
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from juno import config
@@ -58,14 +59,21 @@ def prompt_hits(trigger: str, prompts: list[str]) -> int:
     return sum(1 for p in prompts if trigger in p and pattern.search(p))
 
 
-def vet(cfg: config.Config, found: list[str], now: float | None = None) -> Vetted:
-    """The triggers to write and the notes to print; raises `Refused` (format) when none is left."""
+def vet(
+    cfg: config.Config,
+    found: list[str],
+    now: float | None = None,
+    have: Collection[str] = (),
+) -> Vetted:
+    """The triggers to write and the notes to print; raises `Refused` (format) when none is left.
+    `have`: those the file holds already, which stay without being judged again."""
     extra = stoplist(cfg)
     problem = topics.triggers_problem(found, extra)
     if problem:
         raise Refused(problem, FORMAT)
-    kept, dropped = split_stoplisted(found, extra)
-    out = Vetted(kept)
+    _, dropped = split_stoplisted(found, extra)
+    dropped = [t for t in dropped if t not in have]
+    out = Vetted([t for t in found if t not in dropped])
     if dropped:
         out.notes.append(
             f"dropped trigger{'s' if len(dropped) > 1 else ''} {', '.join(dropped)}: on the "
@@ -79,7 +87,7 @@ def vet(cfg: config.Config, found: list[str], now: float | None = None) -> Vette
         cfg.get_float("triggers", "refuse_share"),
     )
     loud: list[str] = []
-    for trigger in out.kept:
+    for trigger in (t for t in out.kept if t not in have):
         hits = prompt_hits(trigger, prompts)
         share = hits / len(prompts)
         if share > refuse:

@@ -1,12 +1,15 @@
 """#117: what a matched knowledge file shows of itself never says the opposite of the file."""
 
+import itertools
 import random
 import re
+import time
 import unittest
 
 from juno import config
 from juno.adapters.vaultview import DiskVault
 from juno.core import knowblock, knowunits, linekey, topics
+from tests.support import slack, timing
 from tests.support.hooks import HookCase
 from tests.test_overflow_subjects import fact, knowledge
 
@@ -81,15 +84,99 @@ class Picks(HookCase):
         ):
             with self.subTest(top=top):
                 gap = "" if top.startswith("-") else "\n"
-                self.shows(f"{top}\n{gap}{FILLER}{hit}", [top, hit.strip()])
+                self.shows(f"{top}\n{gap}{FILLER}{hit}", [top, knowblock.GAP, hit.strip()])
         self.shows("- Plain first fact\n" + FILLER + hit, [hit.strip()])
 
     def test_a_long_top_line_is_cut_at_its_end_and_leaves_room(self) -> None:
-        top = "Never " + "word " * 200
-        text = self.block(f"{top}\n\n{FILLER}- The deploy.sh log is in /tmp\n")
-        self.assertIn("\nNever word", text)
+        top = "- Never " + "word " * 200
+        text = self.block(f"{top}\n{FILLER}- The deploy.sh log is in /tmp\n")
+        self.assertIn("\n- Never word", text)
         self.assertIn(knowblock.CUT, text)
         self.assertIn("The deploy.sh log is in /tmp", text)
+
+    def test_a_label_stands_over_what_follows_it_as_a_heading_does(self) -> None:
+        for one, two in (
+            ("**Allowed regions**", "**Forbidden regions**"),
+            ("__Allowed regions__", "__Forbidden regions__:"),
+            ("Allowed regions", "Forbidden regions"),
+            ("Serbest bölgeler", "Yasak bölgeler"),
+            ("###### Allowed regions", "###### Forbidden regions"),
+            ("# Allowed regions", "# Forbidden regions"),
+            ("Allowed regions\n---", "Forbidden regions\n---"),
+        ):
+            for old, new in (
+                ("| place |\n|---|\n| us-east |", "| place |\n|---|\n| deploy.sh |"),
+                ("- us-east", "- deploy.sh"),
+                ("The us-east one, for all jobs.", "The deploy.sh one, for all jobs."),
+                ("Text.\n\n- us-east", "Text.\n\n- one\n- deploy.sh"),
+            ):
+                with self.subTest(two=two, new=new):
+                    body = f"{FILLER}\n{one}\n\n{old}\n\n{two}\n\n{new}\n"
+                    said = self.block(body).splitlines()[1:]
+                    self.assertEqual(said[0], two.partition("\n")[0])
+                    self.assertNotIn("us-east", "\n".join(said))
+
+    def test_a_title_that_says_more_than_the_file_name_is_a_heading(self) -> None:
+        said = self.block("- deploy.sh\n")
+        self.assertNotIn("\n# ", said)
+        self.write(REL, HEAD.replace("# deploy", "# Never deploy") + "- deploy.sh\n")
+        view = DiskVault(config.load(dict(self.env)))
+        self.assertIn("\n# Never deploy\n- deploy.sh", topics.knowledge_block(view, REL, ["x"]))
+
+    def test_a_bold_sentence_is_a_paragraph(self) -> None:
+        top = "**Never deploy on Friday.**"
+        self.shows(f"{top}\n\n{FILLER}- deploy.sh\n", [top, knowblock.GAP, "- deploy.sh"])
+        self.shows(FILLER + "\n**deploy.sh is gone.**\n", ["**deploy.sh is gone.**"])
+        self.shows(FILLER + "- one\n  **deploy.sh**\n", ["- one", "  **deploy.sh**"])
+
+    def test_a_gap_between_shown_lines_is_marked(self) -> None:
+        body = f"{FILLER}- deploy.sh a\n- deploy.sh b\n{FILLER}## Head\n{FILLER}- deploy.sh c\n"
+        gap = knowblock.GAP
+        want = ["- deploy.sh a", "- deploy.sh b", gap, "## Head", gap, "- deploy.sh c"]
+        self.shows(body, want)
+
+    def test_a_parent_is_shown_to_its_end_or_the_line_is_left_out(self) -> None:
+        said = "The commands below look harmless " + "word " * 80 + "and must never be used"
+        for body in (f"- {said}:\n  - `deploy.sh`\n", f"{said}.\n\n- `deploy.sh`\n"):
+            body = f"{FILLER}\n## Commands\n\n{body}"
+            text = self.block(body)
+            self.assertRegex(text, r"must never be used[.:]\n *- `deploy.sh`")
+            for budget in (240, 400):
+                small = self.block(body, budget=budget)
+                self.assertNotIn("`deploy.sh`", small)
+                self.assertIn(REL, small)
+                self.assertLessEqual(len(small), budget)
+
+    def test_nothing_is_shown_under_a_line_that_is_cut(self) -> None:
+        said = "- The deploy.sh commands " + "word " * 140 + "must never be used:"
+        body = f"{FILLER}{said}\n  - first child\n  - second child\n"
+        for budget in (400, 700, 900, 2400):
+            text = self.block(body, budget=budget)
+            self.assertIn("- The deploy.sh commands", text)
+            if "child" in text:
+                self.assertIn("must never be used:\n  - first child", text)
+            else:
+                self.assertIn(knowblock.CUT, text)
+        self.assertIn("second child", text)
+
+    def test_a_bold_line_or_a_warning_heading_at_the_top_speaks_for_the_file(self) -> None:
+        for top in (
+            "**Do not trust this file for staging**",
+            "**Only for the old cluster**",
+            "## STOP: ask the owner first",
+        ):
+            for rest in ("## A\n", ""):
+                body = f"{top}\n\n{rest}{FILLER}\n## B\n- deploy.sh\n"
+                self.shows(body, [top, knowblock.GAP, "## B", "- deploy.sh"])
+
+    def test_a_long_table_shows_its_head_and_the_row_that_matches(self) -> None:
+        rows = [f"| svc-{n:02d} | {'x' * 20} | office |" for n in range(60)]
+        rows[41] = "| deploy.sh | 9000 | office |"
+        head = ["| service | port | NOT allowed from |", "|---|---|---|"]
+        self.shows(
+            "\n".join([FILLER, "Ports", "", *head, *rows]),
+            ["Ports", *head, knowblock.GAP, rows[41]],
+        )
 
     def test_a_block_with_no_room_is_cut_at_its_end_with_a_mark(self) -> None:
         body = "- Never call deploy.sh " + "word " * 300 + "\n"
@@ -132,17 +219,21 @@ class Picks(HookCase):
         )
 
     def test_every_shown_line_stands_under_what_it_hangs_on(self) -> None:
-        rnd, checked = random.Random(117), 0
+        rnd, checked, gaps = random.Random(117), 0, 0
         name = re.compile(r"n\d{3}")
         for _ in range(300):
             body = []
             for n in range(rnd.randint(1, 25)):
                 kind, pad = rnd.random(), "  " * rnd.randint(0, 3)
+                if rnd.random() < 0.3:
+                    body.append("")
                 said = f"n{n:03d} " + rnd.choice(["deploy.sh", "x", "y" * rnd.randint(1, 300)])
                 if kind < 0.6:
                     body.append(f"{pad}- {said}")
                 elif kind < 0.7:
-                    body.append(f"## {said}")
+                    body.append(rnd.choice(["## {}", "# {}", "**{}**", "### {}"]).format(said))
+                elif kind < 0.75:
+                    body.append(f"| {said} |")
                 elif kind < 0.9:
                     body.append(pad + said + rnd.choice(["", ":"]))
                 else:
@@ -152,11 +243,20 @@ class Picks(HookCase):
             self.assertLessEqual(len(shown), budget, body)
             seen, units = name.findall(shown), knowunits.read(body)
             self.assertEqual(seen, sorted(seen))
-            for unit in units:
-                if unit.parent >= 0 and name.findall(unit.lines[0])[0] in seen:
+            here = [i for i, u in enumerate(units) if name.findall(u.lines[0])[0] in seen]
+            for i in here:
+                if units[i].parent >= 0:
                     checked += 1
-                    self.assertIn(name.findall(units[unit.parent].lines[0])[0], seen, (shown, body))
+                    whole = "\n".join(x.strip() for x in units[units[i].parent].lines)
+                    self.assertIn(whole, "\n".join(map(str.strip, shown.splitlines())), body)
+            for one, two in itertools.pairwise(here):
+                one_name, two_name = (name.findall(units[i].lines[0])[0] for i in (one, two))
+                between = shown.partition(one_name)[2].partition(two_name)[0]
+                gap = f"\n{knowblock.GAP}\n" in between
+                self.assertEqual(gap, two > one + 1, (shown, body))
+                gaps += gap
         self.assertGreater(checked, 300)
+        self.assertGreater(gaps, 100)
 
 
 class Together(HookCase):
@@ -174,7 +274,7 @@ class Together(HookCase):
     def test_the_files_of_one_call_share_the_room(self) -> None:
         self.files(3, 20)
         text = self.bash("t1")
-        self.assertLessEqual(len(text), knowblock.KNOWLEDGE_CHARS + 200)
+        self.assertLessEqual(len(self.blocks(text)), knowblock.KNOWLEDGE_CHARS)
         for n in range(3):
             self.assertIn(f"- Fact {n}-0 on", text)
         self.assertEqual(self.bash("t2").count("[Knowledge"), 0)
@@ -190,11 +290,64 @@ class Together(HookCase):
         self.assertIn("deploy.sh is short", text)
         self.assertGreater(len(text), len(alone) * 0.8)
 
-    def test_many_files_each_show_something(self) -> None:
-        self.files(12, 3)
+    def blocks(self, text: str) -> str:
+        return text[text.index("[Knowledge") :]
+
+    def test_the_files_without_room_are_named_and_come_with_the_next_call(self) -> None:
+        self.files(40, 3)
+        self.write("knowledge/f7.md", HEAD.replace("---\n\n", "visibility: private\n---\n\n", 1))
+        left = {f"f{n}.md" for n in range(40)} - {"f7.md"}
+        for turn in range(3):
+            text = self.blocks(self.bash(f"t{turn}"))
+            self.assertLessEqual(len(text), knowblock.KNOWLEDGE_CHARS)
+            shown = set(re.findall(r"^\[Knowledge · knowledge/(f\d+\.md)\]", text, re.M))
+            self.assertGreaterEqual(len(shown), 7)
+            self.assertLessEqual(shown, left)
+            self.assertEqual(text.count("- Fact"), len(shown))
+            left -= shown
+            [line] = [x for x in text.splitlines() if x.startswith("[Knowledge] ")]
+            self.assertIn(f"{len(left)} more matching files not shown: knowledge/f", line)
+            self.assertRegex(line, rf"\(and {len(left) - line.count('.md')} more\)$")
+            self.assertNotIn("f7.md", text)
+
+    def test_a_few_files_all_show_something(self) -> None:
+        self.files(8, 3)
         text = self.bash("t1")
-        for n in range(12):
+        for n in range(8):
             self.assertIn(f"- Fact {n}-0 on", text)
+        self.assertNotIn("not shown", text)
+
+
+class Comments(unittest.TestCase):
+    def said(self, body: str) -> list[str]:
+        return [x for x in knowunits.without_comments(body.splitlines()) if x]
+
+    def test_comments_go_and_fenced_ones_stay(self) -> None:
+        body = "a <!-- x\ny --> b\n```\n<!-- code -->\n<!-- open\n```\nc <!-- z --> d <!-- never closed\ne"
+        want = [
+            "a ",
+            " b",
+            "```",
+            "<!-- code -->",
+            "<!-- open",
+            "```",
+            "c  d <!-- never closed",
+            "e",
+        ]
+        self.assertEqual(self.said(body), want)
+        self.assertEqual(len(knowunits.without_comments(body.splitlines())), body.count("\n") + 1)
+
+    @timing
+    def test_a_file_full_of_comments_is_read_in_time(self) -> None:
+        for name, line in {
+            "closed": "- {0} <!--{0}-->",
+            "open": "<!-- run-big {0}",
+            "fenced": "```\n<!-- run-big {0}\n```",
+        }.items():
+            lines = "\n".join(line.format(n) for n in range(12000)).splitlines()
+            start = time.process_time()
+            knowunits.without_comments(lines)
+            self.assertLess(time.process_time() - start, slack(0.5), name)
 
 
 class Injection(HookCase):

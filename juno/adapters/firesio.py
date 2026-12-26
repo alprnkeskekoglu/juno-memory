@@ -11,7 +11,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, store
-from juno.core import trigshape
+from juno.core import jsonl, trigshape
 
 FIRES_FILE = "topic-fires.jsonl"
 DAY = 86400
@@ -28,7 +28,7 @@ def path(cfg: config.Config) -> str:
 def every_row(cfg: config.Config) -> list[dict[str, Any]]:
     """The whole log: injected items and those an arm withheld (#127)."""
     found: list[dict[str, Any]] = []
-    for line in store.read_text(path(cfg)).splitlines():
+    for line in jsonl.rows(store.read_text(path(cfg))):
         try:
             row = json.loads(line)
         except ValueError:

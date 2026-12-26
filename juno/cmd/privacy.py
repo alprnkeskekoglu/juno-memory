@@ -25,6 +25,7 @@ def do_ack(cfg: config.Config, args: argparse.Namespace) -> int:
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=False)
     with write.locked(cfg):
         rel, number = writegate.split_ref(args.ref)
+        rel = store.spelled(cfg, rel)
         lines = gate.read(cfg, rel).splitlines()
         if number > len(lines):
             raise Refused(f"{rel} has {len(lines)} lines", MISSING)
