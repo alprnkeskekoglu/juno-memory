@@ -2,11 +2,13 @@
 
 import random
 import re
+import time
 import unittest
 
 from juno import config
 from juno.adapters.vaultview import DiskVault
 from juno.core import knowblock, knowunits, linekey, topics
+from tests.support import slack, timing
 from tests.support.hooks import HookCase
 from tests.test_overflow_subjects import fact, knowledge
 
@@ -195,6 +197,38 @@ class Together(HookCase):
         text = self.bash("t1")
         for n in range(12):
             self.assertIn(f"- Fact {n}-0 on", text)
+
+
+class Comments(unittest.TestCase):
+    def said(self, body: str) -> list[str]:
+        return [x for x in knowunits.without_comments(body.splitlines()) if x]
+
+    def test_comments_go_and_fenced_ones_stay(self) -> None:
+        body = "a <!-- x\ny --> b\n```\n<!-- code -->\n<!-- open\n```\nc <!-- z --> d <!-- never closed\ne"
+        want = [
+            "a ",
+            " b",
+            "```",
+            "<!-- code -->",
+            "<!-- open",
+            "```",
+            "c  d <!-- never closed",
+            "e",
+        ]
+        self.assertEqual(self.said(body), want)
+        self.assertEqual(len(knowunits.without_comments(body.splitlines())), body.count("\n") + 1)
+
+    @timing
+    def test_a_file_full_of_comments_is_read_in_time(self) -> None:
+        for name, line in {
+            "closed": "- {0} <!--{0}-->",
+            "open": "<!-- run-big {0}",
+            "fenced": "```\n<!-- run-big {0}\n```",
+        }.items():
+            lines = "\n".join(line.format(n) for n in range(12000)).splitlines()
+            start = time.process_time()
+            knowunits.without_comments(lines)
+            self.assertLess(time.process_time() - start, slack(0.5), name)
 
 
 class Injection(HookCase):

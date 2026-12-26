@@ -8,10 +8,10 @@ its list, the heading above it."""
 
 import re
 from dataclasses import dataclass, field
+from itertools import accumulate
 
 from juno.core import vaultfmt
 
-COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 BULLET_RE = re.compile(r"([-*+]|\d+[.)])\s+\S")
 HEADING_RE = re.compile(r"(#{1,6})\s+\S")
 STEP = 2  # the indent a shown line gets per level
@@ -40,20 +40,22 @@ def fences(lines: list[str]) -> list[bool]:
 
 
 def without_comments(lines: list[str]) -> list[str]:
-    """The lines without HTML comments: nobody wrote those to be shown. Fenced ones are code."""
+    """The lines without HTML comments: nobody wrote those to be shown. Fenced ones are code. One
+    pass: the hook has 3 s for a file of any size."""
     text = "\n".join(lines)
     if "<!--" not in text:
         return lines
-    mask, starts, at = fences(lines), [], 0
-    for line in lines:
-        starts.append(at)
-        at += len(line) + 1
-
-    def drop(found: re.Match[str]) -> str:
-        row = sum(1 for x in starts if x <= found.start()) - 1
-        return found[0] if mask[row] else "\n" * found[0].count("\n")
-
-    return COMMENT_RE.sub(drop, text).split("\n")
+    mask, starts = fences(lines), list(accumulate((len(x) + 1 for x in lines), initial=0))
+    out, at, row = [], 0, 0
+    while (start := text.find("<!--", at)) >= 0:
+        while starts[row + 1] <= start:
+            row += 1
+        end = start if mask[row] else text.find("-->", start + 4)
+        if end < 0:
+            break  # never closed
+        out.append(text[at:start] + ("<!--" if mask[row] else "\n" * text.count("\n", start, end)))
+        at = end + (4 if mask[row] else 3)
+    return "".join([*out, text[at:]]).split("\n")
 
 
 class Reader:
