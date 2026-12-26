@@ -1,0 +1,209 @@
+"""#133: which steps of a procedure a script may take, and the script that is written for them."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+from juno.core import procscript
+
+STEPS = [
+    "Edit `page.html` and ask for a look",
+    "Export the page with `tool.py export`",
+    "Check its size with `wc -c <page file>`",
+    "Checksum: `shasum -a 256 <page file>`",
+    "Compare with `diff <page file> build/last.html`",
+    "Push it: `git push origin main`",
+]
+LOCAL = ["Run `wc -c <page file>`", "Run `cat <page file>`", "Run `diff <page file> last.html`"]
+RAN = [
+    "python3 tool.py export", "wc -c {0}", "shasum -a 256 {0}", "diff {0} build/last.html",
+    "git push origin main",
+]  # fmt: skip
+
+
+def span_of(steps: list[str] = STEPS) -> procscript.Span:
+    return procscript.windows(steps)[0]
+
+
+class Marked(unittest.TestCase):
+    """Which procedures are scriptable, from the runs alone."""
+
+    def rows(self, *runs: list[str], steps: list[str] = STEPS) -> list[dict[str, object]]:
+        return [
+            {"outcome": "ok", "fixed": procscript.fixed_marks(steps, [(c, False) for c in ran])}
+            for ran in runs
+        ]
+
+    def named(self, *files: str) -> list[list[str]]:
+        return [[c.format(f) for c in RAN] for f in files]
+
+    def test_three_clean_runs_that_differ_in_the_placeholders_name_the_steps(self) -> None:
+        found = procscript.scriptable(
+            STEPS, self.rows(*self.named("a.html", "b.html", "'c d.html'"))
+        )
+        assert found
+        self.assertEqual((found.first, found.last), (3, 5))
+
+    def test_a_run_that_differs_in_step_four_is_no_repeat(self) -> None:
+        for other in ("shasum -a 512 a.html", "shasum a.html", "cd web && shasum -a 256 a.html",
+                      "shasum -a 256 a.html > sum.txt"):  # fmt: skip
+            runs = self.named("a.html", "b.html", "c.html")
+            runs[1][2] = other
+            self.assertIsNone(procscript.scriptable(STEPS, self.rows(*runs)), other)
+
+    def test_two_runs_or_two_steps_are_too_few(self) -> None:
+        self.assertIsNone(procscript.scriptable(STEPS, self.rows(*self.named("a", "b"))))
+        rows = self.rows(*self.named("a", "b", "c"), steps=STEPS[:4])
+        self.assertIsNone(procscript.scriptable(STEPS[:4], rows))
+
+    def test_only_the_last_three_clean_runs_count(self) -> None:
+        old = self.rows(["wc -c a"])
+        failed = [{"outcome": "failed"}, {"outcome": "ok"}]  # the latter from before #133
+        rows = [*old, *self.rows(*self.named("a", "b", "c")), *failed]
+        self.assertTrue(procscript.scriptable(STEPS, rows))
+        self.assertIsNone(procscript.scriptable(STEPS, [*rows, *old]))
+
+    def test_a_shortened_output_and_a_chain_are_the_same_command(self) -> None:
+        chain = ["wc -c a && shasum -a 256 a | tail -5", "diff a build/last.html 2>&1 | head -n 3"]
+        self.assertTrue(procscript.scriptable(STEPS, self.rows(chain, chain, chain)))
+
+    def test_a_failed_command_is_no_clean_step(self) -> None:
+        self.assertEqual(procscript.fixed_marks(STEPS, [("wc -c a", True)]), [])
+
+    def test_an_edited_step_must_run_three_times_again(self) -> None:
+        rows = self.rows(*self.named("a", "b", "c"))
+        moved = [
+            "Pull the branch",
+            *STEPS[:3],
+            "Sum it up: `shasum -a 256 <page file>`",
+            *STEPS[4:],
+        ]
+        found = procscript.scriptable(moved, rows)
+        assert found
+        self.assertEqual((found.first, found.last), (4, 6))  # other words, another place
+        other = [*STEPS[:3], "Checksum: `shasum -a 512 <page file>`", *STEPS[4:]]
+        self.assertIsNone(procscript.scriptable(other, rows))
+
+    def test_steps_that_push_post_deploy_or_delete_are_never_in_it(self) -> None:
+        for command in ("git push", "gh pr create", "curl -X POST a.example", "curl -d x a.example",
+                        "rm a", "kubectl apply -f a.yml", "terraform apply", "npm publish",
+                        "aws s3 cp a s3://b", "docker push a", "make deploy", "python deploy.py",
+                        "git -C x push", "env X=1 git push", "find . -delete", "sed -i s/a/b/ f",
+                        "wc -c a | tee b", "wc -c *.html", "wc -c $(ls)", "wc -c a && wc -c b"):  # fmt: skip
+            steps = [*STEPS[2:4], f"Then `{command}`", *STEPS[2:4]]
+            self.assertEqual(procscript.windows(steps), [], command)
+
+    def test_a_step_that_asks_for_a_decision_stays(self) -> None:
+        for step in ("If the size changed, run `wc -c a`", "Run `wc -c a` and wait for approval",
+                     "Ask the user, then `wc -c a`", "Read the page", "Run `wc -c a` or `wc -l a`"):  # fmt: skip
+            self.assertTrue(procscript.held(step), step)
+
+    def test_a_step_with_more_lines_stays_and_loses_none(self) -> None:
+        body = "## Steps\n\n1. `wc a`\n2. `wc b`\n3. `wc c`\n4. `wc d`{}\n\nSee [[page]]\n\n## Pitfalls\n- x\n"
+        for more in ("\n   Wait for the review first", "\nthen look at it", "\n\n   - and a note"):
+            steps = procscript.steps_of(body.format(more))
+            self.assertEqual([(w.first, w.last) for w in procscript.windows(steps)], [(1, 3)], more)
+            shown = procscript.in_skill(body.format(more), procscript.windows(steps)[0], "page")
+            self.assertIn("4. `wc d`" + more, shown)
+            self.assertNotIn("wc b", shown)
+        whole = procscript.windows(procscript.steps_of(body.format("")))[0]
+        self.assertEqual((whole.first, whole.last), (1, 4))
+        shown = procscript.in_skill(body.format(""), whole, "page")
+        self.assertTrue(shown.endswith("by hand.\n\nSee [[page]]\n\n## Pitfalls\n- x\n"), shown)
+
+    def test_a_placeholder_for_the_program_or_named_help_is_not_scripted(self) -> None:
+        for step in (
+            "Run `<tool> a`",
+            "Run `wc -c <help>`",
+            "Run `find . -<what>`",
+            "Run `find . --<a>-b`",
+        ):
+            self.assertIsNone(procscript.command_of(step))
+
+
+class Script(unittest.TestCase):
+    """The generated file, really run."""
+
+    def setUp(self) -> None:
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory(prefix="juno test ")
+        self.addCleanup(folder.cleanup)
+        self.dir = folder.name
+
+    def run_it(self, steps: list[str], *argv: str, **env: str) -> tuple[int, dict[str, object]]:
+        path = os.path.join(self.dir, "page.py")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(procscript.text_of(span_of(steps)))
+        done = subprocess.run(
+            [sys.executable, path, *argv], cwd=self.dir, capture_output=True, text=True,
+            env={**os.environ, **env}, check=False,
+        )  # fmt: skip
+        self.assertEqual(done.stderr, "")
+        self.assertEqual(len(done.stdout.splitlines()), 1)
+        found = json.loads(done.stdout)
+        said = procscript.said(done.stdout, done.returncode != 0)
+        self.assertEqual((said.ok, said.reason), (found["ok"], found.get("reason", "")))
+        return done.returncode, found
+
+    def page(self, name: str = "a b;$(touch hacked).html", text: str = "hello\n") -> str:
+        for path in (name, "last.html"):
+            with open(os.path.join(self.dir, path), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        return name
+
+    def test_it_runs_the_steps_and_a_value_never_meets_a_shell(self) -> None:
+        code, found = self.run_it(LOCAL, "--page-file", self.page())
+        self.assertEqual((code, found["ok"]), (0, True))
+        self.assertEqual(found["output"][1:], ["hello\n", ""])  # type: ignore[index]
+        self.assertNotIn("hacked", " ".join(os.listdir(self.dir)).replace(self.page(), ""))
+
+    def test_a_command_that_fails_is_numbered_and_stops_the_rest(self) -> None:
+        name = self.page("a.html")
+        with open(os.path.join(self.dir, "last.html"), "w", encoding="utf-8") as handle:
+            handle.write("other\n")
+        code, found = self.run_it(LOCAL, "--page-file", name)
+        self.assertEqual(
+            (code, found["reason"], found["command"]), (1, "command 3 exited with 1", 3)
+        )
+        self.assertEqual(found["argv"], ["diff", "a.html", "last.html"])
+
+    def test_a_missing_tool_is_named_before_anything_runs(self) -> None:
+        code, found = self.run_it(LOCAL, "--page-file", "a", PATH="/nowhere")
+        self.assertEqual((code, found), (1, {"ok": False, "reason": "missing tool: wc"}))
+
+    def test_bad_arguments_are_a_reason_too(self) -> None:
+        for argv in (
+            (),
+            ("--page-file", ""),
+            ("--page-file=-rf",),
+            ("--page-file=https://a.example/b",),
+            ("--other", "x"),
+            ("--page", "a"),
+        ):
+            code, found = self.run_it(LOCAL, *argv)
+            self.assertEqual((code, found["reason"]), (1, "bad arguments"), argv)
+
+    def test_it_uses_the_standard_library_and_no_shell(self) -> None:
+        text = procscript.text_of(span_of())
+        self.assertNotIn("shell", text.replace("in a shell", ""))
+        names = set(re.findall(r"^import (\w+)$", text, re.M))
+        self.assertLessEqual(names, set(sys.stdlib_module_names))
+        compile(text, "page.py", "exec")
+
+    def test_quotes_and_backslashes_of_a_step_are_kept(self) -> None:
+        steps = [f"Run `grep 'a\\d\"{q}' f`" for q in ("x", "y", "é{0}")]
+        scope: dict[str, object] = {"__name__": "x"}
+        exec(procscript.text_of(span_of(steps)), scope)
+        self.assertEqual(scope["commands"]({})[2], ["grep", 'a\\d"é{0}', "f"])  # type: ignore[operator]
+
+    def test_only_reasons_juno_writes_are_kept(self) -> None:
+        for output in ("", "Traceback", '{"ok": false, "reason": "token abc123"}', '{"ok": true}'):
+            self.assertEqual(procscript.said(output, True), procscript.Said(False, "no answer"))
+
+
+if __name__ == "__main__":
+    unittest.main()
