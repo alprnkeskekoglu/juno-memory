@@ -3,7 +3,7 @@
 import os
 import unittest
 
-from juno.adapters import emptyio, movedatesio, overflowio, refusallog
+from juno.adapters import emptyio, movedatesio, overflowio, refusallog, topicsio
 from juno.adapters.vaultview import CountingVault
 from juno.cmd import doctor_fires, doctor_health
 from juno.core.errors import CAP, Refused
@@ -61,6 +61,16 @@ class Unreadable(Base):
         items, over = overflowio.plans(self.cfg, "weekly", 0)
         self.assertEqual(over, {REL})
         self.assertEqual([g["file"] for g in items[0]["groups"]], [SCRIPT])
+
+    def test_the_other_files_still_fire_and_it_does_when_it_can_be_read_again(self) -> None:
+        self.put("knowledge/bad.md", knowledge(triggers="bad.sh"))
+        self.put("knowledge/fine.md", knowledge(triggers="fine.sh"))
+        self.lock("knowledge/bad.md")
+        code, out = self.juno("doctor", "--json", *self.sb.install_args())
+        self.assertIn('"checks"', out, code)
+        self.assertEqual([e[1] for e in topicsio.index(self.cfg)], ["knowledge/fine.md"])
+        os.chmod(self.vp("knowledge/bad.md"), 0o644)
+        self.assertEqual(len(topicsio.index(self.cfg)), 2)
 
     def test_doctor_reads_past_an_unreadable_threads_file_and_a_fired_item(self) -> None:
         self.put("threads.md", "# Threads\n")

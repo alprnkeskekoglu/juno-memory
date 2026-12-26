@@ -62,8 +62,16 @@ def index(cfg: config.Config) -> list[topics.Entry]:
             return list(data["entries"])
     except OSError, ValueError:
         pass
-    files = [(row[0], store.read_text(os.path.join(cfg.vault, *row[0].split("/")))) for row in sig]
+    files: list[tuple[str, str]] = []
+    for row in sig:
+        try:
+            text = store.read_text(os.path.join(cfg.vault, *row[0].split("/")))
+        except OSError:  # it fires nothing, the others do; doctor counts it
+            continue
+        files.append((row[0], text))
     entries = topics.build_entries(files, preset)
+    if len(files) < len(sig):
+        return entries  # not kept: a file that can be read again looks the same in `sig`
     try:
         doc = {"v": INDEX_VERSION, "preset": preset, "sig": sig, "entries": entries}
         store.state_dir(cfg)
