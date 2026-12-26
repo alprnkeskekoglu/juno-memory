@@ -66,6 +66,30 @@ class Allowed(unittest.TestCase):
         for code in ("git log main..HEAD", "git diff a...b", "wc -c a..b", "diff a /dev/null"):
             self.assertTrue(scripted(code), code)
 
+    def test_a_device_in_any_spelling_stays_a_step(self) -> None:
+        for path in (
+            "//dev/zero",
+            "/./dev/zero",
+            "/DEV/zero",
+            "/dev//zero",
+            "//./Dev/./random",
+            "/dev",
+        ):
+            self.assertFalse(scripted(f"cat {path}"), path)
+            self.assertFalse(scripted(f"grep --include={path} -r x a"), path)
+        for path in ("/dev/null", "//dev/./null", "/devel/a", "dev/zero", "/opt/dev/a"):
+            self.assertTrue(scripted(f"cat {path}"), path)
+
+    def test_what_loads_code_takes_no_absolute_path(self) -> None:
+        for code in (
+            "pytest /tmp/x/tests", "python3 -m pytest /tmp/tests/a.py", "pytest '~/x/tests'",
+            "python3 -m unittest /tmp/test_a.py", ".venv/bin/pytest -q /tests", "eslint /tmp/a.js",
+            "prettier --check /tmp/a", "jest /tmp/a", "vitest run /tmp/a", "pytest --tb=/x tests",
+        ):  # fmt: skip
+            self.assertFalse(scripted(code), code)
+        for code in ("wc -c /tmp/a", "ruff check /tmp/a", "pytest tests/a.py", "eslint src/a.js"):
+            self.assertTrue(scripted(code), code)
+
     def test_a_test_is_named_so_as_a_whole(self) -> None:
         for code in (
             "python3 -m pytest x.test/evil.py", "pytest my.tests/a.py", "pytest latest/evil.py",

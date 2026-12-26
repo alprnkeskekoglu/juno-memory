@@ -12,7 +12,16 @@ import os
 from juno import config
 from juno.adapters import fs, gate, procrunio, procscripts, replay, skillsync, store
 from juno.cmd import gateio, write
-from juno.core import guardconsent, privacy, procfmt, procscript, skillfmt, vaultfmt, writegate
+from juno.core import (
+    guardconsent,
+    privacy,
+    procfmt,
+    procscript,
+    skillfmt,
+    stepref,
+    vaultfmt,
+    writegate,
+)
 from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, MISSING, PRIVACY, SESSION, Refused
 from juno.core.ledger import Segment
 
@@ -64,9 +73,12 @@ def drafted(cfg: config.Config, slug: str, text: str) -> tuple[procscript.Span, 
     return span, script
 
 
-def why_not(slug: str, steps: list[str], runs: int) -> str:
+def why_not(slug: str, steps: stepref.Steps, runs: int) -> str:
     held = [f"step {n}: {why}" for n, s in enumerate(steps, 1) if (why := procscript.held(s))]
-    if procscript.windows(steps):
+    held += [f"step {n}: {why}" for n, why in stepref.reasons(steps).items()]
+    if steps.why:
+        why = f"{steps.why}; put it into a step or under a heading of its own"
+    elif procscript.windows(steps):
         why = (
             f"{runs} of {procscript.RUNS} clean runs are recorded"
             if runs < procscript.RUNS

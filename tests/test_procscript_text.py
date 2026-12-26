@@ -3,8 +3,10 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -148,7 +150,7 @@ class Marked(unittest.TestCase):
             self.assertEqual(procscript.held(step), "", step)
 
     def test_a_step_with_more_lines_stays_and_loses_none(self) -> None:
-        body = "## Steps\n\n1. `wc a`\n2. `wc b`\n3. `wc c`\n4. `wc d`{}\n\nSee [[page]]\n\n## Pitfalls\n- x\n"
+        body = "## Steps\n\n1. `wc a`\n2. `wc b`\n3. `wc c`\n4. `wc d`{}\n\nLinks: [[page]]\n\n## Pitfalls\n- x\n"
         for more in ("\n   Wait for the review first", "\nthen look at it", "\n\n   - and a note"):
             steps = procscript.steps_of(body.format(more))
             self.assertEqual([(w.first, w.last) for w in procscript.windows(steps)], [(1, 3)], more)
@@ -159,15 +161,12 @@ class Marked(unittest.TestCase):
         self.assertEqual((whole.first, whole.last), (1, 4))
         shown = procscript.in_skill(body.format(""), whole, "page")
         self.assertTrue(
-            shown.endswith("   - step 4: `wc d`\n\nSee [[page]]\n\n## Pitfalls\n- x\n"), shown
+            shown.endswith("   - step 4: `wc d`\n\nLinks: [[page]]\n\n## Pitfalls\n- x\n"), shown
         )
 
     def test_whatever_stands_between_two_steps_ends_the_script_there(self) -> None:
         said = "If the size is over 2 MB, stop and ask the user."
-        for more in (
-            f"\n{said}\n\n", f"\n- {said}\n\n", "\n<!-- ask first -->\n", f"{said}\n", f"\n\n\t{said}\n",
-            "\n### Only when the size is right\n\n", "### Only then\n", "\n#### Later\n", f"> {said}\n",
-        ):  # fmt: skip
+        for more in (f"{said}\n", f"\n\n\t{said}\n", f"   - {said}\n\n"):
             body = f"## Steps\n\n1. `wc a`\n2. `wc b`\n3. `wc c`\n{more}4. `wc d`\n5. `wc e`\n6. `wc f`\n"
             steps = procscript.steps_of(body)
             self.assertEqual(len(steps), 6)
@@ -252,7 +251,7 @@ class Script(unittest.TestCase):
             ("--page-file", "../a.html"),
             ("--page-file", "a/../../b"),
             ("--page-file", ".."),
-            ("--page-file", "/dev/zero"),
+            *(("--page-file", f) for f in ("/dev/zero", "//dev/zero", "/./dev/zero", "/DEV//zero")),
             ("--other", "x"),
             ("--page", "a"),
         ):
@@ -264,6 +263,8 @@ class Script(unittest.TestCase):
         for command, value in (
             ("wc -c .<f>", "./a"), ("tsc --noEmit <f>", "false"),
             ("node_modules/.bin/tsc --noEmit <f>", "TRUE"), ("pytest tests/<f>", "../evil.py"),
+            ("pytest <f>/tests", "/tmp/evil"), ("python3 -m unittest <f>/test_a.py", "/tmp"),
+            ("pytest <f>/tests", "~/evil"), ("pytest tests/<f>", "/tmp"), ("wc .<f>", "/x/..")
         ):  # fmt: skip
             code, found = self.run_it([f"Run `{command}`", *["Run `ls`"] * 2], "--f", value)
             self.assertEqual((code, found["reason"]), (1, "bad arguments"), command)
@@ -276,6 +277,61 @@ class Script(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(found["reason"], "command 2 ran longer than 1 seconds")
         self.assertEqual((found["command"], found["argv"]), (2, ["cat", "pipe"]))
+
+    def test_a_command_that_looks_may_take_an_absolute_path(self) -> None:
+        self.page("a.html")
+        path = os.path.join(self.dir, "a.html")
+        self.assertEqual(self.run_it(LOCAL, "--page-file", path)[0], 0)
+
+    CHILD = "lint:\n\t@sleep 61.{0} & echo $$! > child; sleep 61.{0}\n"
+
+    def alive(self) -> bool:
+        with open(os.path.join(self.dir, "child"), encoding="utf-8") as handle:
+            pid = int(handle.read())
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            time.sleep(0.02)
+        os.kill(pid, signal.SIGKILL)
+        return True
+
+    def makefile(self) -> list[str]:
+        with open(os.path.join(self.dir, "Makefile"), "w", encoding="utf-8") as handle:
+            handle.write(self.CHILD.format(os.getpid()))
+        return ["Run `make lint`", "Run `ls`", "Run `ls`"]
+
+    def test_a_command_that_ran_too_long_leaves_no_child(self) -> None:
+        with mock.patch.object(procscript, "LIMIT", 1):
+            _, found = self.run_it(self.makefile())
+        self.assertEqual(found["reason"], "command 1 ran longer than 1 seconds")
+        self.assertFalse(self.alive())
+
+    def test_nor_does_a_script_that_is_told_to_stop(self) -> None:
+        path = os.path.join(self.dir, "page.py")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(procscript.text_of(span_of(self.makefile())))
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            # one that a shell ignores for its background jobs stays ignored in what they start
+            old = signal.signal(number, signal.default_int_handler)
+            self.addCleanup(signal.signal, number, old)
+            child = os.path.join(self.dir, "child")
+            if os.path.exists(child):
+                os.remove(child)
+            with subprocess.Popen(
+                [sys.executable, path], cwd=self.dir, stdout=subprocess.PIPE, text=True
+            ) as script:
+                for _ in range(500):
+                    if os.path.exists(child) and os.path.getsize(child):
+                        break
+                    time.sleep(0.02)
+                script.send_signal(number)
+                out, _ = script.communicate(timeout=20)
+            self.assertFalse(self.alive(), number)
+            self.assertEqual(json.loads(out), {"ok": False, "reason": "stopped from outside"})
+            said = procscript.said(out, True)  # it says nothing about the steps
+            self.assertEqual((said.ok, said.reason, said.command), (False, "no answer", 0))
 
     def test_it_uses_the_standard_library_and_no_shell(self) -> None:
         text = procscript.text_of(span_of())

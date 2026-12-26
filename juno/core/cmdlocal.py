@@ -91,14 +91,17 @@ TARGETS = frozenset(
 )
 RUNS = frozenset({"npm", "pnpm", "yarn", "bun"})  # `npm run <target>`
 IMPORTS = frozenset({"pytest", "unittest"})  # they run the module they are given
+LOADS = IMPORTS | {"eslint", "jest", "prettier", "vitest"}  # or the settings beside a file, as code
 TEST_FOLDERS = frozenset({"test", "tests", "__tests__"})
 TEST_FILE_RE = re.compile(r"tests?|test_[\w.-]+|(?:[\w-]+_)?tests?\.py")
 TEST_MODULE_RE = re.compile(r"(?:\w+\.)*(?:tests?|test_\w+|\w+_tests?)(?:\.\w+)*")
 FOLDERS = (".venv/bin/", "venv/bin/", "node_modules/.bin/")  # where a project keeps its tools
 # `@opts.txt` is a file of options, `tcp:host:80` an address with or without `//`, `..` leaves the
-# folder a check was made for (`main..HEAD` does not), and `/dev/zero` never ends.
+# folder a check was made for (`main..HEAD` does not), and `/dev/zero` never ends, however it is
+# spelled (`//DEV/./zero`; a Mac takes any case).
 OUTSIDE_RE = re.compile(
-    r"^@|^[A-Za-z][A-Za-z0-9+.-]*:|://|^[\w.-]+@[\w.-]+:|^/dev/(?!null$)"
+    r"^@|^[A-Za-z][A-Za-z0-9+.-]*:|://|^[\w.-]+@[\w.-]+:"
+    r"|^/+(?:\./+)*(?i:dev)(?:/|$)(?!/*(?:\./+)*(?i:null)$)"
     r"|(?:^|[/\\=:,])\.\.(?:[/\\]|$)"
 )
 
@@ -118,6 +121,8 @@ def allowed(argv: Sequence[str]) -> bool:
     name = program(argv[0]) if argv else ""
     rest = list(argv[1:])
     if cmdflags.of(argv).force or any(outside(a) for a in rest):
+        return False
+    if loads(argv) and any(absolute(a) for a in rest):
         return False
     if name in RUNS:  # nothing after the target: `-- --publish` goes on to the project's script
         return rest == ["test"] or (len(rest) == 2 and rest[0] == "run" and rest[1] in TARGETS)
@@ -144,6 +149,16 @@ def allowed(argv: Sequence[str]) -> bool:
     if name == "tsc":  # `--noEmit false` writes after all
         return not any(w.casefold() in ("true", "false") for w in words)
     return name != "json.tool" or len(words) == 1  # it writes to a second file
+
+
+def loads(argv: Sequence[str]) -> bool:
+    """The program runs files as code that it finds where its arguments point."""
+    module = re.fullmatch(r"python[\d.]*", program(argv[0])) and argv[1:2] == ["-m"]
+    return (argv[2] if module and len(argv) > 2 else program(argv[0])) in LOADS
+
+
+def absolute(arg: str) -> bool:
+    return any(a[:1] in ("/", "~") for a in (arg, arg.partition("=")[2]))
 
 
 def is_test(word: str, name: str) -> bool:
