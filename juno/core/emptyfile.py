@@ -12,7 +12,7 @@ import json
 import re
 from collections.abc import Iterable
 
-from juno.core import linkline, notebody, topics
+from juno.core import linkline, mdscan, notebody, topics
 from juno.core.linkreasons import ENGINE_REASONS, ENTRY_RE
 
 MARKER_RE = re.compile(r"<!--\s*/?juno:[a-z:]+\s*-->")
@@ -83,7 +83,7 @@ def archived(archive: str, rel: str, text: str) -> bool:
     archive write and the removal does not write it twice."""
     kept = whole(text)
     names = (f" · from {rel} · ", f" · removed file {rel} · ")
-    return any(x.endswith(kept) and any(n in x for n in names) for x in archive.splitlines())
+    return any(x.endswith(kept) and any(n in x for n in names) for x in mdscan.rows(archive))
 
 
 def left(archives: Iterable[str]) -> set[str]:

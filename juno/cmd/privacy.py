@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate, privacyack, store
 from juno.cmd import gateio, write
+from juno.core import mdscan, writegate
 from juno.core import privacyack as ack_core
-from juno.core import writegate
 from juno.core.errors import MISSING, Refused
 
 
@@ -26,7 +26,7 @@ def do_ack(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         rel, number = writegate.split_ref(args.ref)
         rel = store.spelled(cfg, rel)
-        lines = gate.read(cfg, rel).splitlines()
+        lines = mdscan.rows(gate.read(cfg, rel))
         if number > len(lines):
             raise Refused(f"{rel} has {len(lines)} lines", MISSING)
         span = ack_core.acknowledgeable(lines[number - 1], args.was, gate.prefixes(cfg))

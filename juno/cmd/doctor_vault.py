@@ -51,6 +51,7 @@ from juno.core import (
     doctor_topics,
     inject,
     jsonl,
+    mdscan,
     notebody,
     packfit,
     packs,
@@ -247,7 +248,7 @@ def gotchas_cuts(
         body = vaultfmt.section(view.read(f"projects/{name}.md"), "Gotchas")
         if len(body) <= caps.pack_chars:
             continue
-        items = [(n, x) for n, x in enumerate(body.splitlines(), 1) if x.startswith("- ")]
+        items = [(n, x) for n, x in enumerate(mdscan.live_rows(body), 1) if x.startswith("- ")]
         cut = packfit.cut_lines(view, caps, name, "Gotchas")
         found[name] = (len(cut), bool(consolidate.near_groups(items, preset)), ranked)
     return found

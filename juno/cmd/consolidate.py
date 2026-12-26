@@ -8,7 +8,7 @@ from juno import config
 from juno.adapters import dupack, gate, repos, stalefix, store, treefacts
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import write
-from juno.core import consolidate, dupcand, packfit, stale, vaultfmt
+from juno.core import consolidate, dupcand, mdscan, packfit, stale, vaultfmt
 from juno.core.errors import MISSING, USAGE, Refused
 from juno.core.packs import Caps
 
@@ -162,7 +162,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     text = gate.read(cfg, rel)
     if not text:
         raise Refused(f"{rel} is empty or does not exist", MISSING)
-    lines = text.splitlines()
+    lines = mdscan.live_rows(text)
     start, end = consolidate.section_bounds(lines, args.section)
     items = [(n, lines[n - 1]) for n in range(start + 1, end + 1) if lines[n - 1].startswith("- ")]
     where = f"{rel} ## {args.section}" if args.section else rel

@@ -7,7 +7,7 @@ import time
 
 from juno import config
 from juno.adapters import fs, gate
-from juno.core import vaultfmt, writegate
+from juno.core import mdscan, vaultfmt, writegate
 from juno.core.ledger import Segment
 
 ARCHIVE = "archive/decayed/forgotten-{month}.md"
@@ -29,7 +29,7 @@ def header(rel: str) -> str:
 
 
 def appended(text: str, entries: list[str], rel: str = "") -> str:
-    return writegate.join([*(text or header(rel)).splitlines(), *entries])
+    return writegate.join([*mdscan.rows(text or header(rel)), *entries])
 
 
 def header_only(rel: str, text: str) -> bool:

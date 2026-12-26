@@ -13,7 +13,7 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
-from juno.core import fold
+from juno.core import fold, itemblock, mdscan
 from juno.core.errors import CAP, FORMAT, LENGTH, MISSING, Refused
 
 REL = "glossary.md"
@@ -92,14 +92,7 @@ def parse(text: str, preset: str, over: bool = False) -> Glossary:
     lines: list[Line] = []
     index: dict[str, list[tuple[Term, int]]] = {}
     longest = 0
-    comment = False
-    for number, raw in enumerate(text.splitlines(), 1):
-        if comment:
-            comment = "-->" not in raw
-            continue
-        if raw.lstrip().startswith("<!--"):
-            comment = "-->" not in raw.lstrip()[4:]
-            continue
+    for number, raw in enumerate(mdscan.live_rows(text), 1):
         line = parse_line(number, raw, preset)
         if line is None:
             continue
@@ -183,7 +176,7 @@ def add(text: str, terms: list[str], preset: str) -> tuple[str, int | None]:
     glossary = parse(text, preset)
     keys = {key_of(t, preset) for t in terms}
     hits = [line for line in glossary.group_lines() if keys & {t.key for t in line.terms}]
-    rows = text.splitlines()
+    rows = mdscan.rows(text)
     if not hits:
         new_line = line_of(terms)
         check_size(new_line)
@@ -198,9 +191,13 @@ def add(text: str, terms: list[str], preset: str) -> tuple[str, int | None]:
     new_line = line_of(merged)
     check_size(new_line)
     first = hits[0].number
-    rows[first - 1] = new_line
+    notes: list[str] = []  # what stands under the lines that go now belongs to the merged one
     for line in reversed(hits[1:]):
-        del rows[line.number - 1]
+        _, *below = take(rows, line.number)
+        notes = below + notes
+    end = itemblock.span(rows, first - 1)[1]
+    rows[end:end] = notes
+    rows[first - 1] = new_line
     return limited("\n".join(rows) + "\n"), first
 
 
@@ -214,7 +211,7 @@ def check_size(line: str) -> None:
 
 
 def limited(text: str) -> str:
-    if len(text.splitlines()) > MAX_LINES or len(text.encode("utf-8")) > MAX_BYTES:
+    if len(mdscan.rows(text)) > MAX_LINES or len(text.encode("utf-8")) > MAX_BYTES:
         raise Refused(
             f"{REL} would pass its read limit ({MAX_LINES} lines, {MAX_BYTES // 1024} KiB); "
             "remove a group first",
@@ -225,11 +222,19 @@ def limited(text: str) -> str:
 
 
 def remove(text: str, number: int, preset: str) -> tuple[str, str]:
-    """The file without list line `number` (1-based), and that line."""
-    rows = text.splitlines()
+    """The file without list line `number` (1-based), and that line with what belongs to it."""
+    rows = mdscan.rows(text)
     if number not in {line.number for line in parse(text, preset).lines}:
         raise Refused(
             f"line {number} of {REL} is not a group line (see `juno glossary list`)", MISSING
         )
-    gone = rows.pop(number - 1)
+    gone = "\n".join(take(rows, number))
     return ("\n".join(rows) + "\n" if rows else ""), gone
+
+
+def take(rows: list[str], number: int) -> list[str]:
+    """Cut line `number` out with the lines that belong to it."""
+    start, end = itemblock.span(rows, number - 1)
+    gone = rows[start:end]
+    del rows[start:end]
+    return gone

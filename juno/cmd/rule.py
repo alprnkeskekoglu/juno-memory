@@ -275,6 +275,7 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         src_text = read(cfg, source.relpath)
         entry = rulepolicy.entry_at(src_text, source.relpath, args.index)
+        rulepolicy.check_alone(src_text, entry.number, source.relpath)
         if entry.text is None:
             raise Refused(
                 f"rule {args.index} in {source.relpath} is not a well-formed rule line", FORMAT

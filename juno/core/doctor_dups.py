@@ -4,7 +4,7 @@ Both are cleared by merging the lines, or by saying they are two lessons, which 
 
 from collections.abc import Collection
 
-from juno.core import dupcand
+from juno.core import dupcand, mdscan
 
 Check = tuple[str, str, str]
 SHOWN = 5
@@ -38,7 +38,7 @@ def advice(kept: list[str], count: int) -> str:
 
 
 def pitfall_checks(text: str, preset: str, acked: Collection[dupcand.Pair] = ()) -> list[Check]:
-    lines = text.splitlines()
+    lines = mdscan.live_rows(text)
     out: list[Check] = []
     twins = [
         (a, b)

@@ -18,6 +18,8 @@ from juno.adapters import fs, gate, prefsio, queues, replay, staging, store, tri
 from juno.core import (
     autonomy,
     candidates,
+    itemblock,
+    mdscan,
     nativememory,
     privacy,
     rulepolicy,
@@ -144,10 +146,13 @@ def thread(p: Pass, item: Item) -> str | None:
     reasons = [line, *map(str, item.get("signals") or []), str(item.get("reason") or "")]
     if privacy.scan("\n".join(reasons), p.cfg.privacy_prefixes()):
         return None
-    lines = gate.read(p.cfg, "threads.md").splitlines()
-    at = next((i for i, x in enumerate(lines) if x.rstrip() == line), None)
+    lines = mdscan.rows(gate.read(p.cfg, "threads.md"))
+    live = mdscan.live_rows(gate.read(p.cfg, "threads.md"))
+    at = next((i for i, x in enumerate(live) if x.rstrip() == line), None)
     if at is None or not vaultfmt.THREAD_RE.match(line):
         return None
+    if itemblock.span(lines, at)[1] > at + 1:
+        return None  # somebody wrote more below it, and a closed thread is in no archive
     del lines[at]
     p.commit("threads", item, "thread-close", "threads.md", writegate.join(lines))
     return WROTE

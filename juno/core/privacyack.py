@@ -2,7 +2,7 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from juno.core import jsonl, privacy
+from juno.core import jsonl, mdscan, privacy
 from juno.core.errors import Refused
 from juno.core.redact import find_secrets
 
@@ -81,7 +81,7 @@ def hashes(records: Sequence[Record], file: str | None = None) -> frozenset[str]
 
 def resolve(text: str, rec: Record, prefixes: Sequence[str] | None = None) -> int | None:
     """Current line number of the acknowledged span in `text`, or None when it is gone."""
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     order: list[int] = [int(rec.get("line") or 0) - 1, *range(len(lines))]
     for index in order:
         if 0 <= index < len(lines) and any(

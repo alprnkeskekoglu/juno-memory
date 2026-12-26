@@ -43,7 +43,7 @@ class Logs(Base):
     def test_a_write_to_a_file_with_such_a_character_is_undone(self) -> None:
         self.put(KNOW, f"# Batch\n\n- A line {ODD}\n- The batch logs each item\n")
         before = self.raw(KNOW)
-        at = self.get(KNOW).splitlines().index("- The batch logs each item") + 1
+        at = self.get(KNOW).split("\n").index("- The batch logs each item") + 1
         wid = self.wid(self.forget(KNOW, at, "logs each item"))
         self.assertIn(wid, [r["id"] for r in writelog.read(self.cfg)])
         self.ok("undo", wid)

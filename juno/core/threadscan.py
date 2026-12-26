@@ -2,7 +2,7 @@ import re
 import time
 from collections.abc import Callable
 
-from juno.core import fold, vaultfmt
+from juno.core import fold, mdscan, vaultfmt
 
 REF_RE = re.compile(r"(?<![\w/-])(?:([A-Za-z0-9][A-Za-z0-9._-]{0,79})#|PR\s*#?)(\d{1,7})\b")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -16,7 +16,8 @@ Ref = tuple[tuple[list[str], str | None], str]
 
 
 def thread_lines(text: str) -> list[str]:
-    return [row.rstrip() for row in text.splitlines() if vaultfmt.THREAD_RE.match(row.rstrip())]
+    rows = (row.rstrip() for row in mdscan.live_rows(text))
+    return [row for row in rows if vaultfmt.THREAD_RE.match(row)]
 
 
 def parse(line: str) -> tuple[list[str], str, str | None]:

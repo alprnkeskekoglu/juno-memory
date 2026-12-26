@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 
-from juno.core import links
+from juno.core import links, mdscan
 from juno.core.cardfmt import LINK_RE, PAREN_REASON_RE, REASON_RE
 
 Check = tuple[str, str, str]
@@ -9,7 +9,7 @@ LINKED_TOPS = ("notes/", "knowledge/")
 
 def reasonless_card_links(text: str) -> int:
     count = 0
-    for line in text.splitlines():
+    for line in mdscan.rows(text):
         if not line.startswith("Links:"):
             continue
         for link in LINK_RE.finditer(line):

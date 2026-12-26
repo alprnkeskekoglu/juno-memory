@@ -6,7 +6,7 @@ from juno import config
 from juno.adapters import checks, gate, taskio, vault
 from juno.cmd import backlog, write
 from juno.cmd.common import say
-from juno.core import taskdigest, writegate
+from juno.core import mdscan, taskdigest, writegate
 from juno.core.errors import CAP, CONFLICT, EVIDENCE, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
 from juno.core.taskrows import Row
@@ -27,7 +27,7 @@ def clean_row(cfg: config.Config, section: object, key: object, line: object) ->
 
 def parse_batch(cfg: config.Config, raw: str) -> list[Row]:
     text = backlog.read_body_text(cfg, raw, "--batch-file", MAX_BYTES)
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     if not lines:
         raise Refused("--batch-file has no rows", MISSING)
     if len(lines) > MAX_ROWS:

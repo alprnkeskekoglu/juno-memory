@@ -381,5 +381,5 @@ class Definition(Base):
         self.put(KNOW, HEAD + FACT + "\n" + SECOND + "\n")
         self.forget()
         self.assertFalse([r for r in writelog.read(self.cfg) if "before" in r])
-        self.assertEqual(gate.exact_before(self.vp("knowledge/none.md"), ""), {})
+        self.assertEqual(gate.exact_before("", ""), {})
         self.assertEqual(DiskVault(self.cfg).read(KNOW).count("- "), 1)

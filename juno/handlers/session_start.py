@@ -31,7 +31,7 @@ from juno.adapters import (
 from juno.adapters.noticeack import Notice
 from juno.adapters.vaultview import DiskVault
 from juno.core import arms as core_arms
-from juno.core import autonomy, inject, packs, prefs, routing, sessionkey, shares
+from juno.core import autonomy, inject, mdscan, packs, prefs, routing, sessionkey, shares
 from juno.core.ledger import Segment
 from juno.core.packs import Caps
 from juno.core.tomlio import read_key, set_runtime
@@ -254,7 +254,7 @@ def nudge_blocks(cfg: config.Config) -> list[str]:
     rules = queues.pending(cfg, queues.RULES)
     open_threads = sum(
         line.startswith("- ")
-        for line in store.read_text(os.path.join(cfg.vault, "threads.md")).splitlines()
+        for line in mdscan.live_rows(store.read_text(os.path.join(cfg.vault, "threads.md")))
     )
     nudges = [
         candidates.rules_nudge(rules),

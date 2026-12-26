@@ -5,13 +5,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import fold, stale, writegate
+from juno.core import fold, mdscan, stale, writegate
 from juno.core.errors import Refused
 
 VERDICTS = ("OK", "WRONG", "GONE", "UNSURE")
 ENTRY_KEYS = frozenset({"line", "was", "verdict", "new", "evidence", "why"})
 EVIDENCE_RE = re.compile(r"^repo:([A-Za-z0-9._-]+)@([0-9a-f]{7,40}):(.+):(\d+)$")
-FENCE_LINE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 ANSWER_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\n(.*)\n\s*```\s*$", re.S)
 MAX_EVIDENCE = 5
 BATCH_LINES = 25
@@ -85,15 +84,12 @@ def candidate_lines(
     span = stale.decisions_span(lines) if skip_decisions else None
     found: list[Candidate] = []
     skipped = 0
-    fenced = False
+    code = mdscan.scan(lines).code
     for index in range(body_start(lines), len(lines)):
         text = lines[index]
         if span and span[0] <= index < span[1]:
             continue
-        if FENCE_LINE_RE.match(text):
-            fenced = not fenced
-            continue
-        if fenced:
+        if code[index]:
             continue
         hit = tuple(t for t in stale.path_tokens(text) if t in wanted)
         if not hit:

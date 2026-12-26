@@ -19,7 +19,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     line = f"- {text} · {seg.seg8} · {write.today()}"
     with write.locked(cfg):
         old = gate.read(cfg, REL)
-        new, _ = writegate.add_item(old, line, write.preset(cfg), base="# Inbox\n\n")
+        new, _ = writegate.add_item(old, line, write.preset(cfg), base="# Inbox\n\n", flat=True)
         res = gate.commit(cfg, seg, "capture", REL, new, f"segment {seg.seg8}")
     return gateio.report(res, "captured in")
 

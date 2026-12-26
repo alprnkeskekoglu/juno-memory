@@ -6,7 +6,7 @@ from collections.abc import Collection, Mapping
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
-from juno.core import linkreasons, vaultfmt
+from juno.core import linkreasons, mdscan, vaultfmt
 from juno.core.vaultfmt import WIKILINK_RE
 
 CACHE_VERSION = 2
@@ -338,7 +338,7 @@ def md_dest(source: str, dest: str) -> tuple[str, str] | None:
 
 def refs(source: str, text: str) -> list[Ref]:
     found: list[Ref] = []
-    for number, line in enumerate(blank(text).splitlines(), 1):
+    for number, line in enumerate(mdscan.rows(blank(text)), 1):
         for raw in WIKILINK_RE.findall(line):
             target, _, frag = raw.split("|", 1)[0].partition("#")
             target, frag = target.strip(), frag.rsplit("#", 1)[-1].strip()

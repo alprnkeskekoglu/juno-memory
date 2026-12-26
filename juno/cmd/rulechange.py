@@ -26,6 +26,7 @@ def do_remove(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         text = read(cfg, scope.relpath)
         entry = rulepolicy.entry_at(text, scope.relpath, args.index)
+        rulepolicy.check_alone(text, entry.number, scope.relpath)
         write.match_quote(cfg, seg, quote, entry.text or entry.line)
         # a scoped file left without rules goes
         res = drop_source(cfg, seg, "remove", scope, text, entry, quote)

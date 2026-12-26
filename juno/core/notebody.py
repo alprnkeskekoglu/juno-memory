@@ -2,13 +2,14 @@
 
 from collections.abc import Mapping
 
+from juno.core import mdscan
 from juno.core.doctor_vault import Check
 
 MIGRATE_HINT = "juno migrate --notes"
 
 
 def split(text: str) -> tuple[list[str], list[str]]:
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     if lines and lines[0].rstrip() == "---":
         end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
         if end is not None:

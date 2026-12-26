@@ -2,7 +2,7 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from juno.core import ruledup, topics, vaultfmt
+from juno.core import itemblock, mdscan, ruledup, topics, vaultfmt
 from juno.core.errors import FORMAT, Refused
 from juno.core.redact import TICKET_SHAPE_RE as TICKET_SHAPE_RE
 from juno.core.vaultfmt import RuleEntry, injected_rules, rule_entries
@@ -138,13 +138,25 @@ def append_line(text: str, scope: str, line: str, triggers: list[str] | None) ->
 
 
 def remove_line(text: str, number: int) -> str:
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     del lines[number - 1]
     return "\n".join(lines) + "\n"
 
 
+def check_alone(text: str, number: int, relpath: str) -> None:
+    """A person may have written "  but not on staging" below a rule: it would then hang on the
+    rule above."""
+    lines = mdscan.rows(text)
+    below = lines[number : itemblock.span(lines, number - 1)[1]]
+    if any(itemblock.width(x) for x in below if x.strip()):
+        raise Refused(
+            f"line {number} of {relpath} has {len(below)} more lines that belong to it; they "
+            "are the user's own, so ask them to take those out of the file first"
+        )
+
+
 def replace_line(text: str, number: int, line: str) -> str:
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     lines[number - 1] = line
     return "\n".join(lines) + "\n"
 

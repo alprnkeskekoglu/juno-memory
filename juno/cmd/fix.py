@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate, store
 from juno.cmd import gateio, write
-from juno.core import fold, patterns, vaultfmt, writegate
+from juno.core import fold, itemblock, mdscan, patterns, vaultfmt, writegate
 from juno.core.errors import CONFLICT, FORMAT, LENGTH, MISSING, USAGE, Refused
 
 NEW_MAX = 800
@@ -41,7 +41,7 @@ def locate(cfg: config.Config, ref: str, was: str, forget: bool) -> tuple[str, l
     rel, number = writegate.split_ref(ref)
     rel = store.spelled(cfg, rel)
     writegate.check_target(rel, forget)
-    lines = gate.read(cfg, rel).splitlines()
+    lines = mdscan.rows(gate.read(cfg, rel))
     preset = write.preset(cfg)
     fragment = fold.fold(was, preset)
 
@@ -58,6 +58,17 @@ def locate(cfg: config.Config, ref: str, was: str, forget: bool) -> tuple[str, l
             f"line {number} of {rel} does not contain --was (the file changed?){more}", CONFLICT
         )
     return rel, lines, number - 1
+
+
+def check_marks(lines: list[str], index: int, new: str) -> None:
+    """A corrected line opens and closes the comments and code the old one did, no more: else the
+    lines after it would hide or show."""
+    marks, old = itemblock.MARKS_RE.findall, lines[index]
+    loose = writegate.loose_comment(old) or writegate.loose_comment(new)
+    if loose and marks(new) != marks(old):
+        raise Refused("the corrected line must keep the comment marks of the old one", FORMAT)
+    if any(index in (first, end - 1) for first, end in mdscan.scan(lines).fences):
+        raise Refused("that line opens or closes a block of code", FORMAT)
 
 
 def check_patterns(rel: str, line: str) -> None:
@@ -89,6 +100,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         rel, lines, index = locate(cfg, args.ref, args.was[0], forget=False)
         bullet = lines[index].startswith("- ") and not text.startswith("- ")
         new = ("- " if bullet else "") + text
+        check_marks(lines, index, new)
         lines[index : vaultfmt.item_end(lines, index, text)] = [new]
         check_patterns(rel, new)
         res = gate.commit(cfg, seg, "fix", rel, writegate.join(lines), evidence)

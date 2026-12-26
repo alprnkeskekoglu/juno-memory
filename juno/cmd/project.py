@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate
 from juno.cmd import backlog, gateio, write
-from juno.core import rulepolicy, runtimeblock, vaultfmt, writegate
+from juno.core import mdscan, rulepolicy, runtimeblock, vaultfmt, writegate
 from juno.core.errors import CAP, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
 
@@ -51,7 +51,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     line = f"- {text} · {day}"
     with write.locked(cfg):
         old = gate.read(cfg, rel)
-        have = sum(1 for x in vaultfmt.section(old or base, name).splitlines() if x[:2] == "- ")
+        section = mdscan.live_rows(vaultfmt.section(old or base, name))
+        have = sum(x[:2] == "- " for x in section)
         new, status = writegate.add_item(old, line, write.preset(cfg), section=name, base=base)
         if args.section == "purpose" and status == "added" and have >= PURPOSE_LINES:
             raise Refused(

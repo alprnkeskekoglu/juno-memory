@@ -3,7 +3,7 @@
 import shlex
 from collections.abc import Callable, Collection, Mapping
 
-from juno.core import firelive, topics, vaultfmt
+from juno.core import firelive, mdscan, topics, vaultfmt
 
 Check = tuple[str, str, str]
 
@@ -39,7 +39,7 @@ def most_fired(top: list[tuple[str, int]]) -> list[Check]:
 
 def pitfall_at(name: str, text: str, preset: str) -> tuple[int, str, list[str]] | None:
     """(line number, line, triggers) of the pitfall whose fire name is `name`."""
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(mdscan.rows(text), 1):
         found = topics.pitfall_line(line, preset) if line.startswith("- ") else None
         if found and topics.pitfall_name(found["text"], preset) == name:
             return number, line, list(found["triggers"])
@@ -75,7 +75,7 @@ def fix_command(name: str, read: Callable[[str], str], preset: str, rest: list[s
         ref, was, new = f"{topics.PITFALLS_FILE}:{number}", parts[0][:40], " · ".join(parts)
     else:
         rel = firelive.item_file(name)
-        lines = read(rel).splitlines()
+        lines = mdscan.rows(read(rel))
         # `juno fix` takes the items of a list written one per line along with its first line.
         at = next((i for i, x in enumerate(lines) if topics.TRIGGERS_RE.match(x)), None)
         if at is None:

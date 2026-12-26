@@ -5,7 +5,7 @@ from juno import config
 from juno.adapters import gate, repos
 from juno.adapters.vaultview import DiskVault
 from juno.cmd import gateio, linkargs, write
-from juno.core import linkline, owners, taskfile, vaultfmt, writegate
+from juno.core import itemblock, linkline, mdscan, owners, taskfile, vaultfmt, writegate
 from juno.core.errors import CONFLICT, FORMAT, MISSING, USAGE, Refused
 
 CURRENT, DECISIONS = "Current", "Decisions"
@@ -30,10 +30,11 @@ def base(topic: str, day: str) -> str:
 
 
 def take_line(text: str, section: str, number: int) -> tuple[str, str]:
-    """Remove line `number` (1-based over the `- ` lines) of `## section`; return text and line."""
+    """Remove item `number` (1-based over the `- ` lines) of `## section`, with all its lines;
+    return the text and the item."""
     if number < 1:
         raise Refused(f"--supersedes {number}: lines are numbered from 1", FORMAT)
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     start = owners.heading_index(lines, section)
     if start is None:
         raise Refused(f"no ## {section} section to supersede from", MISSING)
@@ -42,10 +43,13 @@ def take_line(text: str, section: str, number: int) -> tuple[str, str]:
         (i for i in range(start + 1, len(lines)) if not mask[i] and lines[i].startswith("## ")),
         len(lines),
     )
-    items = [i for i in range(start + 1, end) if lines[i].startswith("- ")]
+    found = itemblock.Items(lines)
+    items = found.bullets(start + 1, end)
     if number > len(items):
         raise Refused(f"--supersedes {number}: ## {section} has {len(items)} lines", MISSING)
-    old = lines.pop(items[number - 1])
+    first, stop = found.span(items[number - 1])
+    old = "\n".join(lines[first:stop])
+    del lines[first:stop]
     return writegate.join(lines), old
 
 

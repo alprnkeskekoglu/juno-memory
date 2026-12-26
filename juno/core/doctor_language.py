@@ -9,7 +9,7 @@ same test `multi` uses. The check only lists; `juno fix` corrects a line.
 import re
 from collections.abc import Mapping
 
-from juno.core import fold
+from juno.core import fold, mdscan
 
 Check = tuple[str, str, str]
 SHOWN = 5
@@ -46,7 +46,7 @@ def own_text(line: str) -> str:
 def lines_of(text: str) -> list[tuple[int, str]]:
     """Numbered lines outside the front matter and code fences."""
     out: list[tuple[int, str]] = []
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     start = 0
     if lines and lines[0].strip() == "---":
         end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)

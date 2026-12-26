@@ -11,6 +11,7 @@ from juno.core import (
     doctor_dups,
     doctor_threads,
     linkcheck,
+    mdscan,
     privacy,
     threadscan,
     topics,
@@ -289,7 +290,7 @@ def privacy_key_checks(files: Mapping[str, str]) -> list[Check]:
 def note_checks(notes: Mapping[str, str]) -> list[Check]:
     out: list[Check] = []
     for name, text in sorted(notes.items()):
-        if len(text.splitlines()) > NOTE_LINES or len(text) > NOTE_CHARS:
+        if len(mdscan.rows(text)) > NOTE_LINES or len(text) > NOTE_CHARS:
             out.append(
                 (
                     "WARN",
@@ -319,7 +320,7 @@ def knowledge_checks(files: Mapping[str, tuple[str, bool]]) -> list[Check]:
 def pitfall_checks(text: str, preset: str, acked: Collection[Pair] = ()) -> list[Check]:
     if not text:
         return [("PASS", "pitfalls", "no pitfalls.md lines")]
-    lines = [(n, x) for n, x in enumerate(text.splitlines(), 1) if x.startswith("- ")]
+    lines = [(n, x) for n, x in enumerate(mdscan.live_rows(text), 1) if x.startswith("- ")]
     bad = [
         n
         for n, x in lines
@@ -353,7 +354,7 @@ def thread_summary(text: str, now: float, days: int = 7) -> Check:
 
 def thread_checks(text: str, stale_days: int, pending: int, now: float) -> list[Check]:
     out: list[Check] = []
-    lines = [(n, x) for n, x in enumerate(text.splitlines(), 1) if x.startswith("- ")]
+    lines = [(n, x) for n, x in enumerate(mdscan.live_rows(text), 1) if x.startswith("- ")]
     if len(lines) > THREAD_LINES:
         out.append(
             ("WARN", "threads", f"threads.md has {len(lines)} open lines (over {THREAD_LINES})")

@@ -3,7 +3,7 @@ from typing import Any
 
 from juno.adapters import cardwrite, queues, staging, store
 from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today, vault_text
-from juno.core import candidates, extract, extract_place
+from juno.core import candidates, extract, extract_place, mdscan
 from juno.core.textchecks import as_list
 from juno.core.vaultfmt import THREAD_RE
 
@@ -30,7 +30,7 @@ def instructions(ctx: Ctx) -> list[str]:
 def state(ctx: Ctx) -> str:
     rows = [
         row
-        for row in vault_text(ctx.cfg, "threads.md").splitlines()
+        for row in mdscan.live_rows(vault_text(ctx.cfg, "threads.md"))
         if THREAD_RE.match(row.rstrip())
     ]
     return "Open thread lines:\n" + ("\n".join(rows) or "-")

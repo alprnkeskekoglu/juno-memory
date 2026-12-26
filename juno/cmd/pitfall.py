@@ -4,7 +4,17 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import dupack, gate, triggervet
 from juno.cmd import dupnotice, gateio, write
-from juno.core import commandmask, dupcand, patterns, pitfalldup, pitfallfmt, topics, writegate
+from juno.core import (
+    commandmask,
+    dupcand,
+    itemblock,
+    mdscan,
+    patterns,
+    pitfalldup,
+    pitfallfmt,
+    topics,
+    writegate,
+)
 from juno.core.errors import FORMAT, LENGTH, Refused
 
 REL = "pitfalls.md"
@@ -68,9 +78,10 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     )
     with write.locked(cfg):
         current = gate.read(cfg, REL)
-        rows, preset, acked = current.splitlines(), write.preset(cfg), dupack.read(cfg, REL)
-        apart = dupcand.apart(rows, text, acked)
-        near = dupcand.find(rows, text, found, evidence, preset, skip=apart)
+        rows, preset, acked = mdscan.rows(current), write.preset(cfg), dupack.read(cfg, REL)
+        live = mdscan.live_rows(current)
+        apart = dupcand.apart(live, text, acked)
+        near = dupcand.find(live, text, found, evidence, preset, skip=apart)
         if near is not None:
             merged = pitfalldup.merge(
                 rows[near], text, found, evidence, seg.seg8, write.today(), write.preset(cfg)
@@ -78,12 +89,11 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             line = rows[near] = with_patterns(merged, guard, error)
             new = writegate.join(rows)
         elif apart:  # a line said to be another lesson is not replaced by its look-alike
-            near = max(i for i, row in enumerate(rows) if row.startswith("- ")) + 1
-            rows.insert(near, line)
+            near = itemblock.insert(rows, [line], flat=True)
             new = writegate.join(rows)
         else:
-            new, _ = writegate.add_item(current, line, write.preset(cfg), base="# Pitfalls\n\n")
-        written = dupcand.text_of(line if near is None else new.splitlines()[near])
+            new, _ = writegate.add_item(current, line, preset, base="# Pitfalls\n\n", flat=True)
+        written = dupcand.text_of(line if near is None else mdscan.rows(new)[near])
         if len(line) > topics.PITFALL_LINE_CHARS:
             raise Refused(
                 f"the pitfall line would have {len(line)} characters (at most "
@@ -93,7 +103,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         res = gate.commit(cfg, seg, "pitfall", REL, new, evidence)
     triggervet.report(vetted)
     code = gateio.report(res, "pitfall written to")
-    notice = dupnotice.line(REL, gate.read(cfg, REL).splitlines(), written, acked, preset)
+    notice = dupnotice.line(REL, mdscan.live_rows(gate.read(cfg, REL)), written, acked, preset)
     if notice:
         print(notice)
     return code

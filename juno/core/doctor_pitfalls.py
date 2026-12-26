@@ -2,7 +2,7 @@
 
 from collections.abc import Collection
 
-from juno.core import doctor_vault, patterns, pitfallfmt
+from juno.core import doctor_vault, mdscan, patterns, pitfallfmt
 from juno.core.dupcand import Pair
 
 Check = tuple[str, str, str]
@@ -11,7 +11,7 @@ Check = tuple[str, str, str]
 def pattern_problems(text: str) -> list[Check]:
     return [
         ("WARN", "pitfalls", f"pitfalls.md:{number}: {why}; the hooks skip it, correct the line")
-        for number, line in enumerate(text.splitlines(), 1)
+        for number, line in enumerate(mdscan.live_rows(text), 1)
         if pitfallfmt.parse(line) is not None and (why := patterns.line_problem(line))
     ]
 

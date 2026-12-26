@@ -6,7 +6,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import git, judgeio, repos, store, vaultview
-from juno.core import redact, stale, vaultfmt
+from juno.core import mdscan, redact, stale, vaultfmt
 from juno.core import stalefix as core
 
 FETCH_FRESH_DAYS = 7
@@ -219,11 +219,11 @@ def scan_file(
     age = (today - since).days
     if not drifted and not flagged and age <= days:
         return "fresh"
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     wanted = wanted or [*drifted, *missing]
-    found, skipped = core.candidate_lines(
-        lines, wanted, cfg.get_int("stale", "max_lines_per_file"), kind == "profile"
-    )
+    limit = cfg.get_int("stale", "max_lines_per_file")
+    live = mdscan.live_rows(text)
+    found, skipped = core.candidate_lines(live, wanted, limit, kind == "profile")
     safe = [c for c in found if redact.redact(c.text) == c.text]
     if not safe:
         return "no code anchor"
@@ -267,7 +267,7 @@ def checkable(cfg: config.Config, rel: str) -> bool:
         if any(here(name) for name, _ in stale.candidates(t, known, here))
     ]
     limit = cfg.get_int("stale", "max_lines_per_file")
-    found, _ = core.candidate_lines(text.splitlines(), tokens, limit, kind == "profile")
+    found, _ = core.candidate_lines(mdscan.live_rows(text), tokens, limit, kind == "profile")
     return any(redact.redact(c.text) == c.text for c in found)
 
 

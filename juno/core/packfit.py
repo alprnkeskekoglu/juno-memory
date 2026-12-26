@@ -4,7 +4,7 @@ current trim (positional; a ranked trim may keep other lines) and reads the sect
 import re
 from collections.abc import Iterable
 
-from juno.core import packs, vaultfmt
+from juno.core import mdscan, packs, vaultfmt
 from juno.core.inject import neutralize
 from juno.core.packs import Caps
 from juno.core.view import VaultView
@@ -14,7 +14,7 @@ HEADER_RE = re.compile(r"^\[[^\]\n]+ · [^\]\n]+\]$")
 
 def kept_lines(pack: str, section: str, rel: str) -> set[str]:
     prefix = f"[{section} · {rel}"
-    lines = pack.splitlines()
+    lines = mdscan.rows(pack)
     start = next((i for i, x in enumerate(lines) if x.startswith(prefix) and x.endswith("]")), None)
     if start is None:
         return set()
@@ -41,7 +41,7 @@ def cut_lines(view: VaultView, caps: Caps, repo: str, section: str) -> list[str]
     file order (the positional cut drops the oldest first)."""
     rel = f"projects/{repo}.md"
     items = [
-        x for x in vaultfmt.section(view.read(rel), section).splitlines() if x.startswith("- ")
+        x for x in mdscan.live_rows(vaultfmt.section(view.read(rel), section)) if x.startswith("- ")
     ]
     if not items:
         return []

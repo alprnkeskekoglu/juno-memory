@@ -1,7 +1,8 @@
 """What a file holds after one of its writes is undone (#124). Pure: `cmd/undo.py` gives it the rows
 of the write log for that file, oldest first, and writes the answer.
 
-An undo takes back the lines of its own write only, so later writes stay. Two cases need more:
+An undo takes back the lines of its own write only, where they stand by now (`core/undotrace`), so
+later writes stay. Two cases need more:
 - the write that took the last line took the file along. While it stands, an earlier write is
   undone in what that write left of the file (`left`: front matter and title), so the file comes
   back with its head; the later write can then still be undone, in the file as it is now.
@@ -12,10 +13,11 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from juno.core import writegate
+from juno.core import mdscan, undotrace, writegate
 
 Row = Mapping[str, Any]
-EMPTY = hashlib.sha256(b"").hexdigest()
+EMPTY = undotrace.EMPTY
+deletes = undotrace.deletes
 
 
 class Conflict(Exception):
@@ -24,10 +26,6 @@ class Conflict(Exception):
     def __init__(self, why: str, first: str = "") -> None:
         super().__init__(why)
         self.why, self.first = why, first
-
-
-def deletes(row: Row) -> bool:
-    return row.get("after") == EMPTY
 
 
 def net_effects(after: Sequence[Row]) -> list[Row]:
@@ -41,19 +39,26 @@ def net_effects(after: Sequence[Row]) -> list[Row]:
     ]
 
 
+def old_way(row: Row, text: str) -> bool:
+    """A row from before lines were cut at "\\n" only (`mdscan.rows`), and a text it matters for."""
+    return not row.get("cut") and writegate.odd(text)
+
+
 def text_before(row: Row, text: str) -> str | None:
     """The file before `row`, given the text the row left; None when that is not this text."""
     if hashlib.sha256(text.encode("utf-8")).hexdigest() != row.get("after"):
         return None
     if isinstance(row.get("before"), str):
         return str(row["before"])
-    lines = text.splitlines()
+    lines = writegate.split(text, old_way(row, text))
     for h in sorted(writegate.decode(row.get("hunks")), key=lambda x: x.start):
         # h.start counts in the old text, and everything before it is old again already.
         if lines[h.start : h.start + len(h.new)] != h.new:
             return None
         lines[h.start : h.start + len(h.new)] = h.old
-    return "\n".join(lines) + "\n" if lines else ""
+    end = "" if text and not text.endswith("\n") else "\n"
+    whole = "\n".join(lines) + end if lines else ""
+    return whole.removesuffix(str(row.get("open_end") or ""))
 
 
 def start_of_undone(rows: Sequence[Row], at: int) -> int | None:
@@ -83,15 +88,8 @@ def exact(rows: Sequence[Row], at: int, raw: str) -> str | None:
 
 def holds(text: str, head: str) -> bool:
     """Whether every line of `head` is still in `text`, in order."""
-    lines = iter(text.splitlines())
-    return all(any(x == y for y in lines) for x in head.splitlines() if x.strip())
-
-
-def blocker(mine: list[writegate.Hunk], created: bool, later: Sequence[Row]) -> Row | None:
-    for row in later:
-        if writegate.conflicts(mine, created, [writegate.decode(row.get("hunks"))]):
-            return row
-    return None
+    lines = iter(mdscan.rows(text))
+    return all(any(x == y for y in lines) for x in mdscan.rows(head) if x.strip())
 
 
 def first_id(row: Row) -> str:
@@ -105,8 +103,8 @@ def plan(rows: Sequence[Row], at: int, raw: str) -> str:
     whole = exact(rows, at, raw)
     if whole is not None:
         return whole
-    row, current = rows[at], raw.removeprefix("\ufeff")
-    mine = writegate.decode(row.get("hunks"))
+    row, current = rows[at], raw
+    mine = undotrace.effects(rows)[at]
     later = net_effects(rows[at + 1 :])
     if deletes(row) and raw:
         head = row.get("left")
@@ -114,15 +112,19 @@ def plan(rows: Sequence[Row], at: int, raw: str) -> str:
         back = bool(later) and later[0].get("verb") == "undo"
         if not (isinstance(head, str) and back and holds(current, head)):
             raise Conflict("was written again since; the old text would overwrite it")
-        mine = writegate.hunks(text_before(row, "") or "", head)
     elif not raw and later and deletes(later[-1]):
         head = later[-1].get("left")
         if not isinstance(head, str):
             raise Conflict("left the vault with a later write", first_id(later[-1]))
         current = head
-    if stop := blocker(mine, bool(row.get("created")), later):
+    places = undotrace.Trace(rows).places(at, len(rows))
+    again = later[0] if row.get("created") and later else None
+    if stop := again or undotrace.blocker(mine, places, later):
         raise Conflict("has a later write on the same lines", first_id(stop))
-    new = writegate.revert(current, mine)
+    new = writegate.revert(current, mine, [p.at for p in places], old_way(row, current))
     if new is None:
+        shared = undotrace.sharing(mine, later)
+        if shared:
+            raise Conflict("has a later write on the same lines", first_id(shared))
         raise Conflict("no longer holds the written lines")
     return new

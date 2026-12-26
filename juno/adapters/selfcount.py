@@ -3,7 +3,7 @@ segments that showed it, so a second card run after a resume or compact adds not
 
 from juno import config
 from juno.adapters import dupack, writelog
-from juno.core import dupcand, selfmodel, writegate
+from juno.core import dupcand, mdscan, selfmodel, writegate
 
 
 def counted(cfg: config.Config, sid: str, rel: str) -> frozenset[str]:
@@ -36,7 +36,7 @@ def record(
         counted=counted(cfg, sid, rel),
         apart=frozenset(
             dupcand.apart(
-                text.splitlines(), writegate.core_text(line), dupack.read(cfg, rel)
+                mdscan.live_rows(text), writegate.core_text(line), dupack.read(cfg, rel)
             ).values()
         ),
     )

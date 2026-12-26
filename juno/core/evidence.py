@@ -7,7 +7,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from juno.core import cmdseq, commandmask, doubt, fold, pitfallfmt, privacy
+from juno.core import cmdseq, commandmask, doubt, fold, mdscan, pitfallfmt, privacy
 from juno.core.doubt import disputes as disputes
 from juno.core.linekey import SOURCE_RE, key, source_start, statement
 from juno.core.redact import redact
@@ -54,7 +54,7 @@ def cited(line: str) -> str:
 
 def lines_of(text: str) -> dict[str, str]:
     """key -> line for every bullet of a file."""
-    return {key(x): x for x in text.splitlines() if x.startswith("- ") and statement(x)}
+    return {key(x): x for x in mdscan.live_rows(text) if x.startswith("- ") and statement(x)}
 
 
 def clean(text: str, prefixes: Sequence[str], home: str = "") -> str:

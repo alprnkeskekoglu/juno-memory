@@ -31,9 +31,16 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         for number, was in zip(numbers, args.was, strict=True):
             found, lines, _ = fix.locate(cfg, f"{rel}:{number}", was, forget=True)
         rel = found
-        heads = {consolidate.section_of(lines, n - 1) for n in numbers}
-        if len(heads) > 1:
+        if len({consolidate.section_of(lines, n - 1) for n in numbers}) > 1:
             raise Refused("the lines are not in the same section of the file", USAGE)
+        found_items = itemblock.Items(lines)
+        for n in numbers:
+            if found_items.comment(n - 1):
+                raise Refused(f"line {n} is in a comment; a merge takes live lines only", USAGE)
+            if found_items.names_more(n - 1):
+                raise Refused(f"line {n} names the lines below it; it stays", USAGE)
+        if len({tuple(u.lines[-1] for u in found_items.above(n - 1)) for n in numbers}) > 1:
+            raise Refused("the lines do not stand under the same heading or lead-in", USAGE)
         first = min(numbers) - 1
         gone = [lines[first]]
         original = gate.read(cfg, rel)
@@ -43,6 +50,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         for n in sorted(numbers, reverse=True):
             if n - 1 != first:  # with the lines that belong to it, as `forget` takes it
                 start, end = itemblock.span(lines, n - 1)
+                forget.check_rest(lines, start, end, [])
                 gone.insert(1, "\n".join(lines[start:end]))
                 del lines[start:end]
         # A merged line that says nothing (`Links: ...`) empties the file, as a forget would.
@@ -61,6 +69,10 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         forgotten.keep(cfg, seg, "merge-archive", kept, evidence, res.id, hidden=hidden)
         note = forget.left_note(cfg, rel)
     code = gateio.report(res, f"{len(numbers)} lines merged into one in")
+    below = [line for block in gone for line in block.split("\n")[1:]]
+    if below:
+        print("Juno: what belonged to the merged lines went to the archive with them:")
+        print("\n".join(f"  {x}" for x in below))
     if note:
         print(note)
     return code

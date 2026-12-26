@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from juno.core import stale, vaultfmt, writegate
+from juno.core import mdscan, stale, vaultfmt, writegate
 
 # The line's own date: a ` · YYYY-MM-DD` field, never a date written inside its text.
 LINE_DATE_RE = re.compile(r" · (20\d\d-\d\d-\d\d)(?= · |$)")
@@ -115,7 +115,7 @@ def unchecked(text: str, today: str, profile: Mapping[str, Any]) -> str:
     is kept. "" when the front matter has no such line."""
     fields, _ = vaultfmt.parse_frontmatter(text)
     old = past_day(fields, "verified", today)
-    days = line_days(text.splitlines(), today)
+    days = line_days(mdscan.rows(text), today)
     day = min(days, default="") or past_day(profile, "updated", today)
     day = day or past_day(fields, "valid_from", today) or old or today
     have = past_day(fields, "updated", today)

@@ -8,7 +8,7 @@ import re
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
-from juno.core import fold, inject
+from juno.core import fold, inject, mdscan
 
 ACTIVE_MAX = 12
 LEARN_PER_PASS = 3
@@ -85,7 +85,7 @@ def promoted_line(line: str, date: str) -> str:
 
 def parse(text: str) -> list[Pref]:
     found: list[Pref] = []
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(mdscan.live_rows(text), 1):
         match = LINE_RE.match(line)
         if match:
             found.append(

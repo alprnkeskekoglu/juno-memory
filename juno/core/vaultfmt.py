@@ -3,7 +3,7 @@ import unicodedata
 from bisect import bisect_right
 from dataclasses import dataclass
 
-from juno.core import fold
+from juno.core import fold, mdscan
 
 TOP_KINDS = {
     "protocol": "protocol",
@@ -272,24 +272,18 @@ def hidden_reason(relpath: str, text: str, retired: set[str] | None) -> str | No
 
 
 def fence_mask(lines: list[str]) -> list[bool]:
-    """True for every fence line and every line inside a fenced code block."""
-    mask: list[bool] = []
-    inside = False
-    for line in lines:
-        fence = bool(FENCE_RE.match(line))
-        if fence:
-            inside = not inside
-        mask.append(inside or fence)
-    return mask
+    """True for every line of a fenced code block, its marks included, and every line that is only
+    comment: neither is a heading or an item (`core/mdscan`)."""
+    return mdscan.scan(lines).dead
 
 
 def search_unfenced(pattern: re.Pattern[str], text: str, pos: int = 0) -> re.Match[str] | None:
-    """First match of a multiline `pattern` that does not start inside a fenced code block."""
-    lines = text.splitlines(keepends=True)
+    """First match of a multiline `pattern` that starts in no fenced code block or comment."""
+    lines = text.split("\n")
     mask = fence_mask(lines)
     starts = [0]
     for line in lines:
-        starts.append(starts[-1] + len(line))
+        starts.append(starts[-1] + len(line) + 1)
     for match in pattern.finditer(text, pos):
         row = bisect_right(starts, match.start()) - 1
         if not (mask[row] if row < len(mask) else False):
@@ -328,7 +322,7 @@ class RuleEntry:
 
 def rule_entries(text: str) -> list[RuleEntry]:
     found: list[RuleEntry] = []
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(mdscan.live_rows(text), 1):
         if not line.startswith("- "):
             continue
         match = RULE_LINE_RE.match(line)
@@ -426,7 +420,7 @@ def card_mentions(card: dict[str, object], kind: str, key: str) -> bool:
 
 def thread_lines(text: str, key: str, budget: int, limit: int) -> str:
     picked: list[str] = []
-    for line in text.splitlines():
+    for line in mdscan.live_rows(text):
         match = THREAD_RE.match(line.rstrip())
         if not match or len(picked) >= limit:
             continue

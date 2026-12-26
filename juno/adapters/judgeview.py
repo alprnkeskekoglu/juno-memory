@@ -7,7 +7,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import firesio, judgeio, noticeack, topicsio, usageio
-from juno.core import judge, judgereport, sessionkey
+from juno.core import judge, judgereport, mdscan, sessionkey
 
 NOTIFIED_FILE = "judge-notified"
 
@@ -55,7 +55,7 @@ def contradicted(cfg: config.Config) -> list[dict[str, Any]]:
         text = store.read_text(os.path.join(cfg.vault, *item.rel.split("/")))
         own = {linekey.key(x) for x in judgeio.lines_of(cfg, item)}
         line, wid, settled = 0, "", False
-        for number, raw in enumerate(text.splitlines(), 1):
+        for number, raw in enumerate(mdscan.live_rows(text), 1):
             k = linekey.key(raw) if raw.startswith("- ") else ""
             if not k or (own and k not in own):
                 continue

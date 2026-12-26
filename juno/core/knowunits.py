@@ -9,9 +9,8 @@ regions" name what follows as "## Forbidden regions" does."""
 
 import re
 from dataclasses import dataclass, field
-from itertools import accumulate
 
-from juno.core import fold, vaultfmt
+from juno.core import fold, mdscan
 
 BULLET_RE = re.compile(r"([-*+]|\d+[.)])\s+\S")
 HEADING_RE = re.compile(r"(#{1,6})\s+\S")
@@ -37,32 +36,12 @@ class Unit:
 
 
 def fences(lines: list[str]) -> list[bool]:
-    """`vaultfmt.fence_mask` for lines at any indent; a fence never closed fences nothing."""
-    bare = [x.strip() for x in lines]
-    mask = vaultfmt.fence_mask(bare)
-    marks = [i for i, x in enumerate(bare) if vaultfmt.FENCE_RE.match(x)]
-    if len(marks) % 2:
-        mask[marks[-1] :] = [False] * (len(mask) - marks[-1])
-    return mask
+    return mdscan.scan(lines).code
 
 
 def without_comments(lines: list[str]) -> list[str]:
-    """The lines without HTML comments: nobody wrote those to be shown. Fenced ones are code. One
-    pass: the hook has 3 s for a file of any size."""
-    text = "\n".join(lines)
-    if "<!--" not in text:
-        return lines
-    mask, starts = fences(lines), list(accumulate((len(x) + 1 for x in lines), initial=0))
-    out, at, row = [], 0, 0
-    while (start := text.find("<!--", at)) >= 0:
-        while starts[row + 1] <= start:
-            row += 1
-        end = start if mask[row] else text.find("-->", start + 4)
-        if end < 0:
-            break  # never closed
-        out.append(text[at:start] + ("<!--" if mask[row] else "\n" * text.count("\n", start, end)))
-        at = end + (4 if mask[row] else 3)
-    return "".join([*out, text[at:]]).split("\n")
+    """The lines without HTML comments: nobody wrote those to be shown."""
+    return mdscan.scan(lines).bare
 
 
 def label(line: str) -> bool:
@@ -80,6 +59,9 @@ class Reader:
         self.label = -1  # the last short line that names what follows
         self.head_row = -1  # the head of the open long table
         self.row = 0
+        self.lead = -1  # the bullet that ends in ":" and names the bullets level with it
+        self.loose = False  # a blank line stands between it and them, so more may follow
+        self.coded = False  # the line above is code
         self.blank = True
         self.titled = False
 
@@ -108,7 +90,7 @@ class Reader:
         return self.heads[-1][1] if self.heads else -1
 
     def heading(self, line: str, level: int) -> None:
-        self.bullets, self.intro, self.label = [], -1, -1
+        self.bullets, self.intro, self.label, self.lead = [], -1, -1, -1
         if level == 1 and not self.titled:
             self.titled = True
             if self.title is None or set(fold.slug(line).split("-")) <= self.title:
@@ -122,11 +104,24 @@ class Reader:
         last = self.last()
         if not self.bullets and last and last.kind == "text":
             self.intro = len(self.units) - 1
+        if last and last.kind == "bullet" and last.indent == indent and self.opens(last):
+            self.lead = len(self.units) - 1  # "- Never run these:" right above "- drop.sh"
+            self.loose = self.blank
+        elif (self.lead >= 0 and self.units[self.lead].indent > indent) or (
+            self.blank and not self.loose
+        ):
+            self.lead = -1
         while self.bullets and self.units[self.bullets[-1]].indent >= indent:
+            if self.bullets[-1] == self.lead:
+                break
             self.bullets.pop()
         above = self.intro if self.intro >= 0 else self.head()
         self.add("bullet", line, self.bullets[-1] if self.bullets else above, indent)
         self.bullets.append(len(self.units) - 1)
+
+    def opens(self, unit: Unit) -> bool:
+        """Whether its last line says that more follows; a line of code says nothing."""
+        return not self.coded and unit.lines[-1].endswith(":")
 
     def underlined(self, line: str) -> bool:
         """`Forbidden` over a line of dashes is a heading."""
@@ -173,7 +168,7 @@ class Reader:
         self.intro = -1
         # "Never do this:" and the paragraph after it are read together; so are a table and the
         # paragraph above it.
-        opens = last and last.kind != "head" and last.lines[-1].endswith(":")
+        opens = last and last.kind != "head" and self.opens(last)
         if last and last.kind == "text" and line[0] == "|" and not last.depth:
             opens = True
         above = self.head() if label(line) or self.label < 0 else self.label
@@ -204,18 +199,19 @@ def long_tables(lines: list[str], mask: list[bool]) -> dict[int, int]:
 
 def read(body: list[str], title: str = "") -> list[Unit]:
     """`title`: what the block says before the units; a `# ` heading that says more is kept."""
-    lines = without_comments(body)
-    mask, reader, shift = fences(lines), Reader(title), 0
+    found_in = mdscan.scan(body)
+    lines, mask, reader, shift = found_in.bare, found_in.code, Reader(title), 0
+    marks = {row for first, end in found_in.fences for row in (first, end - 1)}
     tables = long_tables(lines, mask)
     for i, raw in enumerate(lines):
         reader.row = i
         line, indent = raw.strip(), len(raw.expandtabs(4)) - len(raw.expandtabs(4).lstrip())
         if mask[i]:
-            if vaultfmt.FENCE_RE.match(line):
+            if i in marks:
                 shift = indent
             elif line:
                 reader.code(raw.expandtabs(4)[min(shift, indent) :].rstrip())
-            reader.blank = False
+            reader.blank, reader.coded = False, True
             continue
         if not line:
             reader.blank = True
@@ -238,7 +234,7 @@ def read(body: list[str], title: str = "") -> list[Unit]:
             reader.bullet(line, indent)
         else:
             reader.text(line, indent)
-        reader.blank = False
+        reader.blank = reader.coded = False
     return reader.units
 
 
@@ -247,8 +243,8 @@ def above(units: list[Unit], at: int) -> list[int]:
     found: list[int] = []
     while units[at].parent >= 0:
         at = units[at].parent
-        found.insert(0, at)
-    return found
+        found.append(at)
+    return found[::-1]
 
 
 def below(units: list[Unit], at: int) -> list[int]:
@@ -256,6 +252,30 @@ def below(units: list[Unit], at: int) -> list[int]:
     if units[at].kind == "head":
         return []
     found: list[int] = []
-    for child in units[at].children:
-        found += [child, *below(units, child)]
+    todo = units[at].children[::-1]
+    while todo:
+        found.append(child := todo.pop())
+        todo += units[child].children[::-1]
     return found
+
+
+def hangs(units: list[Unit], at: int) -> list[int]:
+    """The units that make no sense once this one is gone, in file order: what is nested in a
+    bullet, the list or table a paragraph introduces, the paragraph after "..:". A short line
+    that only names the paragraphs after it (`label`) is their heading, not a part of them."""
+    found: list[int] = []
+    todo = [at]
+    while todo:
+        unit = units[here := todo.pop()]
+        found.append(here)
+        todo += [c for c in unit.children[::-1] if leads(unit, units[c])]
+    return found[1:]
+
+
+def leads(unit: Unit, child: Unit) -> bool:
+    """Whether the child is a part of what the unit says. A bullet's always are."""
+    if unit.kind != "text":
+        return unit.kind == "bullet"
+    if child.kind == "bullet":
+        return unit.lines[-1][:1] != "|"  # a table introduces nothing
+    return unit.lines[-1].endswith(":") or child.lines[0][:1] == "|"

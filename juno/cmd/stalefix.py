@@ -16,7 +16,7 @@ from juno.adapters import checks, evidenceio, gate, judgeio, modelcall, stalerun
 from juno.adapters import env as envmod
 from juno.adapters import stalefix as adapter
 from juno.cmd import fix, forget, snapshot, write
-from juno.core import cardfmt, itemblock, knowunits, stale, stalerow, writegate
+from juno.core import cardfmt, itemblock, knowunits, mdscan, stale, stalerow, writegate
 from juno.core import stalefix as core
 from juno.core.errors import CONFLICT, Refused
 from juno.core.ledger import Segment
@@ -189,7 +189,7 @@ def commit_changes(
     texts = {c.text for c in scan.candidates}
     clean = True
     with write.locked(cfg, LOCK_SECONDS):
-        current = gate.read(cfg, scan.rel).splitlines()
+        current = mdscan.rows(gate.read(cfg, scan.rel))
         if any(c.line > len(current) or current[c.line - 1] != c.text for c in scan.candidates):
             row["skipped"].append({"file": scan.rel, "reason": "changed"})
             return
@@ -220,8 +220,12 @@ def commit_changes(
                 else:
                     more = lines[index + 1 : itemblock.span(lines, index)[1]]
                     # its own sentence goes with it; what the check did not find gone stays
-                    if any(x in texts or knowunits.BULLET_RE.match(x.strip()) for x in more):
+                    if itemblock.Items(lines).names_more(index) or any(
+                        x in texts or knowunits.BULLET_RE.match(x.strip()) for x in more
+                    ):
                         raise Refused("lines that were not found gone hang on this one", CONFLICT)
+                    start, end, _, stay = itemblock.take(lines, index)
+                    forget.check_rest(lines, start, end, stay)
                     res = forget.move(cfg, seg, rel, lines, index, proof, extra, run_cap=False)
             except (Refused, ValueError) as error:
                 reject(row, scan.rel, v.line, f"write refused: {error}")

@@ -11,7 +11,7 @@ from juno.adapters.learnkinds.base import (
     vault_text,
 )
 from juno.adapters.topicsio import preset_of
-from juno.core import dupcand, extract_place, guardreplay
+from juno.core import dupcand, extract_place, guardreplay, mdscan
 from juno.core.redact import redact
 from juno.core.textchecks import as_list
 
@@ -46,7 +46,7 @@ def instructions(ctx: Ctx) -> list[str]:
 
 
 def state(ctx: Ctx) -> str:
-    rows = vault_text(ctx.cfg, "pitfalls.md").splitlines()
+    rows = mdscan.live_rows(vault_text(ctx.cfg, "pitfalls.md"))
     lines = [dupcand.prompt_line(name, rows[i]) for name, i in shown_ids(ctx, rows).items()]
     listed = redact("\n".join(lines)) or "-"
     return "Existing pitfall lines ([id], those closest to this segment first):\n" + listed
@@ -72,7 +72,7 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
         ctx.digest or "",
         ctx.seg.seg8,
         today(),
-        shown_ids(ctx, old.splitlines()),
+        shown_ids(ctx, mdscan.live_rows(old)),
         dupack.read(ctx.cfg, "pitfalls.md"),
         patternrun.quietly,
         lambda raw: guardreplay.proposed(raw, [c for c, _ in ctx.failures], patternrun.quietly),

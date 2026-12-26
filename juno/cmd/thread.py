@@ -8,7 +8,7 @@ from juno import config
 from juno.adapters import gate, ledgerio, queues, store
 from juno.cmd import fix, gateio, write
 from juno.cmd.write import Refused
-from juno.core import extract, fold, threadscan, writegate
+from juno.core import extract, fold, itemblock, mdscan, threadscan, writegate
 from juno.core.errors import CAP, FORMAT, LENGTH, PATH, USAGE
 from juno.core.vaultfmt import THREAD_RE
 
@@ -54,7 +54,7 @@ def threads_path(cfg: config.Config) -> str:
 
 
 def thread_lines(text: str) -> list[str]:
-    return [line.rstrip() for line in text.splitlines() if THREAD_RE.match(line.rstrip())]
+    return [line.rstrip() for line in mdscan.live_rows(text) if THREAD_RE.match(line.rstrip())]
 
 
 def tags_of(line: str) -> list[str]:
@@ -81,13 +81,13 @@ def do_add(cfg: config.Config, args: argparse.Namespace) -> int:
     line = f"- [{', '.join(tags)}] {text} · since {write.today()}"
     with write.locked(cfg):
         current = store.read_text(path)
-        lines = current.splitlines()
-        open_lines = [x for x in lines if x.startswith("- ")]
+        lines, live = mdscan.rows(current), mdscan.live_rows(current)
+        open_lines = [x for x in live if x.startswith("- ")]
         preset = write.preset(cfg)
         if fold.fold(text, preset) in fold.fold("\n".join(open_lines), preset):
             print("Juno: thread already open")
             return 0
-        near = threadscan.near_index(lines, tags, text, preset)
+        near = threadscan.near_index(live, tags, text, preset)
         if near is not None:
             line = threadscan.reword(lines[near], text)
             if line == lines[near].rstrip():
@@ -140,19 +140,22 @@ def do_pending(cfg: config.Config, args: argparse.Namespace) -> int:
     return 0
 
 
-def remove_lines(cfg: config.Config, path: str, items: list[queues.Item]) -> set[str]:
+def remove_lines(cfg: config.Config, path: str, items: list[queues.Item]) -> dict[str, list[str]]:
+    """The ids of the threads that were there -> the lines below each that went with it."""
     wanted = {str(i["id"]): str(i.get("line") or "") for i in items}
-    kept: list[str] = []
-    closed: set[str] = set()
-    for line in store.read_text(path).splitlines():
+    text = store.read_text(path)
+    kept = mdscan.rows(text)
+    live, found = mdscan.live_rows(text), itemblock.Items(kept)
+    closed: dict[str, list[str]] = {}
+    for at, line in reversed(list(enumerate(live))):
         hit = next(
             (cid for cid, want in wanted.items() if cid not in closed and line.rstrip() == want),
             None,
         )
         if hit:
-            closed.add(hit)
-        else:
-            kept.append(line)
+            end = found.span(at)[1]
+            closed[hit] = kept[at + 1 : end]
+            del kept[at:end]
     if closed:
         store.backup(cfg, path)
         store.write_text(path, "\n".join(kept) + "\n")
@@ -169,14 +172,16 @@ def close_line(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         rel, lines, index = fix.locate(cfg, f"threads.md:{args.line}", args.was, forget=False)
         gone = lines[index]
-        if not THREAD_RE.match(gone.rstrip()):
+        if not THREAD_RE.match(gone.rstrip()) or itemblock.Items(lines).comment(index):
             raise Refused(f"line {args.line} of threads.md is not a thread line", FORMAT)
-        del lines[index]
+        end = itemblock.span(lines, index)[1]
+        below = lines[index + 1 : end]
+        del lines[index:end]
         res = gate.commit(
             cfg, seg, "thread-close", rel, writegate.join(lines), evidence, run_cap=False
         )
     ledgerio.record(cfg, seg, {"ev": "thread_closed", "count": 1, "id": res.id})
-    print(f"Juno: thread closed: {gone}")
+    print("\n".join([f"Juno: thread closed: {gone}", *below]))
     with queues.locked(cfg, queues.THREADS):
         queue = queues.read(cfg, queues.THREADS)
         settled = [
@@ -213,6 +218,7 @@ def do_close(cfg: config.Config, args: argparse.Namespace) -> int:
     for item in items:
         if item["id"] in closed:
             print(f"Juno: thread {item['id']} closed: {item.get('line')}")
+            print("\n".join(closed[item["id"]]), end="\n" if closed[item["id"]] else "")
         else:
             print(f"Juno: thread {item['id']} was no longer in threads.md: {item.get('line')}")
     return 0
