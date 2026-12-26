@@ -9,6 +9,7 @@ from typing import Any
 
 from juno.adapters import learnio
 from juno.core import doctor_dups, doctor_vault, dupcand, pitfalldup, selfmodel, writegate
+from juno.core.redact import redact
 from tests.support import REPO
 from tests.support.cardcase import CardCase
 from tests.support.dupscore import Score, score
@@ -223,6 +224,10 @@ class Normalise(unittest.TestCase):
         self.assertNotEqual(
             dupcand.normalised("no matches found: x"), dupcand.normalised("command not found: x")
         )
+
+    def test_redaction_leaves_the_ids_whole(self) -> None:
+        for name in ("p123456", "s000000", "p1a2b3c"):
+            self.assertEqual(redact(f"- [{name}] One"), f"- [{name}] One")
 
     def test_results_and_bare_system_messages_are_not_an_error_in_common(self) -> None:
         for evidence in (

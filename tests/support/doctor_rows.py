@@ -178,6 +178,11 @@ def same_error_pitfalls(case: WriteCase) -> None:
     case.put("pitfalls.md", line.format(GLOB_A, "grep", "txt") + line.format(GLOB_B, "star", "md"))
 
 
+def twin_text_pitfalls(case: WriteCase) -> None:
+    line = "- {} of the shop export · triggers: export · evidence; segment a · 2026-11-01\n"
+    case.put("pitfalls.md", line.format(GLOB_A) + line.format(GLOB_A + " twice"))
+
+
 def pair_argv(flag: str, *more: str) -> tuple[str, ...]:
     was = ("--was", GLOB_A, "--was", GLOB_B)
     return ("fix", flag, "pitfalls.md:1,2", *was, "--evidence", QUOTE, *more)
@@ -208,6 +213,17 @@ EXTRA_ROWS = (
         "juno fix --distinct",
         pair_argv("--distinct"),
         same_error_pitfalls,
+    ),
+    Row(
+        "near duplicate distinct",
+        "juno fix --distinct",
+        "pitfalls",
+        "near-duplicate pair",
+        (
+            *("fix", "--distinct", "pitfalls.md:1,2", "--was", GLOB_A, "--was", GLOB_A),
+            *("--evidence", QUOTE),
+        ),
+        twin_text_pitfalls,
     ),
     Row(
         "skill listing",
