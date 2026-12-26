@@ -130,27 +130,37 @@ def reverses(old: str, new: str, preset: str, stopwords: Collection[str]) -> boo
 
 
 def find(
-    entries: list[RuleEntry], rule: str, preset: str, stopwords: Collection[str], skip: int = 0
+    entries: list[RuleEntry],
+    rule: str,
+    preset: str,
+    stopwords: Collection[str],
+    skip: int = 0,
+    distinct: bool = False,
 ) -> Near | None:
-    """The first rule of the file that `rule` restates; `skip` (a rule number) is left out."""
+    """The first rule of the file that `rule` restates; `skip` (a rule number) is left out.
+    `distinct`: only one that it reverses, since those two cannot both hold."""
     for index, entry in enumerate(entries, 1):
         if index != skip and entry.text and same_rule(entry.text, rule, preset, stopwords):
             emphasis = emphasis_only(entry.text, rule, preset)
-            return Near(index, entry, emphasis, flipped(entry.text, rule))
+            near = Near(index, entry, emphasis, flipped(entry.text, rule))
+            if near.reverses or not distinct:
+                return near
     return None
 
 
-def refusal(scope: str, relpath: str, near: Near, rule: str) -> NearDuplicate:
+def refusal(scope: str, relpath: str, near: Near, rule: str, skip: int = 0) -> NearDuplicate:
+    """`skip`: the number of the rule that `rule` was to replace, with `rule change`."""
     n = near.index
+    first = f"remove rule {skip} with `juno rule remove` and " if skip else ""
     anyway = (
-        f"; if both rules hold, run `juno rule add --distinct --scope {scope} --quote "
+        f"; if both rules hold, {first}run `juno rule add --distinct --scope {scope} --quote "
         f'"<your words>" {shlex.quote(rule)}`'
     )
     if near.reverses:
         return NearDuplicate(
             f"the new rule reverses rule {n} of {relpath} (line {near.entry.number}): "
             f'"{near.entry.text}"; to replace it, run `juno rule change --scope {scope} --quote '
-            f'"<your words>" {n} "<new text>"`{anyway}',
+            f'"<your words>" {n} {shlex.quote(rule)}`',
             near,
         )
     message = (

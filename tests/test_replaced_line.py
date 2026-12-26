@@ -6,10 +6,11 @@ import time
 import unittest
 from typing import Any
 
-from juno.adapters import forgotten, queues, writelog
+from juno.adapters import forgotten, guardio, queues, writelog
 from juno.cmd import job
 from juno.core import migrate, userglossary
 from tests.support.cardcase import card, with_extract
+from tests.support.guardcase import activate, pitfall
 from tests.test_empty_files import QUOTE, Base
 from tests.test_extract import ExtractCase
 from tests.test_import_memory import Base as ImportBase
@@ -132,6 +133,25 @@ class Verbs(Base):
         self.ok(*FILES["pitfall"][1], WHY)
         rows = bullets(self.get("pitfalls.md"))
         self.assertEqual((len(rows), rows[0]), (2, row))
+
+    def test_an_accepted_guard_ends_with_its_text_and_the_old_lines_are_archived(self) -> None:
+        self.put("pitfalls.md", f"# Pitfalls\n\n{pitfall(READS)}\n")
+        name = activate(self.cfg, READS)
+        out = self.ok(*FILES["pitfall"][1], WHY)  # a line of its own: the acceptance stands
+        self.assertNotIn("no longer active", out)
+        self.assertEqual(guardio.load(self.cfg)[name]["status"], "active")
+        self.assertFalse(self.there(MONTH))
+        before, old = self.raw("pitfalls.md"), bullets(self.get("pitfalls.md"))
+        was = ("--was", READS, "--was", WHY)
+        out = self.ok("fix", "--merge", "pitfalls.md:3,4", *was, "--evidence", QUOTE, pitfall(WHY))
+        self.assertIn(f"the guard of {name} is no longer active", out)
+        for row in old:
+            self.assertIn(row, self.get(MONTH))
+        out = self.ok("undo", self.wid(out))
+        self.assertIn("is active again", out)
+        self.assertEqual(self.raw("pitfalls.md"), before)
+        self.assertEqual(guardio.load(self.cfg)[name]["status"], "active")
+        self.assertEqual(bullets(self.get(MONTH)), [])
 
     def test_consolidate_and_doctor_offer_no_command_that_loses_a_word(self) -> None:
         shape = "- {} · triggers: ledger-export · {}e; segment abcd1234 · 2026-01-01"
