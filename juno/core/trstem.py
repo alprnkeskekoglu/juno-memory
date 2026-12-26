@@ -1,3 +1,5 @@
+import re
+
 from juno.core import fold
 
 DOTLESS_I = "\N{LATIN SMALL LETTER DOTLESS I}"
@@ -9,12 +11,19 @@ NORM = str.maketrans("ıüöşçğ", "iuoscg")
 VOWELS = "aeiou"
 NO_CLUSTER_END = "aeioubcdgkp"
 SOFTEN_BACK = {"b": "p", "d": "t", "g": "k"}
+# "-daki" is one ending (what is in the ...), so `dosyalardaki` still has a strip left for "-lar".
 SUFFIXES = (
+    "ndaki", "ndeki", "daki", "deki", "taki", "teki",
     "nin", "nun", "den", "dan", "ten", "tan",
     "ler", "lar", "si", "su", "de", "da", "te", "ta",
     "ye", "ya", "yi", "yu", "ni", "nu", "ne", "na", "in", "un",
     "e", "a", "i", "u",
 )  # fmt: skip
+KI_RE = re.compile(r"[dt][ae]ki$")
+# "-iyor" with its person and past endings: `yaziliyor`, `cokuyordu`, `tutuyoruz`.
+PROGRESSIVE_RE = re.compile(
+    r"[iu]yor(?:um|sun|uz|sunuz|lar)?(?:(?:d[iu]|m[iu]s)(?:m|n|k|n[iu]z|lar|um|sun|uz)?)?$"
+)
 
 
 def norm(word: str) -> str:
@@ -31,11 +40,23 @@ def strip_chain(word: str) -> list[tuple[str, str]]:
         for end, _last in layer:
             for suf in SUFFIXES:
                 cut = end - len(suf)
+                if suf == "i" and KI_RE.search(shape[:end]):
+                    continue  # the `i` of "-daki" is no ending of its own
                 if cut >= STEM_MIN and shape[:end].endswith(suf):
                     nxt.append((cut, suf))
         out += [(word[:cut], suf) for cut, suf in nxt]
         layer = nxt
     return out
+
+
+def verb_stems(word: str) -> list[tuple[str, str]]:
+    """The verb under "-iyor", without and with the vowel before "yor": it belongs to the ending
+    in `cok-uyor` and to the verb in `oku-yor`."""
+    match = PROGRESSIVE_RE.search(norm(word))
+    if not match:
+        return []
+    cuts = (match.start(), match.start() + 1)
+    return [(word[:cut], "yor") for cut in cuts if cut >= STEM_MIN]
 
 
 def variants(stem: str, suffix: str, preset: str) -> list[str]:
@@ -70,7 +91,7 @@ def candidates(word: str, preset: str = "none") -> list[str]:
     if not word.isalpha():
         return []
     out: dict[str, None] = {}
-    for stem, suffix in strip_chain(word):
+    for stem, suffix in verb_stems(word) + strip_chain(word):
         for cand in variants(stem, suffix, preset):
             if len(cand) >= STEM_MIN and cand != word:
                 out[cand] = None
