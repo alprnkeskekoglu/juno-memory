@@ -196,7 +196,6 @@ class Metric(unittest.TestCase):
         self.assertEqual(out["estimate"]["on"]["fail_rate"], 5.0)  # 5 of 100 calls
         self.assertEqual(out["estimate"]["off"]["fail_rate"], 20.0)  # 16 of 80 calls
         self.assertEqual(out["difference"], -15.0)
-        self.assertEqual(out["interval"], [-15.0, -15.0])  # every session has its side's rate
         self.assertEqual(out["estimate"]["off"]["failure_repeats"], 3.0)
         self.assertEqual(out["estimate"]["on"]["user_corrections"], 0.5)
         self.assertEqual(out["estimate"]["on"]["injected_chars"], 600.0)
@@ -213,9 +212,36 @@ class Metric(unittest.TestCase):
             sides = out["estimate"]
             self.assertEqual(out["difference"], sides["on"][code] - sides["off"][code], code)
 
+    def steady(self, sessions: int) -> dict[str, dict[str, Any]]:
+        """Every session has its side's rate: 5 on the on side, 20 on the off side."""
+        rows = {f"n{i}": unit("on", 40, 2) for i in range(sessions)}
+        return rows | {f"f{i}": unit("off", 50, 10) for i in range(sessions)}
+
     def test_no_conclusion_below_min_n_and_a_verdict_above_it(self) -> None:
-        self.assertIn("no conclusion", " ".join(effectmetrics.lines(self.outcome(), 3)))
-        self.assertIn("excludes zero", " ".join(effectmetrics.lines(self.outcome(), 2)))
+        out = effectmetrics.effect("fail_rate", "a", {"rows": self.steady(12)})
+        self.assertEqual(out["interval"], [-15.0, -15.0])
+        self.assertIn("min_n is 13", " ".join(effectmetrics.lines(out, 13)))
+        self.assertIn("excludes zero", " ".join(effectmetrics.lines(out, 12)))
+
+    def test_a_handful_of_sessions_has_no_interval_whatever_min_n_says(self) -> None:
+        for sessions in (1, 9):
+            out = effectmetrics.effect("fail_rate", "a", {"rows": self.steady(sessions)})
+            text = " ".join(effectmetrics.lines(out, 1))
+            self.assertIsNone(out["interval"])
+            self.assertEqual(out["side_intervals"], {"on": None, "off": None})
+            self.assertIn("an interval needs 10 sessions per side", text)
+            self.assertNotIn("zero", text)
+        out = effectmetrics.effect("fail_rate", "a", {"rows": self.steady(10)})
+        self.assertIsNotNone(out["interval"])
+
+    def test_sessions_with_a_recall_of_the_withheld_kind_are_left_out_on_both_sides(self) -> None:
+        rows = self.steady(12)
+        rows |= {"r1": unit("off", 50, 50, recalled=True), "r2": unit("on", 50, 50, recalled=True)}
+        out = effectmetrics.effect("fail_rate", "a", {"rows": rows})
+        self.assertEqual(out["n"], {"on": 12, "off": 12})
+        self.assertEqual(out["difference"], -15.0)
+        text = " ".join(effectmetrics.lines(out, 12))
+        self.assertIn("showed the withheld kind: on 1 sessions, off 1", text)
 
     def test_an_empty_arm_reports_without_failing(self) -> None:
         out = armmetrics.METRICS["fail_rate"]("a", {"rows": {}})

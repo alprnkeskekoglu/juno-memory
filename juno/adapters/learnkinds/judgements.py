@@ -3,7 +3,7 @@
 
 from typing import Any
 
-from juno.adapters import evidenceio, judgeio
+from juno.adapters import evidenceio, judgeio, store
 from juno.adapters.learnkinds.base import Ctx, status_of
 from juno.core import judge, redact
 
@@ -44,10 +44,14 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     answers = raw if isinstance(raw, dict) else {}
     ids = {judge.short_id(item.name): item.name for item, _ in asked}
     good = {ids[k]: v for k, v in answers.items() if k in ids and v in judge.VERDICTS}
-    stored = judgeio.record(ctx.cfg, ctx.seg.sid, seen, good, ctx.now)
-    for item in seen:
-        if good.get(item.name) == judge.CONTRADICTED:
-            evidenceio.disputed(ctx.cfg, item.rel, judgeio.lines_of(ctx.cfg, item))
+    stored = judgeio.record(ctx.cfg, ctx.seg.sid, seen, good, ctx.now, set(ids.values()))
+    try:
+        for item in seen:
+            if good.get(item.name) == judge.CONTRADICTED:
+                lines = judgeio.lines_of(ctx.cfg, item, ctx.seg.sid)
+                evidenceio.disputed(ctx.cfg, item.rel, lines)
+    except (OSError, TimeoutError) as exc:
+        store.log_error(ctx.cfg, "evidence.disputed", exc)
     if not asked:
         return
     chars = len(judge.INSTRUCTION) + len(judge.HEAD) + sum(len(line) + 1 for _, line in asked)

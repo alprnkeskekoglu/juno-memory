@@ -41,6 +41,7 @@ def counters(cfg: config.Config, sid: str, name: str) -> dict[str, Any]:
     """`whole`: the session began while the arm ran, so all of it is on one side."""
     path = ledgerio.ledger_path(cfg, sid)
     calls = chars = 0
+    recalled: set[str] = set()
     failures: Counter[tuple[str, str]] = Counter()
     for line in ((fs.read_bytes(path) if path else None) or b"").splitlines():
         try:
@@ -55,7 +56,10 @@ def counters(cfg: config.Config, sid: str, name: str) -> dict[str, Any]:
             failures[(str(rec.get("tool")), str(rec.get("class")))] += 1
         elif kind == "inject":
             chars += int(rec.get("chars") or 0)
-    prefix = itemgate.HELD.get(armsio.feature_of(cfg, name), "")
+        elif kind == "recall":
+            recalled.update(str(k) for k in rec.get("kinds") or [])
+    feature = armsio.feature_of(cfg, name)
+    prefix = itemgate.HELD.get(feature, "")
     shown, withheld = fired(cfg).get(sid, (set(), set()))
     began = ledgerio.first_start(cfg, sid) or {}
     return {
@@ -64,6 +68,7 @@ def counters(cfg: config.Config, sid: str, name: str) -> dict[str, Any]:
         "fails": failures.total(),
         "repeats": failures.total() - len(failures),
         "chars": chars,
+        "recalled": feature in recalled,
         "shown": sum(n.startswith(prefix) for n in shown),
         "withheld": sum(n.startswith(prefix) for n in withheld),
     }

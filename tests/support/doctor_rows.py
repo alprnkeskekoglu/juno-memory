@@ -242,7 +242,44 @@ def pair_argv(flag: str, *more: str) -> tuple[str, ...]:
     return ("fix", flag, "pitfalls.md:1,2", *was, "--evidence", QUOTE, *more)
 
 
+def contradicted_pitfall(case: WriteCase) -> None:
+    """A lesson a session contradicted: the stale fixer does not read pitfalls.md."""
+    import time
+
+    from juno.adapters import evidenceio, judgeio
+    from juno.core import evidence, judge, linekey, topics
+
+    line = f"- {PITFALL_TEXT} · triggers: --force-with-lease · {PITFALL_TAIL}"
+    case.put("pitfalls.md", f"# Pitfalls\n\n{line}\n")
+    name = topics.pitfall_name(PITFALL_TEXT)
+    item = judgeio.items(case.cfg, [name])[name]
+    sid = "0000abcd-0000-4000-8000-000000000000"
+    judgeio.record(case.cfg, sid, [item], {name: judge.CONTRADICTED}, time.time() - 60)
+    mark = {"id": "w-1234abcd", "rel": item.rel, "reasons": [evidence.CONTRADICTED], "t": 1.0}
+    spot = evidenceio.spot(item.rel, linekey.key(line))
+    evidenceio.save(case.cfg, evidenceio.DOUBTS_FILE, "lines", {spot: mark})
+
+
 EXTRA_ROWS = (
+    Row(
+        "contradicted pitfall wrong",
+        "juno fix {}",
+        "injected items",
+        "correct it with `juno fix pitfalls.md:3`",
+        (
+            *("fix", "pitfalls.md:3", "--was", PITFALL_TEXT, "--evidence", QUOTE),
+            f"Never use the lease flag · triggers: --force-with-lease · {PITFALL_TAIL}",
+        ),
+        contradicted_pitfall,
+    ),
+    Row(
+        "contradicted pitfall right",
+        "juno evidence {}",
+        "injected items",
+        "`juno evidence w-1234abcd --confirm",
+        ("evidence", "w-1234abcd", "--confirm", "--evidence", QUOTE),
+        contradicted_pitfall,
+    ),
     Row(
         "possible duplicates list",
         "juno consolidate",

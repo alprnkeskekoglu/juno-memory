@@ -162,6 +162,17 @@ def general(cfg: config.Config, sid: object, text: str) -> str:
     return ""
 
 
+def note_recall(cfg: config.Config, sid: object, text: str) -> None:
+    """The user asked about past work, and the answer holds lines of a kind an arm may withhold.
+    It is given on both sides: the session leaves the comparison instead (`core/effectmetrics`)."""
+    if not text or not isinstance(sid, str) or not armsio.running(cfg):
+        return
+    kinds = {"pitfalls": f"- {topics.PITFALLS_FILE} ", "knowledge": "- knowledge/"}
+    seen = [k for k, head in kinds.items() if text.startswith(head) or f"\n{head}" in text]
+    if seen:
+        ledgerio.append(cfg, sid, {"ev": "recall", "kinds": seen})
+
+
 def note_shown(cfg: config.Config, sid: object, text: str) -> None:
     """What a hook injected, for the measurements: its size while an arm runs (`injected_chars`)
     and the doubtful lines in it."""

@@ -1,5 +1,6 @@
 """What the judge knows now, for the weekly report, doctor and `juno judge` (#125). Reads only."""
 
+import os
 from collections import Counter
 from collections.abc import Sequence
 from typing import Any
@@ -38,9 +39,37 @@ def state(cfg: config.Config, loud: dict[str, str]) -> dict[str, Any]:
         "muted": [{**r, "text": str(r.get("text"))[:80]} for _, r in sorted(live(cfg, muted))],
         "due": due,
         "topics": topics,
-        "contradicted": sorted(judgeio.contradicted_files(cfg)),
+        "contradicted": contradicted(cfg),
         "precision": judge.precision_line(judgeio.labels(cfg)),
     }
+
+
+def contradicted(cfg: config.Config) -> list[dict[str, Any]]:
+    """What a session contradicted and nobody settled since: for the stale fixer (`fixer`) or,
+    where that has nothing to check against, for the user."""
+    from juno.adapters import evidenceio, stalefix, store  # late: a hook loads this module
+    from juno.core import evidence, linekey
+
+    marks, rows = evidenceio.doubts(cfg), []
+    for item, since in judgeio.flagged(cfg):
+        text = store.read_text(os.path.join(cfg.vault, *item.rel.split("/")))
+        own = {linekey.key(x) for x in judgeio.lines_of(cfg, item)}
+        line, wid, settled = 0, "", False
+        for number, raw in enumerate(text.splitlines(), 1):
+            k = linekey.key(raw) if raw.startswith("- ") else ""
+            if not k or (own and k not in own):
+                continue
+            entry = marks.get(evidenceio.spot(item.rel, k)) or {}
+            doubted = evidence.CONTRADICTED in evidenceio.reasons_of(marks, item.rel, k)
+            if (own or doubted) and not line:
+                line, wid = number, str(entry.get("id") or "") if doubted else ""
+            settled = settled or float(entry.get("confirmed") or 0) >= since
+        if not settled:
+            fixer = stalefix.checkable(cfg, item.rel)
+            rows.append(
+                {"rel": item.rel, "text": item.text[:80], "line": line, "id": wid, "fixer": fixer}
+            )
+    return rows
 
 
 def live(cfg: config.Config, muted: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:

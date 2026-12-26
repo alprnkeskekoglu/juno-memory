@@ -11,6 +11,7 @@ stand in for the file, as before.
 A `summary:` still wins over the lines: a person wrote it to be shown in their place."""
 
 from collections.abc import Collection, Mapping
+from typing import NamedTuple
 
 from juno.core import fold, linekey, trigshape, vaultfmt
 from juno.core.inject import neutralize
@@ -20,6 +21,11 @@ from juno.core.view import VaultView
 SUMMARY_LINES = 2
 BLOCK_CHARS = 2000
 HEAD_CHARS = 400  # the title line and the last one
+
+
+class Block(NamedTuple):
+    text: str
+    lines: list[str]  # the `linekey.key` of every vault line it shows; none under a `summary:`
 
 
 def shown_line(line: str, marks: Mapping[str, str] | None) -> str:
@@ -56,10 +62,12 @@ def picked(
     relpath: str,
     room: int,
     marks: Mapping[str, str] | None,
-) -> list[str]:
+) -> tuple[list[str], list[int]]:
+    """What the block says after its title, and the indices of the lines it shows."""
     ranked = matching(lines, found)
     if not ranked:
-        return [shown_line(x, marks) for x in lines[:SUMMARY_LINES]]
+        first = list(range(len(lines)))[:SUMMARY_LINES]
+        return [shown_line(lines[i], marks) for i in first], first
     shown: dict[int, str] = {}
     used = 0
     for i in ranked:
@@ -70,7 +78,37 @@ def picked(
         used += len(text) + 1
     left = len(lines) - len(shown)
     more = [f"({left} more lines in {relpath})"] if left else []
-    return [shown[i] for i in sorted(shown)] + more
+    return [shown[i] for i in sorted(shown)] + more, sorted(shown)
+
+
+def block(
+    view: VaultView,
+    relpath: str,
+    found: Collection[str] = (),
+    marks: Mapping[str, str] | None = None,
+    *,
+    budget: int = BLOCK_CHARS * 2,
+) -> Block:
+    """`found`: the triggers that matched the call; `marks`: line key (`core/linekey`) -> the
+    suffix of a doubtful line; `budget`: the characters the hook has left."""
+    text = view.read(relpath)
+    if view.hidden(relpath, text):
+        return Block("", [])
+    fields, body = vaultfmt.parse_frontmatter(text)
+    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
+    title = str(fields.get("title") or "").strip()
+    if not title:
+        title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), "")
+    title = title or relpath.rsplit("/", 1)[-1][:-3]
+    summary = fields.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        said, shown = [neutralize(short(summary))], []
+    else:
+        body_lines = [ln for ln in lines if not ln.startswith(("#", "Links:"))]
+        said, at = picked(body_lines, found, relpath, budget - HEAD_CHARS, marks)
+        shown = [linekey.key(body_lines[i]) for i in at]
+    head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
+    return Block("\n".join([head, *said]), shown)
 
 
 def knowledge_block(
@@ -81,22 +119,4 @@ def knowledge_block(
     *,
     budget: int = BLOCK_CHARS * 2,
 ) -> str:
-    """`found`: the triggers that matched the call; `marks`: line key (`core/linekey`) -> the
-    suffix of a doubtful line; `budget`: the characters the hook has left."""
-    text = view.read(relpath)
-    if view.hidden(relpath, text):
-        return ""
-    fields, body = vaultfmt.parse_frontmatter(text)
-    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
-    title = str(fields.get("title") or "").strip()
-    if not title:
-        title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), "")
-    title = title or relpath.rsplit("/", 1)[-1][:-3]
-    summary = fields.get("summary")
-    if isinstance(summary, str) and summary.strip():
-        said = [neutralize(short(summary))]
-    else:
-        body_lines = [ln for ln in lines if not ln.startswith(("#", "Links:"))]
-        said = picked(body_lines, found, relpath, budget - HEAD_CHARS, marks)
-    head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
-    return "\n".join([head, *said])
+    return block(view, relpath, found, marks, budget=budget).text

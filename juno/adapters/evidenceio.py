@@ -425,7 +425,7 @@ def typed_after(cfg: config.Config, sid: str) -> dict[str, list[str]]:
 
 def disputed(cfg: config.Config, rel: str, shown: Collection[str]) -> None:
     """The session-end judge saw these injected lines of `rel` contradicted (#125)."""
-    if not cfg.get_bool("evidence", "store"):
+    if not shown or not cfg.get_bool("evidence", "store"):
         return
     with locked(cfg):
         rows = writes(cfg)

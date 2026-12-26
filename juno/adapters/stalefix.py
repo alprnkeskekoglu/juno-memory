@@ -247,6 +247,30 @@ def scan_file(
     )
 
 
+def checkable(cfg: config.Config, rel: str) -> bool:
+    """Whether a run can check a line of the file at all: `scan_file` without asking git."""
+    if not rel.startswith(tuple(f"{d}/" for d, _ in stale.SCAN_DIRS)):
+        return False  # pitfalls.md is not scanned: a lesson names a command, not a place in code
+    kind = next(k for d, k in stale.SCAN_DIRS if rel.startswith(f"{d}/"))
+    text = store.read_text(os.path.join(cfg.vault, *rel.split("/")))
+    if vaultfmt.hidden_reason(rel, text, vaultview.read_retired(cfg.state)) is not None:
+        return False
+    fields, body = vaultfmt.parse_frontmatter(text)
+    known = stale.file_repos(kind, fields, os.path.basename(rel))
+
+    def here(name: str) -> bool:
+        return repos.repo_dir(cfg, name) is not None
+
+    tokens = [
+        t
+        for t in stale.path_tokens(stale.without_decisions(body) if kind == "profile" else body)
+        if any(here(name) for name, _ in stale.candidates(t, known, here))
+    ]
+    limit = cfg.get_int("stale", "max_lines_per_file")
+    found, _ = core.candidate_lines(text.splitlines(), tokens, limit, kind == "profile")
+    return any(redact.redact(c.text) == c.text for c in found)
+
+
 def select(
     cfg: config.Config, days: int, today: datetime.date, only: str | None
 ) -> tuple[list[FileScan], list[dict[str, str]], Probe]:

@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from juno.core import fold, linekey, pitfallfmt, procblock, trigshape, vaultfmt
+from juno.core import fold, knowblock, linekey, pitfallfmt, procblock, trigshape, vaultfmt
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
 from juno.core.knowblock import SUMMARY_LINES as SUMMARY_LINES
@@ -518,10 +518,12 @@ def render(
     skills: Mapping[str, str] | None = None,
     found: Mapping[str, list[str]] | None = None,
     marks: Mapping[str, Any] | None = None,
+    lines: dict[str, list[str]] | None = None,
 ) -> str:
     """`skills`: procedure slug -> the model-invocable skill that holds its current steps.
     `found`: item name -> the triggers that matched; `marks`: item name -> a suffix its text
-    carries, or line key -> suffix for a knowledge file (`adapters/itemgate`)."""
+    carries, or line key -> suffix for a knowledge file (`adapters/itemgate`). `lines` is filled
+    before the claim: knowledge item -> the keys of the vault lines its block shows."""
     rules: list[str] = []
     notes: list[str] = []
     pitfalls = 0
@@ -542,7 +544,9 @@ def render(
         else:
             fired = (found or {}).get(name, ())
             doubts = (marks or {}).get(name)
-            block = knowledge_block(view, relpath, fired, doubts, budget=budget - used)
+            block, keys = knowblock.block(view, relpath, fired, doubts, budget=budget - used)
+            if lines is not None:
+                lines[name] = keys
         if block and len(hit) > 3 and (marks or {}).get(name):
             block += f" ({(marks or {})[name]})"
         label = RULES_LABEL if is_topic else CONTEXT_LABEL
