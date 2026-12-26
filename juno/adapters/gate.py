@@ -236,6 +236,9 @@ def commit(
     if not delete and verb != "undo" and model_check:
         new_text = exact_links(cfg, rel, new_text)
         new_text = model_safe(new_text, old, rel)
+    left = ""
+    if delete:  # `new_text` is then what the file still held; an undo of an earlier write needs it
+        left, new_text = new_text, ""
     if new_text == old and not delete:
         return Result(None, rel, False)
     if run_cap and not engine and not (extra and "of" in extra):
@@ -261,6 +264,7 @@ def commit(
             "after": fs.sha256(new_text.encode("utf-8")),
             "hunks": writegate.encode(writegate.hunks(old, new_text)),
             **before,
+            **({"left": left} if left and verb != "undo" else {}),
             **({"engine": True} if engine else {}),
             **(extra or {}),
         },
@@ -281,7 +285,7 @@ def commit(
     from juno.adapters import indexsync  # late: index imports the vault view
 
     indexsync.note(cfg)
-    follow_evidence(cfg, seg, wid, verb, rel, old, "" if delete else new_text, evidence, extra)
+    follow_evidence(cfg, seg, wid, verb, rel, old, new_text, evidence, extra)
     if rel.startswith("procedures/"):
         sync_skills(cfg)
     return Result(wid, rel, True)

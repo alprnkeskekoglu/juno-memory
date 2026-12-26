@@ -332,9 +332,7 @@ def drop_source(
     deleted (a paragraph written by hand keeps it, #124)."""
     left = rulepolicy.remove_line(text, entry.number)
     gone = scope.name != "global" and emptyfile.rules_empty(left)
-    return rulegate.commit(
-        cfg, seg, verb, scope.relpath, "" if gone else left, quote, link, delete=gone
-    )
+    return rulegate.commit(cfg, seg, verb, scope.relpath, left, quote, link, delete=gone)
 
 
 def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:

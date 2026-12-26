@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import forgotten, fs, gate, git, judgeio, writelog
 from juno.cmd import gateio, write
-from juno.core import judge, writegate
+from juno.core import judge, undoplan, writegate
 from juno.core.errors import BUSY, CONFLICT, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
 
@@ -29,36 +29,15 @@ def refuse(cfg: config.Config, wid: str, why: str) -> Refused:
     return Refused(f"write {wid} cannot be undone cleanly ({why}); {snapshot_hint(cfg)}", CONFLICT)
 
 
-def net_effects(after: list[Record], rel: str) -> list[Record]:
-    ids = {r.get("id") for r in after}
-    return [
-        r
-        for r in after
-        if r.get("file") == rel
-        and r.get("id") not in {x.get("of") for x in after}
-        and not (r.get("verb") == "undo" and r.get("of") in ids)
-    ]
-
-
 def plan(cfg: config.Config, records: list[Record], rec: Record) -> tuple[str, str]:
     wid, rel = str(rec["id"]), str(rec["file"])
-    raw = fs.read_bytes(gate.vault_file(cfg, rel))
-    deleted = rec.get("after") == fs.sha256(b"")
-    if deleted and raw:
-        raise refuse(cfg, wid, f"{rel} was written again since; the old text would overwrite it")
-    mine = writegate.decode(rec.get("hunks"))
-    later = [
-        writegate.decode(r.get("hunks"))
-        for r in net_effects(records[records.index(rec) + 1 :], rel)
-    ]
-    if writegate.conflicts(mine, bool(rec.get("created")), later):
-        raise refuse(cfg, wid, f"a later write changed the same lines of {rel}")
-    new = writegate.revert(gate.read(cfg, rel), mine)
-    if new is None:
-        raise refuse(cfg, wid, f"{rel} no longer holds the written lines")
-    if isinstance(rec.get("before"), str) and fs.sha256(raw or b"") == rec.get("after"):
-        new = str(rec["before"])  # nothing changed since: the exact bytes, not only the lines
-    return rel, new
+    raw = (fs.read_bytes(gate.vault_file(cfg, rel)) or b"").decode("utf-8", "replace")
+    rows = [r for r in records if r.get("file") == rel]
+    try:
+        return rel, undoplan.plan(rows, rows.index(rec), raw)
+    except undoplan.Conflict as error:
+        first = f"; `juno undo {error.first}` first" if error.first not in ("", wid) else ""
+        raise refuse(cfg, wid, f"{rel} {error.why}{first}") from None
 
 
 def revert(cfg: config.Config, seg: Segment, records: list[Record], found: Record) -> list[str]:

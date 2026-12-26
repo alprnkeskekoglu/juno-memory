@@ -1,0 +1,118 @@
+"""Issue #124: writes that take a file's lines, and then the file, are undone in any order."""
+
+import itertools
+import os
+
+from juno.core import undoplan
+from tests.test_empty_files import (
+    HEAD,
+    KNOW,
+    QUOTE,
+    RULE,
+    TYPED,
+    Base,
+    topic,
+)
+
+NOTE = "notes/2026-01-01-batch.md"
+NOTE_HEAD = "---\nsource: abcd1234\nrepos: [app]\n---\n\n"
+WORDS = ("stops at a refused item", "logs each item", "sorts the rows")
+FACTS = [f"- The batch command {w} · 2026-01-0{n}" for n, w in enumerate(WORDS, 1)]
+RULES = [RULE.replace("short", w) for w in ("short", "plain", "polite")]
+
+
+class Order(Base):
+    def forget_all(self, rel: str, texts: list[str]) -> list[str]:
+        ids = []
+        for text in texts:
+            at = self.get(rel).splitlines().index(text) + 1
+            ids.append(self.wid(self.forget(rel, at, text[2:30])))
+        return ids
+
+    def remove_all(self, texts: list[str]) -> list[str]:
+        argv = ("rule", "remove", "--scope", "topic:typed", "--quote", QUOTE, "1")
+        return [self.wid(self.ok(*argv)) for _ in texts]
+
+    def every_order(self, rel: str, head: str, texts: list[str], reverse: bool = False) -> None:
+        for order in itertools.permutations(range(len(texts))):
+            with self.subTest(rel=rel, order=order):
+                self.put(rel, head + "\n".join(texts) + "\n")
+                before = self.raw(rel)
+                rules = rel.startswith("rules/")
+                away = texts[::-1] if reverse else texts
+                ids = self.remove_all(texts) if rules else self.forget_all(rel, away)
+                self.assertFalse(self.there(rel))
+                back: list[str] = []
+                for n in order:
+                    self.ok("undo", ids[n])
+                    back.append(away[n])
+                    now = self.get(rel)
+                    self.assertTrue(now.startswith(head.rstrip("\n")), now)
+                    for text in texts:
+                        self.assertEqual(now.count(text), int(text in back), now)
+                self.assertEqual(self.raw(rel), before)
+
+    def test_knowledge(self) -> None:
+        self.every_order(KNOW, HEAD, FACTS)
+        self.every_order(KNOW, HEAD, FACTS, reverse=True)
+
+    def test_notes(self) -> None:
+        self.every_order(NOTE, NOTE_HEAD, FACTS)
+
+    def test_rule_topics(self) -> None:
+        self.every_order(TYPED, topic("typed", "alpha-x"), RULES)
+
+    def test_other_line_ends_come_back_with_the_last_undo(self) -> None:
+        data = ("\ufeff" + HEAD + "\n".join(FACTS)).replace("\n", "\r\n").encode()
+        self.put_raw(KNOW, data)
+        first, second, third = self.forget_all(KNOW, FACTS)
+        for wid in (second, first, third):
+            self.ok("undo", wid)
+        self.assertEqual(self.raw(KNOW), data)
+
+    def test_a_fact_added_between_two_undos_stays(self) -> None:
+        self.put(KNOW, HEAD + "\n".join(FACTS[:2]) + "\n")
+        first, second = self.forget_all(KNOW, FACTS[:2])
+        self.ok("undo", first)
+        self.ok("knowledge", "add", "--topic", "app-batch", "--evidence", QUOTE, "A new fact here")
+        self.ok("undo", second)
+        text = self.get(KNOW)
+        for part in (*FACTS[:2], "A new fact here", "triggers: [batch-run]"):
+            self.assertEqual(text.count(part), 1, text)
+
+    def test_an_earlier_edit_of_the_line_that_went_names_the_write_to_undo_first(self) -> None:
+        self.put(KNOW, HEAD + "\n".join(FACTS[:2]) + "\n")
+        was = ("--was", "The batch command", "--was", "The batch command")
+        merged = "The batch command logs each item and stops at a refused one"
+        out = self.ok("fix", "--merge", f"{KNOW}:10,11", *was, "--evidence", QUOTE, merged)
+        gone = self.wid(self.forget())
+        code, said = self.juno("undo", self.wid(out))
+        self.assertEqual(code, 2)
+        self.assertIn(f"`juno undo {gone}` first", said)
+        self.ok("undo", gone)
+        self.ok("undo", self.wid(out))
+        self.assertEqual(self.get(KNOW), HEAD + "\n".join(FACTS[:2]) + "\n")
+
+    def test_a_deletion_from_before_the_kept_head_is_undone_first(self) -> None:
+        rows = [
+            {"id": "w-1", "file": KNOW, "hunks": [[1, ["b"], []]], "after": "x"},
+            {"id": "w-2", "file": KNOW, "hunks": [[0, ["a"], []]], "after": undoplan.EMPTY},
+        ]
+        with self.assertRaises(undoplan.Conflict) as caught:
+            undoplan.plan(rows, 0, "")
+        self.assertEqual(caught.exception.first, "w-2")
+
+    def test_a_run_is_undone_newest_first(self) -> None:
+        from juno.adapters import gate, ledgerio
+        from juno.cmd import fix, forget
+
+        self.put(KNOW, HEAD + "\n".join(FACTS) + "\n")
+        before = self.raw(KNOW)
+        seg = ledgerio.fold(self.cfg, self.sid)
+        for text in (FACTS[1], FACTS[0], FACTS[2]):
+            at = self.get(KNOW).splitlines().index(text) + 1
+            rel, lines, index = fix.locate(self.cfg, f"{KNOW}:{at}", text[:20], forget=True)
+            forget.move(self.cfg, seg, rel, lines, index, "repo app", {"run": "stale-1234"})
+        self.assertFalse(os.path.exists(gate.vault_file(self.cfg, KNOW)))
+        self.assertIn("3 of 3 writes reverted", self.ok("undo", "--run", "stale-1234"))
+        self.assertEqual(self.raw(KNOW), before)

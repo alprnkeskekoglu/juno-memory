@@ -43,7 +43,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                 del lines[n - 1]
         # A merged line that says nothing (`Links: ...`) empties the file, as a forget would.
         empty = emptyfile.empty(rel, "\n".join(lines))
-        new = "" if empty else writegate.join(lines)
+        new = writegate.join(lines)
         res = gate.commit(cfg, seg, "merge", rel, new, evidence, delete=empty)
         day = write.today()
         kept = [f"{old} · forgotten {day} · from {rel} · {res.id}" for old in gone]

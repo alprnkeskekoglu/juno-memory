@@ -34,7 +34,7 @@ def move(
         seg,
         "forget",
         rel,
-        "" if empty else writegate.join(lines),
+        writegate.join(lines),
         evidence,
         extra=extra,
         delete=empty,
