@@ -22,7 +22,7 @@ from juno.adapters import (
     usageio,
     writelog,
 )
-from juno.core import decay, fold, isoweek, prefs, report, shadow, topics
+from juno.core import decay, effectmetrics, fold, isoweek, prefs, report, shadow, topics
 from juno.core import eval as evalcore
 
 REPORTS_DIR = "_generated/reports"
@@ -125,6 +125,7 @@ def arm_view(
                 "status": row.get("status"),
                 "n": outcome.get("n") if isinstance(outcome.get("n"), dict) else None,
                 "min_n": row.get("min_n"),
+                "detail": effectmetrics.lines(outcome, row.get("min_n")),
                 "max_days": row.get("max_days"),
                 "days": int((now - row["started"]) // report.DAY)
                 if running and row.get("started")

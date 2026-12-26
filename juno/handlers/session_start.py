@@ -369,7 +369,7 @@ def session_context(
     blocks: Blocks = [("session", inject.context_block(lines)), ("prefs", pref_block)]
     if not compact:
         with steps.step("general"):
-            blocks.append(("pitfalls", topicsio.general_block(cfg)))
+            blocks.append(("pitfalls", topicsio.general_block(cfg, sid)))
     blocks += [("nudge", b) for b in extra_blocks(cfg, source)]
     self_block = selfio.model_block(cfg) if self_injected(cfg, sid) else ""
     blocks = compose(cfg, view, seg, found, cwd, budget, blocks, self_block)

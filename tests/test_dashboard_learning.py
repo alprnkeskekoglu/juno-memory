@@ -216,7 +216,9 @@ class Page(LearnCase):
 
     def test_idle_experiments_are_one_line_and_usage_is_behind_a_toggle(self) -> None:
         page = self.page()
-        self.assertIn("None running · 3 registered: linked, self, next", page)
+        self.assertIn(
+            "None running · 6 registered: linked, self, next, aa-items, knowledge, pitfalls", page
+        )
         self.assertNotIn('class="arms"', page)
         self.assertNotIn("Needs 60 per side", page)
         more = page.split('<details class="more">', 1)[1].split("</details>", 1)[0]

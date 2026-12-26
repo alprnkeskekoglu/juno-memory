@@ -1,0 +1,19 @@
+{
+  "hypothesis": "Injected pitfalls reduce failed tool calls.",
+  "assignment": {"fraction": 0.5, "salted": true},
+  "unit": "A session that began while the arm ran, its subagents included; sessions with fewer than 20 tool calls are reported separately.",
+  "metric": {
+    "code": "fail_rate",
+    "primary": "failed calls per 100 calls",
+    "secondary": [
+      "repeats of a failure class within one session",
+      "user corrections per session",
+      "injected characters per session"
+    ]
+  },
+  "min_n": 100,
+  "max_days": 28,
+  "stop_rule": "Stop at min_n sessions per side or at max_days.",
+  "decision": "Keep pitfalls when the interval of the difference excludes zero in their favour.",
+  "caveat": "Run aa-items.json first: it shows how large a difference appears by chance."
+}
