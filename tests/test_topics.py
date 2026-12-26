@@ -82,7 +82,7 @@ class Base(HookCase):
         )
         self.write(
             "knowledge/push.md",
-            "---\ntitle: Push facts\ntriggers: git push\n---\nFirst line.\nSecond line.\nThird line.\n",
+            "---\ntitle: Push facts\ntriggers: git push\n---\n- First line.\n- Second line.\n- Third line.\n",
         )
 
     def bash(self, command: str, **extra: object) -> dict[str, object] | None:

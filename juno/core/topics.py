@@ -6,6 +6,7 @@ from typing import Any
 from juno.core import fold, linekey, pitfallfmt, procblock, trigshape, vaultfmt
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
+from juno.core.knowblock import FILE_CHARS, KNOWLEDGE_CHARS
 from juno.core.knowblock import SUMMARY_LINES as SUMMARY_LINES
 from juno.core.knowblock import knowledge_block as knowledge_block
 from juno.core.procblock import PROCEDURE_BLOCK_CHARS as PROCEDURE_BLOCK_CHARS
@@ -525,6 +526,8 @@ def render(
     rules: list[str] = []
     notes: list[str] = []
     pitfalls = 0
+    files = sum(h[0].startswith(KNOWLEDGE_PREFIX) for h in hits)
+    room = KNOWLEDGE_CHARS  # for all knowledge files of the call; one leaves its rest to the next
     for hit in hits:
         name, relpath = hit[0], hit[1]
         if len(hit) > 3 and pitfalls >= PITFALL_CAP:
@@ -542,7 +545,9 @@ def render(
         else:
             fired = (found or {}).get(name, ())
             doubts = (marks or {}).get(name)
-            block = knowledge_block(view, relpath, fired, doubts, budget=budget - used)
+            share = min(budget - used, max(FILE_CHARS, room // max(files, 1)))
+            block = knowledge_block(view, relpath, fired, doubts, budget=share)
+            files -= 1
         if block and len(hit) > 3 and (marks or {}).get(name):
             block += f" ({(marks or {})[name]})"
         label = RULES_LABEL if is_topic else CONTEXT_LABEL
@@ -552,6 +557,7 @@ def render(
         if not (claim(name) or (name in again and claim(name + ".again"))):
             continue
         pitfalls += len(hit) > 3
+        room -= len(block) if name.startswith(KNOWLEDGE_PREFIX) else 0
         (rules if is_topic else notes).append(block)
         used += extra
     parts: list[str] = []

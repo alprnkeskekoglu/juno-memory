@@ -129,6 +129,12 @@ def held_by(path: str | None) -> bool:
     return path is not None and os.path.exists(path)
 
 
+def held_knowledge(cfg: config.Config, sid: object, agent: object, name: str) -> bool:
+    """A knowledge file already shown takes no share of the room the others get."""
+    known = name.startswith(topics.KNOWLEDGE_PREFIX)
+    return known and held_by(marker(cfg, sid, agent, name))
+
+
 def claimer(
     cfg: config.Config,
     sid: object,
@@ -283,6 +289,7 @@ def for_text(
     views = topics.path_views(paths, preset)
     found = {h[0]: fired_by(h, haystack, views, execs) for h in hits}
     hits = itemgate.screen(cfg, sid, agent, hits, found, hook)
+    hits = [h for h in hits if not held_knowledge(cfg, sid, agent, h[0])]
     review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
     skills = invocable_skills(cfg, view, hits, agent, review or frozenset())
     shown = topics.render(

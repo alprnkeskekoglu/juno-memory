@@ -1,30 +1,41 @@
-"""The block a matched knowledge file injects: its title and the lines that match (#117).
+"""The block a matched knowledge file injects: its title and the parts that match (#117).
 
 A file may hold every fact about one script, so the first lines say little about the call at hand:
-the block shows the lines whose own text holds a trigger that fired. The rarer that trigger is in
-the file, the sooner the line is picked; `BLOCK_CHARS` (or less, when the hook has less room)
-bounds them, they stand in file order, and a last line says how many lines of the file are not
-shown: the file is injected once per segment, so a later call on another line has to read it.
-When no line holds a fired trigger (a word of the title, say), the first `SUMMARY_LINES` lines
-stand in for the file, as before.
+the block shows the units (`core/knowunits`) whose own text holds a trigger that fired. The rarer
+that trigger is in the file, the sooner the unit is picked. A unit comes with what it hangs on (a
+nested bullet with its parents, a list item with the paragraph and the heading above it) and with
+what hangs on it, whole; one with no room is cut at its end, with a mark, never at its front. The
+text before the first bullet and a first line that warns are always shown: they speak about every
+line below. `BLOCK_CHARS` (or less, when the hook has less room) bounds the block, the units stand
+in file order, and a last line says how many lines of the file are not shown: the file is injected
+once per segment, so a later call on another line has to read it. When nothing holds a fired
+trigger (a word of the title, say), the first `SUMMARY_LINES` units stand in for the file.
 
 A `summary:` still wins over the lines: a person wrote it to be shown in their place."""
 
+import re
 from collections.abc import Collection, Mapping
 
-from juno.core import fold, linekey, trigshape, vaultfmt
+from juno.core import fold, knowunits, linekey, trigshape, vaultfmt
 from juno.core.inject import neutralize
 from juno.core.procblock import short
 from juno.core.view import VaultView
 
 SUMMARY_LINES = 2
 BLOCK_CHARS = 2000
-HEAD_CHARS = 400  # the title line and the last one
-
-
-def shown_line(line: str, marks: Mapping[str, str] | None) -> str:
-    mark = marks.get(linekey.key(line)) if marks else ""
-    return neutralize(short(line)) + (f" ({mark})" if mark else "")
+KNOWLEDGE_CHARS = 2400  # all files of one hook call together
+FILE_CHARS = 240  # what each of them gets at least
+UNIT_CHARS = 600  # one bullet or paragraph
+LEAD_CHARS = 400  # the warning or intro at the top of the file
+ABOVE_CHARS = 240  # each unit another one hangs on
+FIRST_CHARS = 600  # the stand-in when nothing matched
+MIN_CHARS = 48
+NO_LIMIT = 1 << 30
+CUT = "… (cut)"
+WARNING_RE = re.compile(
+    r"(stop|warning|caution|danger|never|do not|don\W?t|important|must|attention|"
+    r"dur|uyari|dikkat|asla|sakin|onemli)(?![^\W_])"  # as `fold.ascii_fold` writes them
+)
 
 
 def names(trigger: str) -> tuple[str, ...]:
@@ -37,17 +48,119 @@ def says(line: str, trigger: str) -> bool:
     return any(n in line and trigshape.pattern(n).search(line) for n in names(trigger))
 
 
-def matching(lines: list[str], found: Collection[str]) -> list[int]:
-    """The indices of the lines that hold a fired trigger, best first. Triggers are folded with
-    the configured preset, which a view does not know: a line is read both ways."""
-    said = [line.partition(" · src: ")[0] for line in lines]
-    texts = [f"{fold.fold(x)}\n{fold.fold(x, 'tr')}" for x in said]
-    score = [0.0] * len(lines)
+def matching(units: list[knowunits.Unit], found: Collection[str]) -> list[int]:
+    """The units that hold a fired trigger, best first; a heading speaks for the units below it.
+    Triggers are folded with the configured preset, which a view does not know: a line is read
+    both ways."""
+    texts: list[str] = []
+    for unit in units:
+        said = "\n".join(x.partition(" · src: ")[0] for x in unit.lines)
+        up = texts[unit.parent] if unit.parent >= 0 and units[unit.parent].kind == "head" else ""
+        texts.append(f"{fold.fold(said)}\n{fold.fold(said, 'tr')}\n{up}")
+    score = [0.0] * len(units)
     for trigger in found:
-        hits = [i for i, text in enumerate(texts) if trigger and says(text, trigger)]
+        hits = [
+            i
+            for i, text in enumerate(texts)
+            if units[i].kind != "head" and trigger and says(text, trigger)
+        ]
         for i in hits:
             score[i] += 1 / len(hits)
     return sorted((i for i, s in enumerate(score) if s), key=lambda i: (-score[i], i))
+
+
+def warns(unit: knowunits.Unit) -> bool:
+    said = re.sub(r"^[\W_]+", "", unit.lines[0])
+    return any(WARNING_RE.match(fold.ascii_fold(said, p)) for p in ("none", "tr"))
+
+
+def leads(units: list[knowunits.Unit]) -> list[int]:
+    """What speaks about the whole file: its first unit when that is no plain bullet, and every
+    warning before the first bullet."""
+    said = [i for i, u in enumerate(units) if u.kind != "head"]
+    bullet = next((n for n, i in enumerate(said) if units[i].kind == "bullet"), len(said))
+    top = said[: max(bullet, 1)]
+    return [i for i in top if warns(units[i]) or (i == top[0] and units[i].kind == "text")]
+
+
+class Block:
+    """The units shown so far."""
+
+    def __init__(self, units: list[knowunits.Unit], marks: Mapping[str, str] | None) -> None:
+        self.units, self.marks = units, marks or {}
+        self.shown: dict[int, tuple[int, str, int]] = {}  # unit -> (limit, text, lines shown)
+        self.used = 0
+
+    def text(self, at: int, limit: int) -> tuple[int, str, int]:
+        """A unit in at most `limit` characters, with the suffixes of its doubtful lines."""
+        unit, left = self.units[at], limit
+        out: list[str] = []
+        for n, line in enumerate(unit.lines):
+            hung = knowunits.STEP if n and unit.kind == "bullet" else 0
+            pad = " " * (unit.depth * knowunits.STEP + hung)
+            mark = self.marks.get(linekey.key(line.strip()))
+            tail = f" ({mark})" if mark else ""
+            said = pad + neutralize(line)
+            left -= len(tail)
+            whole = len(said) <= left - (len(CUT) if n + 1 < len(unit.lines) else 0)
+            out.append((said if whole else said[: max(left - len(CUT), 0)].rstrip() + CUT) + tail)
+            left -= len(said) + 1
+            if not whole:
+                break
+        return limit, "\n".join(out), len(out)
+
+    def put(self, at: int, limit: int, room: int) -> bool:
+        if at in self.shown and self.shown[at][0] >= limit:
+            return True
+        new = self.text(at, limit)
+        cost = len(new[1]) + 1 - (len(self.shown[at][1]) + 1 if at in self.shown else 0)
+        if self.used + cost > room:
+            return False
+        self.shown[at] = new
+        self.used += cost
+        return True
+
+    def whole(self, at: int, room: int) -> bool:
+        """Show a unit, all it hangs on and all that hangs on it; False and nothing when that is
+        more than `room`."""
+        before = dict(self.shown), self.used
+        family = [(i, ABOVE_CHARS) for i in knowunits.above(self.units, at)]
+        family += [(i, UNIT_CHARS) for i in (at, *knowunits.below(self.units, at))]
+        if all(self.put(i, limit, room) for i, limit in family):
+            return True
+        self.shown, self.used = before
+        return False
+
+    def front(self, at: int, room: int, down: list[int]) -> None:
+        """As much of a unit and of `down` as there is room for, from its front, with a mark
+        where it stops. The unit itself is always shown."""
+        up = knowunits.above(self.units, at)
+        free = room - self.used
+        for i in up:
+            self.put(i, max(MIN_CHARS, min(ABOVE_CHARS, free // (2 * len(up)))), NO_LIMIT)
+        self.put(at, max(MIN_CHARS, min(UNIT_CHARS, room - self.used - 1)), NO_LIMIT)
+        for i in down:
+            if not self.put(i, UNIT_CHARS, room - len(CUT)):
+                last = max(k for k in self.shown if k < i)
+                limit, text, lines = self.shown[last]
+                self.shown[last] = limit, text.removesuffix(CUT) + CUT, lines
+                self.used += len(CUT)
+                return
+
+    def lines(self, relpath: str) -> list[str]:
+        said = [self.shown[i][1] for i in sorted(self.shown)]
+        left = sum(len(u.lines) for u in self.units) - sum(x[2] for x in self.shown.values())
+        if left:
+            return [*said, f"({left} more lines in {relpath})"]
+        return [*said, f"(the rest is in {relpath})"] if any(CUT in x for x in said) else said
+
+
+def own_parts(units: list[knowunits.Unit], at: int) -> list[int]:
+    """What hangs on a unit, without the list a paragraph introduces: that may be the file."""
+    if units[at].kind == "bullet":
+        return knowunits.below(units, at)
+    text = [i for i in units[at].children if units[i].kind == "text"]
+    return [x for i in text for x in (i, *own_parts(units, i))]
 
 
 def picked(
@@ -57,20 +170,23 @@ def picked(
     room: int,
     marks: Mapping[str, str] | None,
 ) -> list[str]:
-    ranked = matching(lines, found)
+    """`lines`: the body of the file as it stands, blank lines and indents included."""
+    units = knowunits.read(lines)
+    room = min(BLOCK_CHARS, room) - len(f"(1000 more lines in {relpath})") - 1
+    block = Block(units, marks)
+    for i in leads(units):
+        lead = max(min(LEAD_CHARS, room // 3), MIN_CHARS)
+        block.front(i, block.used + lead, own_parts(units, i))
+    ranked = matching(units, found)
+    for n, i in enumerate(ranked):
+        if not block.whole(i, room) and n == 0:
+            block.front(i, room, knowunits.below(units, i))
     if not ranked:
-        return [shown_line(x, marks) for x in lines[:SUMMARY_LINES]]
-    shown: dict[int, str] = {}
-    used = 0
-    for i in ranked:
-        text = shown_line(lines[i], marks)
-        if shown and used + len(text) + 1 > min(BLOCK_CHARS, room):
-            break
-        shown[i] = text
-        used += len(text) + 1
-    left = len(lines) - len(shown)
-    more = [f"({left} more lines in {relpath})"] if left else []
-    return [shown[i] for i in sorted(shown)] + more
+        said = [i for i, u in enumerate(units) if u.kind != "head"]
+        for i in said[:SUMMARY_LINES]:
+            if i not in block.shown:
+                block.front(i, min(room, FIRST_CHARS), own_parts(units, i))
+    return block.lines(relpath)
 
 
 def knowledge_block(
@@ -79,7 +195,7 @@ def knowledge_block(
     found: Collection[str] = (),
     marks: Mapping[str, str] | None = None,
     *,
-    budget: int = BLOCK_CHARS * 2,
+    budget: int = KNOWLEDGE_CHARS,
 ) -> str:
     """`found`: the triggers that matched the call; `marks`: line key (`core/linekey`) -> the
     suffix of a doubtful line; `budget`: the characters the hook has left."""
@@ -87,16 +203,15 @@ def knowledge_block(
     if view.hidden(relpath, text):
         return ""
     fields, body = vaultfmt.parse_frontmatter(text)
-    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
+    lines = body.splitlines()
     title = str(fields.get("title") or "").strip()
     if not title:
-        title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), "")
+        title = next((ln.strip()[2:].strip() for ln in lines if ln.strip().startswith("# ")), "")
     title = title or relpath.rsplit("/", 1)[-1][:-3]
+    head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
     summary = fields.get("summary")
     if isinstance(summary, str) and summary.strip():
         said = [neutralize(short(summary))]
     else:
-        body_lines = [ln for ln in lines if not ln.startswith(("#", "Links:"))]
-        said = picked(body_lines, found, relpath, budget - HEAD_CHARS, marks)
-    head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
+        said = picked(lines, found, relpath, budget - len(head) - 1, marks)
     return "\n".join([head, *said])
