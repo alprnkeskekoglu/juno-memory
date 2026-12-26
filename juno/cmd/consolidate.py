@@ -147,9 +147,10 @@ def possible_report(
         out.append(f"  possible {number} ({sign}): lines {', '.join(map(str, numbers))}")
         out += [f"    {n}: {text[n]}" for n in numbers]
         ref = shlex.quote(f"{rel}:" + ",".join(map(str, numbers)))
-        was = "--was <fragment> " * len(numbers)
-        out.append(f'    one lesson: juno fix --merge {ref} {was}--evidence E "<one new line>"')
-        out.append(f"    not a duplicate: juno fix --distinct {ref} {was}--evidence E")
+        was = " ".join(["--was <fragment>"] * len(numbers))
+        merge = dupcand.merge_command(ref, was, [text[n] for n in numbers])
+        out.append(f"    one lesson: {merge}")
+        out.append(f"    not a duplicate: juno fix --distinct {ref} {was} --evidence E")
     return out
 
 
@@ -168,19 +169,16 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     acked = dupack.read(cfg, rel)
     groups = consolidate.near_groups(items, write.preset(cfg), acked)
     out.append(
-        "Near-duplicate groups (same check as pitfall duplicates):"
+        "Near-duplicate groups (pitfalls by the rule the session end merges by):"
         if groups
         else "no near-duplicate lines"
     )
     for number, group in enumerate(groups, 1):
         out.append(f"  group {number}: lines {', '.join(str(n) for n in group)}")
         out += [f"    {n}: {lines[n - 1]}" for n in group]
-        out.append(
-            "    merge: juno fix --merge "
-            f"{shlex.quote(f'{rel}:' + ','.join(str(n) for n in group))} "
-            + "--was <fragment> " * len(group)
-            + '--evidence E "<one new line>"'
-        )
+        ref = shlex.quote(f"{rel}:" + ",".join(str(n) for n in group))
+        was = " ".join(["--was <fragment>"] * len(group))
+        out.append(f"    merge: {dupcand.merge_command(ref, was, [lines[n - 1] for n in group])}")
     out += possible_report(rel, items, groups, acked, write.preset(cfg))
     if args.section:
         out += cut_report(cfg, rel, args.section, items)

@@ -22,8 +22,8 @@ def line(rel: str, rows: list[str], text: str, acked: frozenset[dupcand.Pair], p
     pair = sorted((other, index))
     ref = shlex.quote(f"{rel}:" + ",".join(str(i + 1) for i in pair))
     was = " ".join(f"--was {shlex.quote(fragment(dupcand.text_of(rows[i])))}" for i in pair)
+    merge = dupcand.merge_command(ref, was, [rows[i] for i in pair])
     return (
-        f"Juno: line {index + 1} may repeat line {other + 1} ({sign}). One lesson: juno fix "
-        f'--merge {ref} {was} --evidence E "<one new line>"; two lessons: juno fix '
-        f"--distinct {ref} {was} --evidence E"
+        f"Juno: line {index + 1} may repeat line {other + 1} ({sign}). One lesson: {merge}; "
+        f"two lessons: juno fix --distinct {ref} {was} --evidence E"
     )

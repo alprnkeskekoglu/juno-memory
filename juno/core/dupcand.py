@@ -14,10 +14,11 @@ numbers are normalised. Measured on the labelled pairs in tests/fixtures/dup_pai
 import hashlib
 import json
 import re
+import shlex
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from juno.core import fold, pitfalldup, ruledup, selfmodel, topics, writegate
+from juno.core import fold, patterns, pitfalldup, pitfallfmt, ruledup, selfmodel, topics, writegate
 
 ACK_FILE = ".duplicate-ack.jsonl"
 # A trigger on more lines than this names a tool or a repo of the user's work, not one lesson.
@@ -141,6 +142,44 @@ def same_failure(
     names = stems(" ".join([*old_triggers, *triggers]), preset)
     lesson = (stems(old_text, preset) & stems(text, preset)) - names
     return bool(lesson or specific_triggers(shared))
+
+
+def same_lines(x: str, y: str, preset: str = "none") -> bool:
+    """`same_failure` for two lines of the file: the engine's own rule, so that no list calls two
+    lessons copies that a session end would keep apart."""
+    parts = pitfalldup.split(y) if y.startswith("- ") else None
+    return parts is not None and same_failure(x, *parts, preset)
+
+
+def pairs(text: str, preset: str = "none") -> list[tuple[int, int]]:
+    """1-based file line numbers of every near-duplicate pair among the pitfall lines."""
+    rows = [(n, row) for n, row in enumerate(text.splitlines(), 1) if row.startswith("- ")]
+    return [
+        (a, b)
+        for i, (a, x) in enumerate(rows)
+        for b, y in rows[i + 1 :]
+        if same_lines(x, y, preset)
+    ]
+
+
+def keeper(lines: Sequence[str]) -> tuple[int | None, bool]:
+    """(index of the line a merge must keep as it is, whether several have a guard). A pattern was
+    written for the text of its line, and a guard may be active: the line with a guard stays, else
+    the first with an `error` pattern. With several guards none may go unseen."""
+    fields = [pitfallfmt.parse(line) for line in lines]
+    guarded = [i for i, f in enumerate(fields) if f and patterns.usable(f.guard)]
+    held = guarded or [i for i, f in enumerate(fields) if f and patterns.usable(f.error)]
+    return (held[0] if held else None), len(guarded) > 1
+
+
+def merge_command(ref: str, was: str, lines: Sequence[str]) -> str:
+    """The command that makes one lesson of the lines, ready to run; with a pattern on one of them
+    it keeps that line. `ref`: the quoted `<file>:<a>,<b>`; `was`: its `--was` arguments."""
+    index, several = keeper(lines)
+    if several:
+        return "several have a guard: keep the line that `juno guard list` shows as active"
+    text = '"<one new line>"' if index is None else shlex.quote(lines[index])
+    return f"juno fix --merge {ref} {was} --evidence E {text}"
 
 
 def find(

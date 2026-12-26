@@ -121,13 +121,13 @@ class Pairs(unittest.TestCase):
                 line(CLAUDE_B, evidence=CLAUDE_ERR),
             ]
         )
-        self.assertEqual(pitfalldup.pairs(text), [(4, 7), (6, 8)])
+        self.assertEqual(dupcand.pairs(text), [(4, 7), (6, 8)])
 
     def test_real_distinct_lines_have_no_pairs(self) -> None:
         text = "\n".join(
             line(t, evidence=f"evidence number {i}") for i, t in enumerate(REAL_OTHERS)
         )
-        self.assertEqual(pitfalldup.pairs(text), [])
+        self.assertEqual(dupcand.pairs(text), [])
 
 
 def shown_lines(rows: list[str], query: str, limit: int) -> str:
