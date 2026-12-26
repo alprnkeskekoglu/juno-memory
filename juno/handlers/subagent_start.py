@@ -13,7 +13,7 @@ def subagent_wanted(cfg: config.Config, sid: str, cwd: str) -> Wanted:
     found = repos.repos_for(cfg, [cwd]) if cwd else {}
     if seg.last_repo and seg.last_repo not in found:
         found[seg.last_repo] = seg.repos.get(seg.last_repo)
-    wanted = packs.wanted_for(found)
+    wanted = packs.wanted_for(seg.attributed(found))
     ticket = seg.current_ticket()
     if ticket:
         wanted.insert(0, ("ticket", ticket))

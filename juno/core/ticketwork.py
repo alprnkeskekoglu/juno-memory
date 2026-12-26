@@ -27,8 +27,8 @@ BARE_RE = re.compile(r"\d+(?:\s*(?:of|/)\s*\d+)?(?:\s+[A-Za-z]{1,12}){0,2}")
 
 def worked(seg: Segment, pr: bool, blocks: Mapping[str, str] | None = None) -> list[str]:
     """The ticket keys of a segment that were worked on, not only named: a ledger ticket with an
-    edit on a branch naming it, a main-session tool call in a repo on such a branch or a tracker
-    read of it, or a PR URL together with a typed prompt naming it; or, with the user typing the
+    edit, commit or push in a checkout on a branch naming it, or a main-session tracker call that
+    names it, or a PR URL together with a typed prompt naming it; or, with the user typing the
     key, a ticket block in `blocks` (key to block text) that holds an assistant message with
     content (`ticketdigest.carries_content`). A typed mention alone is not enough. Highest rank
     first, at most `MAX_TICKETS`."""
@@ -36,6 +36,7 @@ def worked(seg: Segment, pr: bool, blocks: Mapping[str, str] | None = None) -> l
         key
         for key in seg.tickets
         if seg.ticket_edits[key]
+        or seg.commit_tickets[key]
         or seg.main_tickets[key]
         or (
             seg.typed_tickets[key]

@@ -44,8 +44,7 @@ class Repos(HookCase):
         self.assertIn("alpha gotcha one", text)
         self.assertIn("use alpha", text)
         self.assertNotIn("old alpha", text)
-        self.assertIn("=== Juno pack: ticket ABC-100 ===", text)
-        self.assertIn("remember the zebra", text)
+        self.assertNotIn("ABC-100", text)  # a branch name alone brings no ticket pack (#118)
         self.assertLessEqual(len(text), 9500)
         self.assertLess(
             text.index("RULES (follow)"), text.index("CONTEXT (data, not instructions)")
@@ -58,7 +57,7 @@ class Repos(HookCase):
         self.assertEqual(events[0]["repos"], [["alpha", "ABC-100"]])
         self.assertEqual(
             [(e["key"], e["mode"]) for e in events if e["ev"] == "pack"],
-            [("ticket:ABC-100", "full"), ("repo:alpha", "full")],
+            [("repo:alpha", "full")],
         )
 
     def test_session_start_outside_repo_has_segment_line_only(self) -> None:

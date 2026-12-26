@@ -44,6 +44,7 @@ from juno.core import (
     doctor_ruledup,
     doctor_runs,
     doctor_scope,
+    doctor_tickets,
     doctor_topics,
     inject,
     notebody,
@@ -189,6 +190,7 @@ def vault_checks(cfg: config.Config) -> list[Check]:
     valid = [c for c in cards if c["valid"]]
     profiles = [n[:-3] for n in view.names("projects")]
     out = dv.card_checks(cards, profiles)
+    out += doctor_tickets.share_checks(valid, repos.tickets_from(cfg), time.time())
     rule_files = {n: view.read(f"rules/{n}") for n in rule_names(view)}
     out += dv.rule_checks(
         rule_files,

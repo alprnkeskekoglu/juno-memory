@@ -51,8 +51,10 @@ class TicketDetectedAndTaskFileWritten(JiraCase):
     def test_branch_ticket_pack_hint_and_juno_task_set(self) -> None:
         run = self.session('[jira]\nprefixes = ["DEF"]\nbase_url = "https://jira.example.test"')
         start = "\n".join(self.contexts(run, "SessionStart"))
-        self.assertIn("=== Juno pack: ticket DEF-12 ===", start)
-        self.assertIn("juno task set DEF-12", start)
+        self.assertNotIn("=== Juno pack: ticket DEF-12 ===", start)
+        typed = "\n".join(self.contexts(run, "UserPromptSubmit"))
+        self.assertIn("=== Juno pack: ticket DEF-12 ===", typed)  # the prompt names the key
+        self.assertIn("juno task set DEF-12", typed)
         self.assertEqual(self.ledger()[0]["repos"], [["alpha", "DEF-12"]])
         text = self.read_vault("tasks/DEF-12.md")
         self.assertTrue(text, run.raw[-2500:])

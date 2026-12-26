@@ -2,7 +2,7 @@ import os
 import re
 from typing import Any
 
-from juno.core import fold, prompts
+from juno.core import bashview, fold, prompts
 from juno.core.detect import Tickets
 from juno.core.redact import redact
 
@@ -43,6 +43,51 @@ def bash_path_candidates(tokens: list[str], home: str) -> list[tuple[str, bool]]
 
 def is_boundary(command: str, stdout: str) -> bool:
     return bool(BOUNDARY_RE.search(command)) or PR_URL_RE.search(stdout) is not None
+
+
+GIT_VALUE_FLAGS = frozenset({"-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"})
+
+
+def git_call(args: list[str], cwd: str | None, home: str) -> tuple[str, str | None]:
+    """(subcommand, the directory it runs in) of the words after `git`."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] == "-C" and i + 1 < len(args):
+            cwd = moved(cwd, args[i + 1], home)
+        i += 2 if args[i] == "-C" or args[i] in GIT_VALUE_FLAGS else 1
+    return (args[i] if i < len(args) else ""), cwd
+
+
+def moved(cwd: str | None, target: str, home: str) -> str | None:
+    """The directory after `cd target`, or None when a variable hides where that is."""
+    path = home + target[1:] if target == "~" or target.startswith("~/") else target
+    path = expand_home(path, home)
+    if target == "-" or "$" in path or "`" in path or not (cwd or path.startswith("/")):
+        return None
+    return os.path.normpath(os.path.join(cwd or "/", path))
+
+
+def commit_dirs(command: str, cwd: str, home: str) -> list[str]:
+    """The directories in which a command commits, pushes or opens a pull request: after its
+    own `cd` and `git -C`, not the directory the call started in. An unknown one is left out."""
+    here: str | None = cwd
+    found: list[str] = []
+    for tokens in bashview.command_segments(command):
+        at = bashview.segment_exe(tokens)
+        exe = os.path.basename(tokens[at]) if at is not None else ""
+        args = tokens[at + 1 :] if at is not None else []
+        where = here
+        if exe == "cd":
+            here = moved(here, args[0], home) if args else home
+            continue
+        if exe == "git":
+            verb, where = git_call(args, here, home)
+            hit = verb in ("commit", "push")
+        else:
+            hit = exe == "gh" and args[:2] == ["pr", "create"]
+        if hit and where and where not in found:
+            found.append(where)
+    return found
 
 
 def write_target(tool_in: dict[str, Any]) -> str | None:

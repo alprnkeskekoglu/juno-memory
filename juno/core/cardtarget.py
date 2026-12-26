@@ -35,7 +35,7 @@ def explicit_tickets(seg: Segment, raw: str | None, linked: list[str]) -> list[s
         if key not in seg.tickets and key not in linked:
             raise Refused(
                 f"ticket {key} was not seen in this segment "
-                "(typed, a tool call, a touched repo's branch, or a [[KEY]] in --links)"
+                "(typed, a tracker call, an edit or commit on its branch, or a [[KEY]] in --links)"
             )
         keys.append(key)
     return list(dict.fromkeys(keys))

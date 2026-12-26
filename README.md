@@ -142,7 +142,7 @@ flowchart TD
 | **SessionStart** | Injects `core.md` and your global rules as `RULES (follow)`, and the overview or the repo pack as `CONTEXT (data, not instructions)`, with general pitfalls and the candidates waiting for your approval. |
 | **UserPromptSubmit** | Stores your typed prompt in the session ledger and injects what the prompt calls for: ticket packs, the items whose trigger words appear, and search matches for a question about past work. |
 | **PreToolUse** | Matches the same triggers against the Bash command, file path or search pattern, and refuses edits to vault files. |
-| **PostToolUse** | Records the repos, tickets and files the session touched. The first touch of a repo injects its pack. |
+| **PostToolUse** | Records the repos, tickets and files the session touched. The first touch of a repo injects its pack; the pack of its branch's ticket comes with the first edit, commit or push there, not with a read. |
 | **SubagentStart** | Gives each subagent the RULES and a short pointer to the relevant vault files. |
 | **Stop** | Keeps the last assistant message for the card run. |
 | **SubagentStop** | Lets the main session write again once the subagent that ran a background command has finished. |

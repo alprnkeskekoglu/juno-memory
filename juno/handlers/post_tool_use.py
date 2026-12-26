@@ -43,9 +43,7 @@ def tool_paths(cfg: config.Config, tool: object, tool_in: dict[str, Any], cwd: s
     return found
 
 
-def mark_write(
-    cfg: config.Config, rec: Record, real: str, found: dict[str, str | None], sid: object
-) -> None:
+def mark_write(cfg: config.Config, rec: Record, real: str, sid: object) -> None:
     parts = store.vault_rel(cfg, real)
     if parts is not None:
         if (
@@ -60,9 +58,16 @@ def mark_write(
                 rec["card"] = "handoffs/" + parts[1]
         return
     hit = repos.detect_repo(cfg, real)
-    if hit:
-        ticket = found[hit[0]] if hit[0] in found else repos.repo_ticket(cfg, hit[1])
-        rec["edits"] = [[hit[0], ticket]]
+    if hit:  # the ticket of the checkout that holds the file, which may be a worktree of cwd's repo
+        rec["edits"] = [[hit[0], repos.repo_ticket(cfg, hit[1])]]
+
+
+def commit_rows(cfg: config.Config, command: str, cwd: str) -> list[list[str | None]]:
+    home = cfg.env.get("HOME") or os.path.expanduser("~")
+    rows: list[list[str | None]] = []
+    for path in toolrec.commit_dirs(command, cwd, home):
+        rows += [[repo, ticket] for repo, ticket in repos.repos_for(cfg, [path]).items()]
+    return rows
 
 
 def tool_record(
@@ -77,7 +82,7 @@ def tool_record(
     rec["repos"] = [[repo, ticket] for repo, ticket in found.items()]
     target = toolrec.write_target(tool_in) if tool in toolrec.WRITE_TOOLS else None
     if target:
-        mark_write(cfg, rec, store.resolve(target, cwd), found, payload.get("session_id"))
+        mark_write(cfg, rec, store.resolve(target, cwd), payload.get("session_id"))
     if not rec["agent"] and isinstance(tool, str) and tool.startswith("mcp__"):
         keys = toolrec.tool_ticket_keys(
             tool, tool_in, payload.get("tool_response"), repos.tickets_from(cfg)
@@ -87,11 +92,11 @@ def tool_record(
     if tool == "Bash":
         response = payload.get("tool_response")
         stdout = response.get("stdout") if isinstance(response, dict) else ""
-        command = tool_in.get("command")
-        if toolrec.is_boundary(
-            command if isinstance(command, str) else "", stdout if isinstance(stdout, str) else ""
-        ):
+        raw = tool_in.get("command")
+        command = raw if isinstance(raw, str) else ""
+        if toolrec.is_boundary(command, stdout if isinstance(stdout, str) else ""):
             rec["boundary"] = True
+            rec["commits"] = commit_rows(cfg, command, cwd)
     return rec, found
 
 
@@ -167,11 +172,12 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
         record_answers(cfg, seg, payload)
     view = DiskVault(cfg)
     last_prompt = next(reversed(seg.prompts.values()), "")
+    worked = dict([*rec.get("edits", []), *rec.get("commits", [])])
     text = delivery.deliver_packs(
         cfg,
         view,
         seg,
-        packs.wanted_for(found),
+        packs.wanted_for(seg.attributed({**found, **worked})),
         cfg.get_int("caps", "hook_output_chars"),
         rank.query_text(last_prompt, tool_in, cwd),
     )

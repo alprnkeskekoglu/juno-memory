@@ -265,7 +265,7 @@ def start_context(
 ) -> tuple[str, str]:
     """The pack or overview this start shows, and the whole overview when it was cut."""
     if found:
-        wanted = packs.wanted_for(found)
+        wanted = packs.wanted_for(seg.attributed(found))
         return delivery.deliver_packs(cfg, view, seg, wanted, budget, record=record), ""
     if repos.is_overview_dir(cfg, cwd):
         cards = packs.all_cards(view)

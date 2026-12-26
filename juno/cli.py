@@ -26,7 +26,10 @@ VERBS: dict[str, tuple[str, str]] = {
     "search": ("search", "search the vault (FTS5, typo tolerant)"),
     "recap": ("recap", "recap of recent cards and ticket updates"),
     "stale": ("stale", "flag knowledge and profiles that may be out of date"),
-    "eval": ("eval", "measure shadow-logged suggestions (sample, gate, recall, compare, ab)"),
+    "eval": (
+        "eval",
+        "measure suggestions and ticket attribution (gate, recall, compare, ab, tickets)",
+    ),
     "selftest": (
         "selftest",
         "ask your own saved questions and score whether search finds the note",

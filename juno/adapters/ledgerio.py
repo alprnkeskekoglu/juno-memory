@@ -78,12 +78,15 @@ def append(cfg: config.Config, sid: object, record: Record) -> Record | None:
     return record
 
 
+def lines_of(path: str) -> list[bytes]:
+    return (fs.read_bytes(path) or b"").splitlines()
+
+
 def fold(cfg: config.Config, sid: object) -> Segment:
     path = ledger_path(cfg, sid)
     if path is None:
         return Segment(str(sid), rules_from(cfg))
-    data = fs.read_bytes(path)
-    seg = ledger.fold_lines(sessionkey.key(sid) or "", (data or b"").splitlines(), rules_from(cfg))
+    seg = ledger.fold_lines(sessionkey.key(sid) or "", lines_of(path), rules_from(cfg))
     seg.nosave = seg.nosave or any(os.path.exists(p) for p in unrecorded_markers(cfg, sid))
     return seg
 
