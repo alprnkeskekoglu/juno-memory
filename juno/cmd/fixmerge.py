@@ -1,9 +1,9 @@
 import argparse
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import gate, guardio
 from juno.cmd import fix, forget, gateio, write
-from juno.core import consolidate, writegate
+from juno.core import consolidate, topics, writegate
 from juno.core.errors import LENGTH, USAGE, Refused
 
 
@@ -56,4 +56,6 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             extra={"link": res.id},
             run_cap=False,
         )
+    if rel == topics.PITFALLS_FILE:
+        guardio.after_write(cfg)
     return gateio.report(res, f"{len(numbers)} lines merged into one in")

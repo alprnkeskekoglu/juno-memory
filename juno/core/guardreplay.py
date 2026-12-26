@@ -26,7 +26,6 @@ NOT_RUN = (
 HEAD_CHARS = 300
 SAMPLES = 5
 SAMPLE_CHARS = 200
-SAMPLE_SOURCE = 4000
 KNOWN_KINDS = frozenset(
     """assistant user system summary attachment progress result file-history-snapshot
     queue-operation last-prompt custom-title ai-title agent-name agent-color agent-setting tag
@@ -53,12 +52,13 @@ class Reader:
 
     broken: int = 0
     unknown: int = 0
+    long: int = 0  # passed over unread
     seen: set[str] = field(default_factory=set)
     open: dict[str, tuple[str, float | None]] = field(default_factory=dict)
 
     @property
     def skipped(self) -> int:
-        return self.broken + self.unknown
+        return self.broken + self.unknown + self.long
 
     def start_file(self) -> None:
         self.open = {}
@@ -206,8 +206,10 @@ class Tally:
 
 
 def sample(command: str, home: str = "", prefixes: Sequence[str] = ()) -> str:
-    """One command, safe to print: secrets and personal data masked, on one line, shortened."""
-    text = command[:SAMPLE_SOURCE]
+    """One command, safe to print: heredoc bodies left out (a file's content, which can be a key),
+    secrets and personal data masked, on one line. It is shortened last, so that no secret is cut
+    to a piece that is not recognised."""
+    text = guardview.without_heredocs(command)
     if home:
         text = text.replace(home, "~")
     text = privacy.mask(redact(text), prefixes)[0]
@@ -245,6 +247,18 @@ def proposed(raw: object, failed: Sequence[str], search: patterns.Search) -> str
     return pattern if any(search(pattern, guardview.blank(c)) for c in failed) else ""
 
 
+def shown_share(share: float, digits: int = 1) -> str:
+    return f"{share:.{digits}%}"
+
+
+def share_over(share: float, limit: float) -> str:
+    """A share over the limit, with as many decimals as it takes to look like that."""
+    for digits in range(1, 6):
+        if shown_share(share, digits) != shown_share(limit, digits):
+            return shown_share(share, digits)
+    return f"just over {shown_share(limit)}"
+
+
 def verdict(counts: dict[str, int], min_failed: int, max_share: float) -> list[str]:
     """Why the guard has to stay a candidate; empty when it may become active."""
     failed, succeeded = counts[FAILED], counts[SUCCEEDED]
@@ -257,6 +271,7 @@ def verdict(counts: dict[str, int], min_failed: int, max_share: float) -> list[s
     if succeeded and succeeded > max_share * (failed + succeeded):
         why.append(
             f"{succeeded} of its {failed + succeeded} matches succeeded "
-            f"({succeeded / (failed + succeeded):.0%}, at most {max_share:.0%})"
+            f"({share_over(succeeded / (failed + succeeded), max_share)}, at most "
+            f"{shown_share(max_share)})"
         )
     return why

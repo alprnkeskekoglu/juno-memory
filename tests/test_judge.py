@@ -93,6 +93,7 @@ class SessionEnd(CardCase):
 
     def setUp(self) -> None:
         super().setUp()
+        judgements.ASKED.clear()  # another test module may have built a prompt and stopped there
         self.write(
             "pitfalls.md", "# Pitfalls\n\n" + PITFALL.format("Push needs a remote", "--force")
         )

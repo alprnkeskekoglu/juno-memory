@@ -66,7 +66,7 @@ def pitfall_repeats(cfg: config.Config, start: float, end: float) -> list[dict[s
     sessions: dict[str, set[str]] = {}
     for name in names:
         sid, _, rest = name.partition(".")
-        marker = rest.partition(".")[2]
+        marker = rest.partition(".")[2].removeprefix("fail-")  # shown with a failed call (#126)
         try:
             stamp = os.path.getmtime(os.path.join(directory, name))
         except OSError:

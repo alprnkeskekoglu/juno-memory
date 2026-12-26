@@ -3,7 +3,7 @@
 import unittest
 
 from juno.core import patterns
-from juno.core.guardview import blank
+from juno.core.guardview import blank, without_heredocs
 
 GUARD = r"--include=\S*\*"
 
@@ -72,6 +72,31 @@ class Blank(unittest.TestCase):
             'git commit -m "$(cat <<\'EOF\'\nuse --include=* "never"\nEOF\n)"',
         ):
             self.assertFalse(self.matches(command), command)
+
+    def test_a_body_after_a_closed_substitution_is_blank(self) -> None:
+        for command in (
+            "x=$(cat <<EOF)\n--include=*.py\nEOF",
+            "(cat <<EOF) > f\n--include=*.py\nEOF",
+            'x="$(cat <<EOF)"\n--include=*.py\nEOF',
+            "cat <<!\n--include=*.py\n!",
+            "cat <<$EOF\n--include=*.py\n$EOF",
+        ):
+            self.assertFalse(self.matches(command), command)
+            self.assertTrue(self.matches(command + "\ngrep --include=*.py ."), command)
+
+    def test_a_comment_inside_backticks_ends_with_them(self) -> None:
+        self.assertFalse(self.matches("ls `# --include=*.py`"))
+        self.assertTrue(self.matches("ls `# c` ; grep --include=*.py ."))
+
+    def test_heredoc_bodies_can_be_taken_out(self) -> None:
+        for command, left in (
+            ("cat <<A <<-'B' | wc\n1\nA\n\t2\n\tB\nls", "cat <<A <<-'B' | wc\n\n\nls"),
+            ("x=$(cat <<EOF)\nbody\nEOF\nls", "x=$(cat <<EOF)\n\nls"),
+            ("cat <<EOF\nno end", "cat <<EOF\n"),
+            ("echo '<<EOF'\nls", "echo '<<EOF'\nls"),
+            ("cat <<<word\nls", "cat <<<word\nls"),
+        ):
+            self.assertEqual(without_heredocs(command), left)
 
     def test_the_code_around_a_heredoc_stays(self) -> None:
         for command in (

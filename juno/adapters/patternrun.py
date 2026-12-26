@@ -7,16 +7,37 @@ the main thread, where no signal handler can be set, the search runs without the
 import contextlib
 import signal
 import threading
+import time
 from collections.abc import Iterator
 from types import FrameType
 
 from juno.core import patterns
 
 SEARCH_SECONDS = 0.1
+CALL_SECONDS = 0.5
 
 
 class TooSlow(Exception):
     pass
+
+
+class Budget:
+    """One time limit for all the patterns of a hook call. A single slow pattern is stopped after
+    `SEARCH_SECONDS`, but forty of them would outlast the hook's own timeout."""
+
+    def __init__(self, seconds: float = CALL_SECONDS) -> None:
+        self.end = time.monotonic() + seconds
+
+    def found(self, pattern: str, text: str) -> bool:
+        """`found` within what is left. Raises `TooSlow`."""
+        left = self.end - time.monotonic()
+        if left <= 0:
+            raise TooSlow("no time left for the pattern")
+        return found(pattern, text, min(left, SEARCH_SECONDS))
+
+    @property
+    def spent(self) -> bool:
+        return time.monotonic() >= self.end
 
 
 def _stop(signum: int, frame: FrameType | None) -> None:

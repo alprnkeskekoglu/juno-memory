@@ -2,7 +2,7 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import dupack, gate, triggervet
+from juno.adapters import dupack, gate, guardio, triggervet
 from juno.cmd import dupnotice, gateio, write
 from juno.core import dupcand, patterns, pitfalldup, pitfallfmt, topics, writegate
 from juno.core.errors import FORMAT, LENGTH, Refused
@@ -91,6 +91,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                 LENGTH,
             )
         res = gate.commit(cfg, seg, "pitfall", REL, new, evidence)
+    guardio.after_write(cfg)
     triggervet.report(vetted)
     code = gateio.report(res, "pitfall written to")
     notice = dupnotice.line(REL, gate.read(cfg, REL).splitlines(), written, acked, preset)

@@ -28,6 +28,7 @@ from juno.adapters import (
     skillsync,
     store,
     threadwatch,
+    transcriptscan,
 )
 from juno.core import (
     cardfmt,
@@ -122,12 +123,13 @@ def build_with_commands(
     """The digest, every main-chain Bash command of the segment with whether it failed
     (procedures are grounded on what ran, not on the clipped digest), the vault searches with
     what they found (the glossary kind's search retries), and each failed command as typed with
-    its output (guards)."""
+    its output, subagents included (guards)."""
     lines = transcript_lines(transcript, seg.carded_offset)
     home = os.path.expanduser("~")
     facts = digest.facts_from_lines(lines, home)
     commands = [(e.text, e.failed) for e in facts.events if e.kind == "bash"]
     failures = [(e.raw or e.text, e.output) for e in facts.events if e.kind == "bash" and e.failed]
+    failures += transcriptscan.subagent_failures(cfg, transcript)
     searches = glossarylearn.searches(
         [(e.kind, e.raw or e.text, e.output) for e in facts.events if e.kind in ("user", "bash")],
         cfg.vault,
@@ -156,7 +158,12 @@ def build_with_commands(
     except OSError as exc:
         store.log_error(cfg, "procrun", exc)
         broke = ""
-    extra = "\n\n".join(t for t in (repeated, broke) if t)
+    try:
+        known = guardpropose.hint(cfg, seg, failures) if learnio.enabled(cfg) else ""
+    except Exception as exc:
+        store.log_error(cfg, "guard-hint", exc)
+        known = ""
+    extra = "\n\n".join(t for t in (repeated, broke, known) if t)
     return (text + "\n\n" + extra if extra else text), commands, searches, failures
 
 
