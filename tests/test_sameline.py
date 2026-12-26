@@ -95,12 +95,12 @@ SAME = (
     ("Pause the queue before a release", "Before a release, pause the queue"),
     ("The scheduler retries a failed job", "Schedulers retry failed jobs"),
     ("The parser stops at an empty row", "The parser is stopping at empty rows"),
-    ("Retry the upload", "Retry the uploads now"),
+    ("Retry the upload", "Retry the uploads"),
     ("Drain the queue", "Please drain the queue"),
     ("Quote the glob", "Quote the glob, because the command stops"),
     ("Pin the version", "Pin the version because the lockfile drifts"),
     ("Clear the cache", "Clear the cache so the old page goes"),
-    ("The worker copied the file", "The worker copies the file"),
+    ("The worker copies the file", "The workers copy the file"),
     ("The hook's log is kept", "The hook log is kept"),
     ("Set a timeout on the client", "Set timeouts on the client"),
     ("Tabloyu yeniden oluştur", "tabloyu yeniden oluştur."),
@@ -126,6 +126,21 @@ class OneWord(unittest.TestCase):
                     self.assertIsNone(writegate.duplicate([a], b, preset))
                     row = f"- {a} · triggers: x · ev; segment abcd1234 · 2026-01-01"
                     self.assertIsNone(dupcand.find([row], b, preset))
+
+    def test_a_tense_a_small_preposition_and_now_make_another_fact(self) -> None:
+        self.check(
+            [
+                ("The build uses node 20", "The build used node 20"),
+                ("Delete the old bucket", "Deleted the old bucket"),
+                ("The export runs at 5", "The export runs in 5"),
+                ("The report is on the server", "The report is in the server"),
+                ("The staging login is broken", "The staging login is broken now"),
+                ("Derleme node 20 kullanıyor", "Derleme node 20 kullanıyordu"),
+                ("Giriş sayfası bozuk", "Giriş sayfası artık bozuk"),
+            ],
+            "none",
+            "multi",
+        )
 
     def test_another_word_in_one_place_is_another_fact(self) -> None:
         english, turkish = pairs(ENGLISH), pairs(TURKISH)

@@ -3,12 +3,13 @@ without anybody's judgement. A wrong yes loses a fact, a wrong no leaves a secon
 everything that is not certain is a no.
 
 Two lines are the same when their words are: in the same order, with articles, auxiliaries and
-"always" set aside, and with a plural or a verb ending for one word. A preposition is a word too
-(`from the bucket`, `to the bucket`), as is a Turkish case ending (`kovaya`, `kovadan`). Order
-counts because it says who does what ("the primary writes to the replica"); only a phrase in front
-of a comma may stand at the end instead ("In zsh, quote the glob"). One line may also give a reason
-that the other leaves out ("because the lockfile drifts"), if it names no number, time, place,
-condition or negation. What follows an "or" may be another way to do it: two lines."""
+"always" set aside, and with a plural or a verb ending for one word. A tense and "now" count. A
+preposition is a word too (`from the bucket`, `to the bucket`), as is a Turkish case ending
+(`kovaya`, `kovadan`). Order counts because it says who does what ("the primary writes to the
+replica"); only a phrase in front of a comma may stand at the end instead ("In zsh, quote the
+glob"). One line may also give a reason that the other leaves out ("because the lockfile drifts"),
+if it names no number, time, place, condition or negation. What follows an "or" may be another way
+to do it: two lines."""
 
 import re
 from collections.abc import Callable, Sequence
@@ -22,16 +23,15 @@ CLOSE = "\"'`)]}\u201d\u2019\u00bb.,;:!?"
 STOPS = frozenset(",;:.!?)")
 ALONE_RE = re.compile("^[\u2013\u2014\u00b7,;:.]+$")  # `''`, `--` and `!` are part of a command
 NOT = "not"
-BE = frozenset("is are am be been being".split())
 IGNORED = frozenset(
     "a an the is are am be been being do does please that which "
-    "it its this these those their there always now currently also".split()
+    "it its this these those their there always".split()
 )
-IGNORED_TR = frozenset("bir hep artik simdi lutfen mutlaka da de ki".split())
+IGNORED_TR = frozenset("bir hep lutfen mutlaka da de ki".split())
 # Set aside alone, but "not always" is another claim than "not".
-AFTER_NOT = frozenset("always now currently also hep artik simdi mutlaka".split())
+AFTER_NOT = frozenset("always hep mutlaka".split())
 MODAL = frozenset("must shall should".split())  # after a first `you`, a plain request
-ONE_WORD = {"never": NOT, "no": NOT, "on": "in", "at": "in", "shall": "must"}
+ONE_WORD = {"never": NOT, "no": NOT, "shall": "must"}
 CONTRACTED = {"can't": ("can", NOT), "cannot": ("can", NOT), "won't": ("will", NOT)}
 # Words that open a phrase; it can move only as a whole.
 LEADS = frozenset(
@@ -86,8 +86,9 @@ class Word:
     start: bool = False  # after a comma or another stop
 
 
-def english(word: str, passive: bool = False) -> set[str]:
-    """The word without a plural or verb ending. `is blocked` is not `blocks`."""
+def english(word: str) -> set[str]:
+    """The word without a plural or verb ending. Not without `-ed`: "used node 20" is over, and
+    `is blocked` is not `blocks`."""
     found = {word}
     if not word.isalpha() or not word.isascii() or len(word) < 4 or word in WHOLE:
         return found
@@ -95,14 +96,21 @@ def english(word: str, passive: bool = False) -> set[str]:
         found.add(word[:-1])
         found |= {word[:-3] + "y"} if word.endswith("ies") else set()
         found |= {word[:-2]} if re.search("(?:[sxz]|ch|sh)es$", word) else set()
-    for end in ("ing",) if passive else ("ed", "ing"):
-        base = word.removesuffix(end)
-        if base != word and VOWEL_RE.search(base):
-            # `filed` is of `file`: `fill` would keep both letters, `fil` would double the last
-            found |= {base + "e"} if SHORT_RE.fullmatch(base) else {base, base + "e"}
-            found |= {base[:-1]} if base[-1:] == base[-2:-1] else set()
-            found |= {base[:-1] + "y"} if end == "ed" and base.endswith("i") else set()
+    found |= without(word, "ing")
     return {base for base in found if len(base) > 2}
+
+
+def without(word: str, ending: str) -> set[str]:
+    base = word.removesuffix(ending)
+    if base == word or not VOWEL_RE.search(base):
+        return set()
+    # `filing` is of `file`: `fill` would keep both letters, `fil` would double the last
+    found = {base + "e"} if SHORT_RE.fullmatch(base) else {base, base + "e"}
+    return found | ({base[:-1]} if base[-1:] == base[-2:-1] else set())
+
+
+def tenseless(word: str) -> set[str]:
+    return english(word) | (without(word, "ed") if word.isalpha() else set())
 
 
 def turkish(word: str) -> set[tuple[str, str]]:
@@ -127,7 +135,7 @@ def turkish(word: str) -> set[tuple[str, str]]:
 def words(text: str, language: str = "") -> tuple[Word, ...]:
     """The words that carry the claim, in order."""
     found: list[Word] = []
-    start = negated = passive = False
+    start = negated = False
     for piece in fold.nfc(text).split():
         if ALONE_RE.match(piece):
             start = True
@@ -145,12 +153,11 @@ def words(text: str, language: str = "") -> tuple[Word, ...]:
                 found.clear()  # "you must quote it" asks what "quote it" asks
                 start = aside = True
             if not aside or (negated and word in AFTER_NOT):
-                forms = {(base, "") for base in english(word, passive)}
+                forms = {(base, "") for base in english(word)}
                 forms |= turkish(word) if language else set()
                 found.append(Word(word, raw, frozenset(forms), start))
                 start = False
             negated = word == NOT
-            passive = word in BE or (passive and aside)
         start = start or piece[-1] in STOPS
     return tuple(found)
 
@@ -161,7 +168,7 @@ def expanded(word: str, language: str) -> tuple[str, ...]:
     if word.endswith("n't"):
         return (word[:-3], NOT)
     word = word.removesuffix("'s")
-    return (word if language and word in ("on", "at") else ONE_WORD.get(word, word),)
+    return (ONE_WORD.get(word, word),)
 
 
 def matcher(a: str, b: str) -> Same:
@@ -312,10 +319,14 @@ def contradicts(a: str, b: str, preset: str = "none") -> bool:
 
 
 def same_words(a: Sequence[Word], b: Sequence[Word], same: Same) -> bool:
-    """The same words in whatever order: here, swapped roles."""
+    """The same words in whatever order: here, swapped roles. A tense does not matter for that:
+    "fails although it succeeded", "succeeds although it failed"."""
     rest = list(b)
     for word in a:
-        at = next((i for i, x in enumerate(rest) if same(word, x)), None)
+        base = tenseless(word.text)
+        at = next(
+            (i for i, x in enumerate(rest) if same(word, x) or tenseless(x.text) & base), None
+        )
         if at is None:
             return False
         del rest[at]

@@ -18,8 +18,8 @@ OPPOSITE = (
     ("tr", "Yayın için onay gerekmez, cuma günü de yapılır", "Yayın için onay gerekir, cuma günü de yapılır"),
 )  # fmt: skip
 SAME = (
-    ("none", f"Run {TAIL}", f"Run {TAIL} now"),
-    ("none", f"Never run {TAIL}", f"Never run {TAIL} now"),
+    ("none", f"Run {TAIL}", f"Always run {TAIL}"),
+    ("none", f"Never run {TAIL}", f"Please never run {TAIL}"),
     ("tr", "Toplu komut her öğeyi günlüğe yazar ve durur", "Toplu komut her öğeyi günlüğüne yazar ve durur"),
 )  # fmt: skip
 
