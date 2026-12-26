@@ -311,11 +311,12 @@ class Verbs(Base):
     def test_cover_is_checked(self) -> None:
         self.put("procedures/a.md", procflows.text(LOOP))
         self.put("procedures/gone.md", procflows.text(LOOP, status="archived"))
-        for cover in ("a", "gone", "two words"):
+        for cover in ("a", "gone", "two words", "web/run", "../x:y", "a/../x:y"):
             self.refused(
                 "procedures", "archive", "a", "--covered-by", cover, "--evidence", QUOTE
             )  # fmt: skip
-        self.assertIn("name of a skill", self.archive("a", "--covered-by", "acme:board"))
+        for cover in ("acme:board", "apps/web:run-review", "my.plugin:deploy"):
+            self.assertIn("name of a skill", self.archive("a", "--covered-by", cover))
 
     def write_flow(self, slug: str) -> str:
         ledgerio.append(self.cfg, self.sid, {"ev": "learn_cmd", "pid": "p-learn"})

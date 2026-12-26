@@ -104,7 +104,8 @@ BUILTIN_COMMANDS = frozenset(
 ROOT_DIRS = frozenset(
     "tmp var usr etc bin sbin opt home dev proc sys lib root srv mnt private".split()
 )
-SKILL_NAME_RE = re.compile(r"\w[\w:./-]{0,79}")  # `apps/web:run-review` for a folder's own skill
+# `apps/web:run-review` is a folder's own skill; only there does a name hold a `/`.
+SKILL_NAME_RE = re.compile(r"(?=.{1,80}\Z)(?:\w[\w.-]*(?:/\w[\w.-]*)*:)?\w[\w.:-]*")
 EXPANDED_RE = re.compile(r"<command-name>\s*/?(\w[\w:./-]{0,79})\s*</command-name>")
 # Typed, a `/` or `.` needs the `:` of a folder's or plugin's skill: `/usr/bin` is a path.
 TYPED_COMMAND_RE = re.compile(r"^\s*/((?:\w[\w./-]*:)?[A-Za-z][\w:-]*)(?=\s|$)")

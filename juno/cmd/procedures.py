@@ -9,7 +9,6 @@ the session-end run follows (#82).
 import argparse
 import json
 import os
-import re
 from collections import Counter
 from collections.abc import Mapping
 from typing import Any
@@ -24,6 +23,7 @@ from juno.core import (
     procmatch,
     procpurpose,
     procrun,
+    prompts,
     vaultfmt,
     writegate,
 )
@@ -31,7 +31,6 @@ from juno.core.errors import CONFLICT, FORMAT, MISSING, Refused
 
 FIELDS = {"pin": ("pinned", "true"), "unpin": ("pinned", "false")}
 FIELDS |= {"archive": ("status", "archived"), "restore": ("status", "active")}
-SKILL_RE = re.compile(r"^[A-Za-z0-9][\w.:-]{0,99}$")
 OUTCOMES = ("ok", "failed", "repaired", "unused")
 OK_KINDS = {"ok_skill": "ok by skill", "ok_trigger": "ok by trigger"}
 OK_KINDS |= {"ok_unknown": "ok from an unknown source"}
@@ -201,7 +200,7 @@ def archive_fields(cfg: config.Config, args: argparse.Namespace) -> dict[str, st
     cover = " ".join((args.covered_by or "").split())
     if not cover:
         return out
-    if not SKILL_RE.match(cover):
+    if not prompts.SKILL_NAME_RE.fullmatch(cover):
         raise Refused("--covered-by is a procedure slug or a skill name", FORMAT)
     if cover in args.slug:
         raise Refused(f"{cover} cannot cover itself", CONFLICT)

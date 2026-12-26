@@ -317,6 +317,7 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     if procgate.settle(ctx, sections):
         sections[KEY], reason = procfmt.CANDIDATE, None
     else:
-        sections[KEY] = status_of(len(placed) + len(dropped), len(placed), dropped)
+        proposed = bool(placed or dropped or not known)
+        sections[KEY] = status_of(int(proposed), len(placed), dropped)
     written = [slug for item in placed for slug in item.notes]
     ctx.result[KEY] = {"written": written, "dropped": reason}

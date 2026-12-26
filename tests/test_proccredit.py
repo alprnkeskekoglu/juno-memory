@@ -338,6 +338,14 @@ class Track(Base):
         self.assertIn(f"6 led by {OTHER}", self.ok("procedures", "list"))
         self.assertEqual([r["outcome"] for r in self.rows()], ["ok"] * 10)
 
+    def test_a_later_card_that_says_nothing_takes_no_led_run_back(self) -> None:
+        self.full_window()
+        self.led("seg-0")
+        seg = ledgerio.fold(self.cfg, "seg-0")
+        for times in ([], [0.0] * 5):  # a card with no command, and one shorter than its commands
+            procrunio.track(self.cfg, seg, ran(*FIVE)[: len(times)], times[:2])
+            self.assertEqual(len(procrunio.led_rows(self.cfg)["review"]), 1)
+
     def test_a_led_run_takes_nothing_from_clean_runs_that_name_their_source(self) -> None:
         self.full_window(src="steps")
         self.led("seg-0")

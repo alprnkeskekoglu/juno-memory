@@ -181,7 +181,10 @@ def led_rows(cfg: config.Config) -> Runs:
 
 
 def keep_led(led: Runs, slug: str, row: dict[str, Any]) -> None:
-    """This segment's `led` run, once; a later card may have found another verdict."""
+    """This segment's `led` run, once; a later card may have found another verdict, but one that
+    says nothing takes no `led` run back (a full window has no row of it to compare with)."""
+    if row.get("outcome") in ("unused", procrun.IRRELEVANT):
+        return
     rows = [r for r in led.get(slug, []) if r["sid"] != row["sid"]]
     if row.get("outcome") == procrun.LED:
         rows.append({k: row.get(k) for k in ("sid", "t", "led")})
@@ -305,7 +308,7 @@ def known_commands(
 
     def known(name: str) -> bool:
         nonlocal installed
-        if name in slash:
+        if name in slash or ":" in name:  # `/plugin:skill` is no sentence
             return True
         if installed is None:
             from juno.adapters import skillcatalog  # late: it reads the exported skills
@@ -359,6 +362,7 @@ def track(
         every = set()
     used = {skillfmt.slug_of(s, every) for s in seg.procs_used}
     how = dict.fromkeys(seg.procs_fired, "fired") | dict.fromkeys(used, "skill")
+    times = [*times, *[0.0] * (len(commands) - len(times))]
     runs, last, led = load(cfg), last_ok(cfg), led_rows(cfg)
     known = known_commands(cfg, seg, slash)
     retired = vaultview.read_retired(cfg.state)
