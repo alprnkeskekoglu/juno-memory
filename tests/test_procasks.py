@@ -8,7 +8,7 @@ import unittest
 
 from juno.adapters import learnio, procrunio, skillsync
 from juno.core import procasks, procfmt, skillfmt, vaultfmt
-from tests.support import skillselect
+from tests.support import procflows, skillselect
 from tests.support.cardcase import CardCase
 from tests.test_writegate_cli import QUOTE, Base
 
@@ -181,6 +181,8 @@ class SessionEnd(CardCase):
         self.rel = "procedures/page.md"
 
     def learn(self, *items: object) -> dict[str, str]:
+        for item in items:
+            procflows.seen_before(self.cfg(), item)  # a new flow is written when it repeats (#131)
         raw = json.dumps({"procedures": list(items)})
         return learnio.apply(self.cfg(), self.seg(), raw, DIGEST, [])[1]
 
@@ -237,6 +239,7 @@ class SessionEnd(CardCase):
         self.ran()
         steps = ["Run `sitectl build page.html`", "Run `sitectl check page.html --links`"]
         new = {"slug": "links", "title": "Check the links", "steps": steps, "asks": []}
+        procflows.seen_before(self.cfg(), new)
         digest = DIGEST + "sitectl check page.html --links\n"
         raw = json.dumps({"procedures": [new, {"slug": "page", "asks": ["siteye yükle"]}]})
         found, sections = learnio.apply(self.cfg(), self.seg(), raw, digest, [])

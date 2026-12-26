@@ -9,6 +9,7 @@ import unittest
 from juno.adapters import cardrun, firesio, ledgerio, proccurator, procrunio, skillsync
 from juno.core import (
     digest,
+    doctor_learning,
     ledger,
     proccredit,
     proccurate,
@@ -21,7 +22,7 @@ from juno.core import (
 from juno.handlers import post_tool_use
 from tests.support.cardcase import CardCase
 from tests.support.hooks import SID
-from tests.test_writegate_cli import Base
+from tests.test_writegate_cli import QUOTE, Base
 
 DAY = 86400.0
 STEPS = [
@@ -258,12 +259,28 @@ class Track(Base):
         self.led("seg-4")
         found = proccurator.current(self.cfg).propose
         why = f"5 runs led by the skill {OTHER}, none by its own"
-        self.assertEqual(found, {"review": why})
+        self.assertEqual({k: v.why for k, v in found.items()}, {"review": why})
         self.assertIn(f"archive it? {why}", self.ok("procedures", "list"))
         details = json.loads(self.juno("doctor", "--json", *self.sb.install_args())[1])["checks"]
-        named = [c for c in details if "juno procedures archive review" in c["detail"]]
+        named = [
+            c for c in details if "juno procedures archive review --reason copy" in c["detail"]
+        ]
         self.assertEqual(len(named), 1)
+        self.assertIn(f"--covered-by {OTHER} --evidence", named[0]["detail"])
         self.assertNotIn("status:", self.get("procedures/review.md"))  # proposed, not archived
+        self.ok("procedures", "archive", "review", "--reason", "copy", "--covered-by", OTHER,
+                "--evidence", QUOTE)  # fmt: skip
+        self.assertIn(f"archived (copy, covered by {OTHER})", self.ok("procedures", "list"))
+        self.assertEqual(proccurator.current(self.cfg).propose, {})
+
+    def test_a_live_procedure_with_the_skill_s_name_is_not_named_as_the_cover(self) -> None:
+        self.put("procedures/review.md", proc())
+        self.put("procedures/cut-release.md", proc())
+        self.led("seg-0", "cut-release")
+        self.set_config("[procedures]\nled_archive_runs = 1\n")
+        live = proccurator.current(self.cfg).propose
+        ((_, _, text),) = doctor_learning.propose_checks(live, ["review", "cut-release"])
+        self.assertNotIn("--covered-by", text)  # it would name the file the session end updates
 
     def test_the_proposal_is_off_by_default_and_stops_at_a_run_by_its_own_skill(self) -> None:
         self.put("procedures/review.md", proc())

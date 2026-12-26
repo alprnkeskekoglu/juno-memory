@@ -21,7 +21,17 @@ from typing import Any
 
 from juno import config
 from juno.adapters import firesio, fs, gate, procrunio, store, vaultview
-from juno.core import autonomy, proccurate, procrun, skillfmt, topics, vaultfmt, writegate
+from juno.core import (
+    autonomy,
+    procarchive,
+    proccurate,
+    procfmt,
+    procrun,
+    skillfmt,
+    topics,
+    vaultfmt,
+    writegate,
+)
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -124,6 +134,7 @@ def archive(cfg: config.Config, seg: Segment, run: str, slug: str, why: str) -> 
             if not text or vaultfmt.is_archived(vaultfmt.parse_frontmatter(text)[0]):
                 return False
             new = writegate.set_field(text, "status", "archived")
+            new = writegate.set_field(new, procfmt.REASON, procarchive.curator_reason(why))
             res = gate.commit(
                 cfg, seg, "procedure", rel, new, evidence(slug), extra=extra, engine=True,
                 run_cap=False, refresh=False,

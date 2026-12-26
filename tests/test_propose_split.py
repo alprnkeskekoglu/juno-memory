@@ -9,6 +9,7 @@ from juno.adapters.learnkinds import knowledge, pitfalls, procedures, threads, t
 from juno.adapters.learnkinds.base import Ctx
 from juno.cmd import undo
 from juno.core import routing
+from tests.support import procflows
 from tests.support.cardcase import card, with_extract
 from tests.test_ticket_kind import KEY, TicketCase, result, say, tool
 
@@ -76,6 +77,9 @@ class ProposeSplit(TicketCase):
             "# Pitfalls\n\n- An old lesson · triggers: - · none; segment x · 2026-01-01\n",
         )
         self.session()
+        procflows.seen_before(
+            self.cfg(), extract_data({})["procedures"][0]
+        )  # written once repeated
         self.path = self.transcript(
             *self.hand_rows(),
             tool(

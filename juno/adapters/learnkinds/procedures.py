@@ -1,13 +1,22 @@
+from dataclasses import replace
 from typing import Any, TypeGuard
 
-from juno.adapters import gate, procpool, procrunio, store, triggervet, vaultview
-from juno.adapters.learnkinds.base import Ctx, Placed, commit, list_md, status_of, today
+from juno.adapters import (
+    gate,
+    proccurator,
+    procgate,
+    procpool,
+    procroute,
+    procrunio,
+    triggervet,
+    vaultview,
+)
+from juno.adapters.learnkinds.base import Ctx, Placed, commit, status_of, today
 from juno.core import (
     privacy,
     procasks,
     procfmt,
     procids,
-    procmatch,
     procverify,
     topics,
     trigshape,
@@ -32,8 +41,9 @@ def instructions(ctx: Ctx) -> list[str]:
     return [
         '- "procedures": at most 1 {"slug", "title", "steps", "triggers", "repos"}: a repeatable '
         "step sequence that worked in this segment and will be needed again (a build or render "
-        "pipeline, a release, a deploy check, a migration). A multi-step flow this segment built "
-        "and verified working counts as repeatable unless the user said it is one-off. "
+        "pipeline, a release, a deploy check, a migration). Propose it also when it ran only once: "
+        "Juno holds a new flow back and writes it when it works again on another day. Leave out "
+        "a flow the user called one-off and one that serves a single ticket or fix. "
         '"slug": lowercase words joined by `-`. "title": 5-80 chars. "steps": 2-12 strings of '
         "5-200 chars. At least 2 steps, and at least half of them, name a command, file name or "
         "path (a token with a digit or one of `/ . _ -`) that this segment ran or that appears "
@@ -51,7 +61,7 @@ def instructions(ctx: Ctx) -> list[str]:
         'Optional: "when" (one line, 20-200 chars: when the flow applies), "pitfalls" (0-5 '
         "lines: a failure this segment hit and the fix that worked), "
         '"verification" (0-3 lines: how to tell the flow worked). A flow under "Repeated flows" '
-        "ran in other sessions too: write it when it worked here, unless a procedure covers it. "
+        "ran in other sessions too: propose it when it worked here, unless a procedure covers it. "
         '"asks" (optional, 0-4): how the user asked for this flow, 2-6 words each, copied word '
         "for word from a typed user prompt in the language they typed; only words they would "
         "use again to start it: no person names, ticket keys, paths or numbers. "
@@ -62,7 +72,7 @@ def instructions(ctx: Ctx) -> list[str]:
 
 
 def state(ctx: Ctx) -> str:
-    names = [n[:-3] for n in list_md(ctx.cfg, "procedures")]
+    names = list(procpool.pool(ctx.cfg))  # an archived one covers nothing (#82)
     found = "Procedure files: " + (", ".join(names) or "-")
     clean = [slug for slug in procrunio.ran_clean(ctx.cfg, ctx.seg.sid) if slug in names]
     if not clean:
@@ -75,7 +85,7 @@ def state(ctx: Ctx) -> str:
 def live_text(ctx: Ctx, slug: str) -> str:
     """The procedure's text, `""` when it is missing, hidden, private or archived."""
     rel = f"procedures/{slug}.md"
-    text = store.read_text(gate.vault_file(ctx.cfg, rel))
+    text = procroute.text_of(ctx, slug)
     hidden = vaultfmt.hidden_reason(rel, text, vaultview.read_retired(ctx.cfg.state))
     return "" if hidden else text
 
@@ -84,18 +94,38 @@ def live_fields(ctx: Ctx, slug: str) -> vaultfmt.Fields:
     return vaultfmt.parse_frontmatter(live_text(ctx, slug))[0]
 
 
-def phrases(ctx: Ctx, raw: object, old: list[str], slug: str) -> list[str]:
-    """`old` with the phrases the user typed in this segment (`procasks`, #132)."""
+def ask_limits(ctx: Ctx) -> procasks.Limits:
     cfg = ctx.cfg
-    limits = procasks.Limits(
+    return procasks.Limits(
         cfg.get_str("language", "preset"),
         cfg.language_list("stopwords"),
         triggervet.stoplist(cfg),
         cfg.get_list("privacy", "names"),
         cfg.privacy_prefixes(),
     )
+
+
+def phrases(ctx: Ctx, raw: object, old: list[str], slug: str) -> list[str]:
+    """`old` with the phrases the user typed in this segment (`procasks`, #132)."""
+    limits = ask_limits(ctx)
     new = procasks.accepted(raw, list(ctx.seg.prompts.values()), limits)
-    return procasks.merged(old, new, procrunio.ask_counts(cfg, slug), limits.preset)
+    return procasks.merged(old, new, procrunio.ask_counts(ctx.cfg, slug), limits.preset)
+
+
+def promoted(ctx: Ctx, text: str) -> str:
+    """A new procedure with the phrases its candidate kept, checked against the config of now."""
+    waited = list(getattr(ctx.flow, "asks", ()))
+    if not waited:
+        return text
+    had = procfmt.asks_of(vaultfmt.parse_frontmatter(text)[0])
+    limits = ask_limits(ctx)
+    asks = procasks.merged([], [*had, *procasks.accepted(waited, waited, limits)], {})
+    new = writegate.with_field(text, "asks", procfmt.asks_value(asks)) if asks != had else text
+    try:
+        writegate.check_length(new, "procedure")
+    except Refused:
+        return text
+    return new
 
 
 def asks_only(item: object) -> TypeGuard[dict[str, Any]]:
@@ -189,36 +219,33 @@ def check(ctx: Ctx, item: object) -> tuple[str | None, dict[str, Any]]:
     }
 
 
-def carried(found: dict[str, Any], slug: str, old: str) -> dict[str, Any]:
-    """The new item under the existing slug, keeping what the existing file has and the model
-    did not see: its triggers, repos, `when`, pitfalls and checks, where the item brings none."""
-    fields, body = vaultfmt.parse_frontmatter(old)
-    had = {
-        "triggers": [str(v) for v in as_list(fields.get("triggers"))],
-        "repos": [str(v) for v in as_list(fields.get("repos"))],
-        "when": str(fields.get("when") or ""),
-        "pitfalls": procfmt.section(body, "Pitfalls"),
-        "checks": procfmt.section(body, "Verification"),
-    }
-    return {**found, "slug": slug, **{k: v for k, v in had.items() if not found.get(k)}}
-
-
 def place(ctx: Ctx, found: dict[str, Any]) -> tuple[Placed | None, str | None]:
+    """The file the item is written to now, or why not: a new flow waits (`candidate`) until it
+    repeats, and none is written that an installed skill covers (#131)."""
+    way = procroute.route(ctx, found)
+    if way.problem:
+        return None, way.problem
+    placed, problem = rendered(ctx, way)
+    back = procroute.RESTORED_KEY in ctx.result
+    if placed and (way.fresh or back):  # one that comes back has repeated long ago
+        problem = procgate.judge(ctx, way.found, placed.text, repeat=way.fresh)
+        if problem:
+            ctx.result.pop(procroute.RESTORED_KEY, None)
+        else:
+            placed = replace(placed, text=promoted(ctx, placed.text))
+    return (None, problem) if problem else (placed, None)
+
+
+def rendered(ctx: Ctx, way: procroute.Route) -> tuple[Placed | None, str | None]:
     cfg = ctx.cfg
+    found, old = way.found, way.old
     rel = f"procedures/{found['slug']}.md"
-    old = store.read_text(gate.vault_file(cfg, rel))
-    if not old:
-        mine = procmatch.Proc([found["title"], *found["steps"]], found["repos"], found["triggers"])
-        near = procmatch.nearest(mine, procpool.pool(cfg, found["slug"]))
-        if near and near.reason != "words":
-            ctx.result["procedure_alike"] = near.slug  # the same commands, maybe another flow:
-            return None, "alike"  # never overwritten on that alone
-        if near:  # a copy under a new slug updates the one the vault has (#82)
-            rel = f"procedures/{near.slug}.md"
-            old = store.read_text(gate.vault_file(cfg, rel))
-            found = carried(found, near.slug, old)
-    if old and vaultfmt.hidden_reason(rel, old, vaultview.read_retired(cfg.state)):
+    kept = procroute.unarchived(old)  # an archived file only gets here to come back
+    if old and vaultfmt.hidden_reason(rel, kept, vaultview.read_retired(cfg.state)):
+        ctx.result.pop(procroute.RESTORED_KEY, None)
         return None, "path"
+    if way.text:
+        return Placed(rel, way.text, "procedure", notes=(found["slug"],)), None
     try:
         title = gate.scan_line(cfg, found["title"], "title")
         steps = [gate.scan_line(cfg, s, "step") for s in found["steps"]]
@@ -267,6 +294,9 @@ def propose(ctx: Ctx, data: dict[str, Any]) -> tuple[list[Placed], dict[str, int
 def write(ctx: Ctx, placed: list[Placed]) -> None:
     for item in placed:
         commit(ctx, item)
+    back = (ctx.result.get(procroute.RESTORED_KEY) or {}).get("archived")
+    if any(back in item.notes for item in placed):
+        proccurator.touch(ctx.cfg, str(back))  # a fresh signal: not archived again tomorrow
 
 
 def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
@@ -274,8 +304,10 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
         return
     placed, dropped = propose(ctx, data)
     write(ctx, placed)
-    ctx.result[KEY] = {
-        "written": [slug for item in placed for slug in item.notes],
-        "dropped": next(iter(dropped), None),
-    }
-    sections[KEY] = status_of(1, len(placed), dropped)
+    reason = next(iter(dropped), None)
+    if procgate.settle(ctx, sections):
+        sections[KEY], reason = procfmt.CANDIDATE, None
+    else:
+        sections[KEY] = status_of(1, len(placed), dropped)
+    written = [slug for item in placed for slug in item.notes]
+    ctx.result[KEY] = {"written": written, "dropped": reason}

@@ -92,6 +92,7 @@ class Proc(NamedTuple):
     texts: Sequence[str]  # title and steps
     repos: Sequence[str] = ()
     triggers: Sequence[str] = ()
+    when: str = ""
 
 
 class Near(NamedTuple):

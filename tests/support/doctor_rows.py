@@ -140,7 +140,38 @@ def literal_run_id(case: WriteCase) -> None:
     )
 
 
+OLD_PROCEDURE = "---\ntitle: Old flow\nstatus: archived\n{}---\n\n1. Run `tool go`\n"
+
+
+def archived_without_reason(case: WriteCase) -> None:
+    case.put("procedures/old-flow.md", OLD_PROCEDURE.format(""))
+
+
+def held_back_flow(case: WriteCase) -> None:
+    """#82: a session-end flow was not written, since the archived file calls it a copy."""
+    import json
+    import os
+    import time
+
+    case.put("procedures/old-flow.md", OLD_PROCEDURE.format("archived_reason: copy\n"))
+    os.makedirs(os.path.join(case.sb.state, "cards"), exist_ok=True)
+    row = {
+        "t": time.time(),
+        "status": "ok",
+        "sections": {"procedures": "dropped:archived_copy"},
+        "archived_copy": {"slug": "new-flow", "archived": "old-flow", "reason": "copy"},
+    }
+    with open(os.path.join(case.sb.state, "cards", "runs.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(row) + "\n")
+
+
 OVERFLOW_ID = "r0f0f0f"
+
+
+def waiting_flow(case: WriteCase) -> None:
+    from tests.support import procflows
+
+    procflows.seen_before(case.cfg, procflows.item("new-flow", procflows.NEW_ONE), 1)
 
 
 def queued_overflow(case: WriteCase) -> None:
@@ -395,7 +426,42 @@ EXTRA_ROWS = (
         "juno procedures archive",
         "procedures",
         "repeats another skill",
-        ("procedures", "archive", "deploy", "--evidence", QUOTE),
+        (
+            "procedures",
+            "archive",
+            "deploy",
+            "--reason",
+            "copy",
+            "--covered-by",
+            "other:deploy",
+            "--evidence",
+            QUOTE,
+        ),
         procedure_led_by_a_skill,
+    ),
+    Row(
+        "archive reason",
+        "juno procedures archive",
+        "procedures",
+        "archived with no reason",
+        ("procedures", "archive", "old-flow", "--reason", "copy", "--evidence", QUOTE),
+        archived_without_reason,
+    ),
+    Row(
+        "held back flow",
+        "juno procedures restore",
+        "learning drops",
+        "copies of archived files",
+        ("procedures", "restore", "old-flow", "--evidence", QUOTE),
+        held_back_flow,
+    ),
+    Row(
+        "flows that wait",
+        "juno procedures candidates",
+        "procedures",
+        "wait to repeat",
+        ("procedures", "candidates"),
+        waiting_flow,
+        lists=True,
     ),
 )

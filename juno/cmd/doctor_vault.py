@@ -473,6 +473,7 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         + dv.learning_checks(rows, pending, now, writes)
         + doctor_learning.drop_checks(rows, now)
         + doctor_skills.skill_checks(cfg)
+        + doctor_skills.archive_checks(cfg, rows, now)
         + review_checks(cfg)
         + literal_id_checks(cfg)
         + dv.staged_checks(held, now)
@@ -480,12 +481,12 @@ def runs_checks(cfg: config.Config) -> list[Check]:
 
 
 def review_checks(cfg: config.Config) -> list[Check]:
-    from juno.adapters import proccurator, procrunio
+    from juno.adapters import proccurator, procpool, procrunio
 
     missing = procrunio.meta(cfg).get("missing") or {}
     return [
         *doctor_learning.review_checks(sorted(procrunio.reviewing(cfg))),
-        *doctor_learning.propose_checks(proccurator.current(cfg).propose),
+        *doctor_learning.propose_checks(proccurator.current(cfg).propose, procpool.pool(cfg)),
         *doctor_learning.missing_checks({str(k): list(v) for k, v in missing.items()}),
     ]
 
