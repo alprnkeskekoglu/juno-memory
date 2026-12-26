@@ -23,17 +23,22 @@ def matching(cfg: config.Config, error: str, denied: bool) -> list[topics.Entry]
     """The pitfalls whose pattern matches, most specific first (the longest own text). A denied
     permission is no mistake of the command: only a pattern that names one matches it."""
     found: list[topics.Entry] = []
+    budget = patternrun.Budget()
+    slow: list[str] = []
     for entry in topicsio.index(cfg):
         pattern = entry[5] if len(entry) > 5 else ""
         if not pattern or (denied and not patterns.for_denials(pattern)):
             continue
         try:
-            hit = patternrun.found(pattern, error)
-        except patternrun.TooSlow as exc:
-            store.log_error(cfg, f"error-pattern {entry[0]}", exc)
+            hit = budget.found(pattern, error)
+        except patternrun.TooSlow:
+            slow.append(str(entry[0]))
             continue
         if hit:
             found.append(entry)
+    if slow:
+        note = patternrun.TooSlow(f"{len(slow)} error patterns not checked in time")
+        store.log_error(cfg, f"error-pattern {slow[0]}", note)
     return sorted(found, key=lambda e: (-patterns.literal_chars(e[5]), -len(e[5])))
 
 

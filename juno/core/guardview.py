@@ -18,7 +18,7 @@ PLAIN_RE = re.compile(r"[^\\'\"`$#<\n()]+")
 QUOTED_RE = re.compile(r"[^\\\"`$]+")
 BRACE_RE = re.compile(r"[^\\'\"`$}]+")
 ANSI_RE = re.compile(r"'(?:[^'\\]|\\.)*+'", re.S)
-HEREDOC_RE = re.compile(r"<<(-?)[ \t]*((?:'[^'\n]*'|\"[^\"\n]*\"|\\.|[\w.+%@:,=/-])+)")
+HEREDOC_RE = re.compile(r"<<(-?)[ \t]*((?:'[^'\n]*'|\"[^\"\n]*\"|\\.|[^\s;&|<>()'\"\\`])+)")
 WORD_BREAK = " \t\n;&|()"
 
 
@@ -26,12 +26,30 @@ def blank(command: str) -> str:
     """The first `SCAN_CHARS` characters of `command` with its literal text blanked out."""
     scan = _Scan(command[:SCAN_CHARS])
     try:
-        while scan.pos < len(scan.text):
-            scan.code("")
-            scan.keep(1)  # a closing bracket nobody opened
+        scan.whole()
     except RecursionError:
         return ""
     return "".join(scan.out)
+
+
+def without_heredocs(command: str) -> str:
+    """`command` with its heredoc bodies taken out, "" when it is nested too deeply to tell. What
+    is over `SCAN_CHARS` is left out from the last white space on, so no word is cut."""
+    text = command[:SCAN_CHARS]
+    if len(command) > SCAN_CHARS:
+        text = text[: max(text.rfind(" "), text.rfind("\n"), 0)]
+    if "<<" not in text:
+        return text
+    scan = _Scan(text)
+    try:
+        scan.whole()
+    except RecursionError:
+        return ""
+    out, done = [], 0
+    for start, end in scan.spans:
+        out.append(text[done:start])
+        done = end
+    return "".join([*out, text[done:]])
 
 
 class _Scan:
@@ -39,6 +57,13 @@ class _Scan:
         self.text = text
         self.pos = 0
         self.out: list[str] = []
+        self.pending: list[tuple[str, bool]] = []  # heredocs whose body starts on the next line
+        self.spans: list[tuple[int, int]] = []  # where the bodies are
+
+    def whole(self) -> None:
+        while self.pos < len(self.text):
+            self.code("")
+            self.keep(1)  # a closing bracket nobody opened
 
     def keep(self, count: int) -> None:
         self.out.append(self.text[self.pos : self.pos + count])
@@ -55,7 +80,6 @@ class _Scan:
 
     def code(self, closer: str, arithmetic: bool = False) -> None:
         """Words the shell reads as code, up to `closer` (left in place) or the end."""
-        bodies: list[tuple[str, bool]] = []
         while self.pos < len(self.text):
             plain = PLAIN_RE.match(self.text, self.pos)
             if plain:
@@ -73,20 +97,19 @@ class _Scan:
             elif char in "`$(":
                 self.expansion(arithmetic)
             elif char == "#" and self.word_start():
-                end = self.text.find("\n", self.pos)
-                self.pos = len(self.text) if end < 0 else end
+                ends = [self.text.find(mark, self.pos) for mark in ("\n", closer or "\n")]
+                if closer != "`":
+                    ends = ends[:1]
+                self.pos = min((e for e in ends if e >= 0), default=len(self.text))
             elif char == "<" and not arithmetic:
-                self.redirect(bodies)
+                self.redirect()
             else:
                 self.keep(1)
                 if char == "\n":
-                    for i, (word, tabs) in enumerate(bodies):
-                        self.pos += bool(i) and self.at("\n")
-                        self.body(word, tabs)
-                    bodies = []
+                    self.bodies()
 
     def word_start(self) -> bool:
-        return self.pos == 0 or self.text[self.pos - 1] in WORD_BREAK
+        return self.pos == 0 or self.text[self.pos - 1] in WORD_BREAK + "`"
 
     def escaped(self) -> None:
         if self.at("\\\n"):
@@ -160,7 +183,7 @@ class _Scan:
                 self.expansion(False, quoted)
         self.keep(1)
 
-    def redirect(self, bodies: list[tuple[str, bool]]) -> None:
+    def redirect(self) -> None:
         if self.at("<<<"):
             self.keep(3)
             return
@@ -169,9 +192,19 @@ class _Scan:
             self.keep(1)
             return
         word = re.sub(r"\\(.)|['\"]", r"\1", found.group(2))
-        bodies.append((word, bool(found.group(1))))
+        self.pending.append((word, bool(found.group(1))))
         self.keep(2)
         self.hide(found.end())
+
+    def bodies(self) -> None:
+        """After a line break: the bodies of the heredocs of that line, also of one whose
+        substitution was closed before its body: `x=$(cat <<EOF)`."""
+        waiting, self.pending = self.pending, []
+        for i, (word, tabs) in enumerate(waiting):
+            self.pos += bool(i) and self.at("\n")
+            start = self.pos
+            self.body(word, tabs)
+            self.spans.append((start, self.pos))
 
     def body(self, word: str, tabs: bool) -> None:
         """Skip a heredoc body and its closing line, up to the line break after it."""

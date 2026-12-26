@@ -78,25 +78,26 @@ def vault_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any]
     )
 
 
-def guard_refusal(cfg: config.Config, payload: dict[str, Any]) -> dict[str, Any] | None:
-    """The one denial of a command a guard matches (#119). A guard that fails lets it run."""
+def ask_guards(cfg: config.Config, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """(the denial of a command a guard matches, else what to say about it) (#119). A guard that
+    fails lets the command run."""
     if payload.get("tool_name") != agentcalls.TOOL:
-        return None
+        return None, ""
     if not os.path.exists(os.path.join(cfg.state, GUARDS_FILE)):
-        return None
+        return None, ""
     try:
         from juno.adapters import guardio  # late: only with an accepted guard
 
-        reason = guardio.refusal(cfg, payload)
+        found = guardio.check(cfg, payload)
     except Exception as exc:
         sys.stderr.write(f"Juno: guards skipped ({type(exc).__name__}); the command runs\n")
-        return None
-    return deny(reason) if reason else None
+        return None, ""
+    return (deny(found.denied) if found.denied else None), found.context
 
 
 def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None:
     tool = payload.get("tool_name")
-    stopped = guard_refusal(cfg, payload)  # first: a denied call leaves no marker behind
+    stopped, lesson = ask_guards(cfg, payload)  # first: a denied call leaves no marker behind
     if stopped:
         return stopped
     if not agentcalls.mark(cfg, payload):
@@ -112,5 +113,6 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
             return refusal
     cap = cfg.get_int("caps", "hook_output_chars")
     voice = voiceio.pre_tool(cfg, payload, tool_input(payload))
-    text = topicsio.for_tool(cfg, payload, cap - len(voice) - 2 if voice else cap)
-    return output(cfg, "PreToolUse", "\n\n".join(t for t in (voice, text) if t))
+    first = "\n\n".join(t for t in (lesson, voice) if t)
+    text = topicsio.for_tool(cfg, payload, cap - len(first) - 2 if first else cap)
+    return output(cfg, "PreToolUse", "\n\n".join(t for t in (first, text) if t))

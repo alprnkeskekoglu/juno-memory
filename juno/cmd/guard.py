@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import guardio, guardpropose, guardreplayio, queues
 from juno.cmd import write
-from juno.core import guards, topics
+from juno.core import candidates, guardconsent, guards, topics
 from juno.core.digest import clip
 from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, MISSING, Refused
+from juno.core.ledger import Segment
 
 TEXT_CHARS = 100
 MAX_DAYS = 3650
@@ -67,7 +68,8 @@ def line_of(row: guards.Row) -> str:
     if row.status == guards.ACTIVE:
         state += (
             f" since {day(record.get('t'))}, denied {record.get('denied') or 0}, "
-            f"sent again {record.get('resent') or 0}"
+            f"sent again {record.get('resent') or 0}, "
+            f"ran after {guards.DENIALS} denials {record.get('passed') or 0}"
         )
     where = f"{topics.PITFALLS_FILE}:{row.number}"
     return f"{row.name} · {state} · {where} · {row.pattern} · {clip(row.text, TEXT_CHARS)}"
@@ -113,7 +115,8 @@ def usable_row(cfg: config.Config, raw: str) -> guards.Row:
 def do_replay(cfg: config.Config, args: argparse.Namespace) -> int:
     row = usable_row(cfg, args.id)
     result = guardreplayio.replay(cfg, row, args.days, args.samples)
-    print("\n".join(guardreplayio.lines(result, row.name, args.samples)))
+    full = guardreplayio.days_of(cfg, None)
+    print("\n".join(guardreplayio.lines(result, row.name, args.samples, full)))
     return 0
 
 
@@ -130,14 +133,28 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
     if row.status == guards.ACTIVE:
         print(f"Juno: {row.name} is already active; nothing changed")
         return 0
-    if not write.chosen(cfg, seg, row.name[len(topics.PITFALL_PREFIX) :]):
+    require_consent(cfg, seg, row, candidates.guard_id(row.name, guards.sha(row.pattern)))
+    make_active(cfg, row, args.days)
+    return 0
+
+
+def require_consent(cfg: config.Config, seg: Segment, row: guards.Row, cid: str) -> None:
+    """The user named the guard (by the pitfall's id or the pending item's) and did not decline
+    it with the same words."""
+    ids = (row.name[len(topics.PITFALL_PREFIX) :], cid)
+    if not any(write.chosen(cfg, seg, i) for i in ids):
         raise Refused(
             f"the user did not choose {row.name} in this segment: its id must appear in a prompt "
             "the user typed or an AskUserQuestion answer the user chose",
             EVIDENCE,
         )
-    make_active(cfg, row, args.days)
-    return 0
+    said = (list(seg.prompts.values()), list(seg.answers.values()))
+    if guardconsent.declined(said, ids, row.text, write.preset(cfg)):
+        raise Refused(
+            f"what the user last said about {row.name} in this segment does not accept it; ask "
+            "with AskUserQuestion, one option being to accept it",
+            EVIDENCE,
+        )
 
 
 def make_active(cfg: config.Config, row: guards.Row, days: int | None = None) -> None:
@@ -153,6 +170,7 @@ def accept_items(cfg: config.Config, ids: list[str]) -> int:
     write.require_chosen(cfg, seg, items)
     for item in items:
         row = usable_row(cfg, str(item.get("pitfall")))
+        require_consent(cfg, seg, row, str(item["id"]))
         if guards.sha(row.pattern) != item.get("sha"):
             raise Refused(
                 f"the guard of {row.name} changed since {item['id']} was queued", CONFLICT
@@ -163,9 +181,12 @@ def accept_items(cfg: config.Config, ids: list[str]) -> int:
 
 def accepted(row: guards.Row, result: guardreplayio.Result) -> str:
     failed, succeeded = result.counts["failed"], result.counts["succeeded"]
+    read = f"the last {result.days} days"
+    if result.partial:
+        read += f" ({result.partial}; the last {result.whole_days} days completely)"
     return (
         f"Juno: guard {row.name} is active: it matched {failed} failed and {succeeded} successful "
-        f"commands in the last {result.days} days. It denies a matching command once; "
+        f"commands in {read}. It denies a matching command once; "
         f"`juno guard off {row.name}` turns it off"
     )
 

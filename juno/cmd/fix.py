@@ -80,6 +80,10 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         lines[index] = ("- " if bullet else "") + text
         check_patterns(rel, lines[index])
         res = gate.commit(cfg, seg, "fix", rel, writegate.join(lines), evidence)
+    if rel == "pitfalls.md":
+        from juno.adapters import guardio  # late: pitfalls only
+
+        guardio.after_write(cfg)
     return gateio.report(res, "line corrected in")
 
 

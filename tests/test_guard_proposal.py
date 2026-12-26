@@ -7,8 +7,9 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from juno.adapters import autosettle, guardio, guardpropose, ledgerio, queues
+from juno.adapters import autosettle, guardio, guardpropose, guardreplayio, ledgerio, queues
 from juno.core import candidates, errorkey, guards, pitfallfmt
+from juno.core.guardreplay import Call
 from tests.support.bashlog import NO_MATCH, bash, save
 from tests.support.cardcase import CardCase, card, with_extract
 from tests.support.guardcase import PATTERN, TEXT, WRONG, pitfall
@@ -37,7 +38,7 @@ class ErrorKey(unittest.TestCase):
 
 
 class Count(CardCase):
-    def fail(self, error: str = NO_MATCH, sid: str = SID, **extra: Any) -> None:
+    def fail_call(self, error: str = NO_MATCH, sid: str = SID, **extra: Any) -> None:
         self.hook(
             "post_tool_use_failure",
             self.payload(
@@ -51,7 +52,7 @@ class Count(CardCase):
         )
 
     def test_the_hook_stores_a_hash_and_no_text(self) -> None:
-        self.fail(NO_MATCH + f" {SECRET}")
+        self.fail_call(NO_MATCH + f" {SECRET}")
         path = ledgerio.ledger_path(self.cfg(), SID)
         assert path
         with open(path, encoding="utf-8") as handle:
@@ -61,14 +62,14 @@ class Count(CardCase):
         self.assertEqual(sum(self.seg().fail_keys.values()), 1)
 
     def test_interrupts_and_refusals_are_not_errors_of_a_command(self) -> None:
-        self.fail("Permission to use Bash has been denied by the user")
-        self.fail("some words here", is_interrupt=True)
+        self.fail_call("Permission to use Bash has been denied by the user")
+        self.fail_call("some words here", is_interrupt=True)
         self.assertEqual(self.seg().fail_keys, {})
 
     def test_counts_add_up_over_sessions_and_a_second_run_changes_nothing(self) -> None:
-        self.fail()
-        self.fail(agent_id="agent-1")
-        self.fail(sid=OTHER_SID)
+        self.fail_call()
+        self.fail_call(agent_id="agent-1")
+        self.fail_call(sid=OTHER_SID)
         cfg = self.cfg()
         key, now = errorkey.of(NO_MATCH), time.time()
         self.assertEqual(guardpropose.sightings(cfg, self.seg(), now)[key], 2)
@@ -81,7 +82,7 @@ class Count(CardCase):
         self.assertEqual(guardpropose.sightings(cfg, self.seg(OTHER_SID), later)[key], 1)
 
     def test_a_broken_count_file_starts_again(self) -> None:
-        self.fail()
+        self.fail_call()
         for text in ("{", '{"v": 1, "errors": []}', '{"v": 1, "errors": {"a": {"by": 3}}}'):
             with open(guardpropose.path(self.cfg()), "w", encoding="utf-8") as handle:
                 handle.write(text)
@@ -99,7 +100,7 @@ class Proposal(Count):
         """`count` failed calls in the hook's ledger and in the transcript."""
         lines: list[str] = []
         for n in range(count):
-            self.fail(output)
+            self.fail_call(output)
             lines += bash(f"{command} dir{n}", output, True, sid=SID)
         return save(self.root, f"p/{SID}.jsonl", lines)
 
@@ -125,8 +126,68 @@ class Proposal(Count):
     def test_a_transcript_that_reads_differently_from_the_hook_counts_too(self) -> None:
         lines = [x for n in range(3) for x in bash(f"{WRONG} dir{n}", NO_MATCH, True, sid=SID)]
         for _ in range(3):
-            self.fail("some other words the hook was given")
+            self.fail_call("some other words the hook was given")
         self.end_run(save(self.root, f"p/{SID}.jsonl", lines))
+        self.assertEqual(len(self.items()), 1)
+
+    def subagent(self, count: int) -> str:
+        """Failures of a subagent only: its hook calls and its own transcript."""
+        lines: list[str] = []
+        for n in range(count):
+            self.fail_call(agent_id="agent-1")
+            lines += bash(f"{WRONG} dir{n}", NO_MATCH, True, sid=SID, sidechain=True)
+        save(self.root, f"p/{SID}/subagents/agent-1.jsonl", lines)
+        return save(self.root, f"p/{SID}.jsonl", bash("ls", "a", sid=SID))
+
+    def test_failures_in_subagents_lead_to_a_proposal(self) -> None:
+        self.end_run(self.subagent(4))
+        self.assertEqual([i["failed"] for i in self.items()], [4])
+        self.assertEqual(len(self.items()[0]["commands"]), 4)
+
+    def test_a_key_in_a_failed_command_reaches_no_file_and_no_context(self) -> None:
+        body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
+        key = f"-----BEGIN PRIVATE KEY-----\n{body}\n"
+        for command in (f"cat > k <<'E'\n{key}E\n{WRONG}", f"echo '{key}' > k; {WRONG}"):
+            self.end_run(self.session(6, command=command))
+            self.assertEqual(len(self.items()), 1)
+            self.assertNotIn(body, json.dumps(self.items()))
+            self.assertNotIn(body, self.calls[-1]["prompt"])
+            start = self.payload("SessionStart", source="startup", session_id=OTHER_SID)
+            self.assertNotIn(body, json.dumps(self.hook("session_start", start)))
+
+    def test_a_partial_reading_alone_does_not_hold_the_proposal_back(self) -> None:
+        def stop(cfg: Any, scan: Any, since: float, seconds: float) -> Any:
+            for n in range(6):
+                yield Call(SID, f"{WRONG} dir{n}", True, NO_MATCH, time.time(), False)
+            scan.files, scan.read = 9, 1
+            scan.partial = True
+
+        with mock.patch.object(guardreplayio.transcriptscan, "calls", stop):
+            self.end_run(self.session(3))
+        item = self.items()[0]
+        self.assertTrue(item["ready"])
+        note = "only 1 of 9 transcripts were read in 15 s, newest first"
+        self.assertIn(note, candidates.rules_nudge([item]))
+        self.assertIn(note, candidates.guard_lines(item)[0])
+
+    def test_the_model_hears_of_a_repeated_error_no_guard_covers(self) -> None:
+        self.write("pitfalls.md", pitfall(guard="", error="no matches found") + "\n")
+        self.end_run(self.session(2))
+        self.assertNotIn(guardpropose.HINT, self.calls[-1]["prompt"])
+        self.end_run(self.session(3), self.learned(guard=PATTERN))
+        prompt = self.calls[-1]["prompt"]
+        self.assertIn(guardpropose.HINT + "\n- (eval):1: no matches found", prompt)
+        self.assertIn(f"command: {WRONG} dir2", prompt)
+        self.assertEqual(self.guard_in_file(), [PATTERN])
+        self.assertEqual(len(self.items()), 1)
+        self.end_run(self.session(3))
+        self.assertNotIn(guardpropose.HINT, self.calls[-1]["prompt"])  # a guard covers it now
+
+    def test_the_model_can_guard_a_mistake_only_subagents_made(self) -> None:
+        self.write("pitfalls.md", pitfall(guard="", error="no matches found") + "\n")
+        self.end_run(self.subagent(3), self.learned(guard=PATTERN))
+        self.assertIn(guardpropose.HINT, self.calls[-1]["prompt"])
+        self.assertEqual(self.guard_in_file(), [PATTERN])
         self.assertEqual(len(self.items()), 1)
 
     def test_twice_is_not_enough(self) -> None:

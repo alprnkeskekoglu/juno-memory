@@ -19,8 +19,10 @@ class Result:
     tally: guardreplay.Tally
     scan: transcriptscan.Scan
     days: int
-    why: list[str]  # why it cannot become active; empty when it can
+    why: list[str]  # what is wrong with the numbers; empty when they are within the limits
     limits: str
+    partial: str  # what a reading the time limit ended did not cover, "" for a complete one
+    whole_days: int  # the last days that were read without a gap
 
     @property
     def counts(self) -> dict[str, int]:
@@ -31,16 +33,30 @@ def accept(
     cfg: config.Config, row: guards.Row, days: int | None = None, seconds: float | None = None
 ) -> Result:
     """Make a guard active after a replay within the limits; raises `Refused` with the numbers.
-    The caller has checked that the user chose it."""
-    result = replay(cfg, row, days, seconds=seconds)
+    The caller has checked that the user chose it.
+
+    Fewer days than `[guards] replay_days` never hide a part of the history: the replay goes for
+    all of them, and everything it read counts. `days` only says how much of it must have been read
+    completely when the time limit ended the reading."""
+    full = days_of(cfg, None)
+    result = replay(cfg, row, max(days or full, full), seconds=seconds)
     failed, succeeded = result.counts[FAILED], result.counts[SUCCEEDED]
-    if result.why:
+    why = list(result.why)
+    if result.partial and result.whole_days < (days or result.days):
+        why.append(result.partial)
+        if result.whole_days:
+            why.append(
+                f"the last {result.whole_days} days were read completely: `juno guard accept "
+                f"{row.name} --days {result.whole_days}` is enough with these"
+            )
+    if why:
         raise Refused(
-            f"{row.name} stays a candidate: {'; '.join(result.why)} (matched and failed {failed}, "
+            f"{row.name} stays a candidate: {'; '.join(why)} (matched and failed {failed}, "
             f"matched and succeeded {succeeded}; {result.limits})",
             OTHER,
         )
-    guardio.activate(cfg, row, {"failed": failed, "succeeded": succeeded, "days": result.days})
+    read = result.whole_days if result.partial else result.days
+    guardio.activate(cfg, row, {"failed": failed, "succeeded": succeeded, "days": read})
     return result
 
 
@@ -61,7 +77,8 @@ def replay(
     now: float | None = None,
 ) -> Result:
     days = days_of(cfg, days)
-    since = (time.time() if now is None else now) - days * DAY
+    now = time.time() if now is None else now
+    since = now - days * DAY
     limit = cfg.get_int("guards", "replay_seconds") if seconds is None else seconds
     slow = 0
 
@@ -85,12 +102,13 @@ def replay(
     why = guardreplay.verdict(tally.counts, least, share)
     if slow:
         why.append(f"its patterns took too long on {slow} commands or outputs")
-    if scan.partial:
-        why.append(
-            f"only {scan.read} of {scan.files} transcripts were read in {limit:g} s: replay fewer "
-            "days with --days"
-        )
-    return Result(tally, scan, days, why, f"limits: {least} failed, {share:.0%} succeeded")
+    partial = (
+        f"only {scan.read} of {scan.files} transcripts were read in {limit:g} s, newest first"
+        if scan.partial
+        else ""
+    )
+    limits = f"limits: {least} failed, {share * 100:g}% succeeded"
+    return Result(tally, scan, days, why, limits, partial, min(scan.whole_days(now), days))
 
 
 @dataclass
@@ -162,13 +180,17 @@ def measured_lines(found: Measured, row: guards.Row, days: int) -> list[str]:
     out.append(f"{'':<24} {'before':>8} {'after':>8}")
     for label, old, new in zip(labels, cells(found.before), cells(found.after), strict=True):
         out.append(f"{label:<24} {old:>8} {new:>8}")
-    denied, resent = row.record.get("denied") or 0, row.record.get("resent") or 0
-    out.append(f"denied since it became active: {denied}, sent again: {resent}")
+    denied, resent, passed = (row.record.get(k) or 0 for k in ("denied", "resent", "passed"))
+    out.append(
+        f"denied since it became active: {denied}, sent again: {resent}, "
+        f"ran after {guards.DENIALS} denials: {passed}"
+    )
     out.append(f"skipped lines: {found.scan.reader.skipped}")
     return out + [f"note: {note}" for note in found.notes]
 
 
-def lines(result: Result, name: str, samples: bool) -> list[str]:
+def lines(result: Result, name: str, samples: bool, full: int = 0) -> list[str]:
+    """`full`: the days `juno guard accept` judges by, when these are fewer."""
     tally, reader = result.tally, result.scan.reader
     out = [
         f"{name}: {tally.calls} Bash calls in {len(tally.sessions)} sessions of the last "
@@ -188,7 +210,11 @@ def lines(result: Result, name: str, samples: bool) -> list[str]:
         f"same error, not matched {missed}",
         f"matched in subagents    {tally.agents}",
         f"skipped lines           {reader.skipped}"
-        + (f" ({reader.broken} broken, {reader.unknown} unknown)" if reader.skipped else ""),
+        + (
+            f" ({reader.broken} broken, {reader.unknown} unknown, {reader.long} too long)"
+            if reader.skipped
+            else ""
+        ),
     ]
     if result.scan.unreadable:
         out.append(f"unreadable transcripts  {result.scan.unreadable}")
@@ -203,11 +229,14 @@ def lines(result: Result, name: str, samples: bool) -> list[str]:
                 out += [f"{label}, for example:", *(f"  $ {text}" for text in kept)]
     elif any(tally.counts.values()):
         out.append("(--samples shows up to five redacted commands of each group)")
+    why = [*result.why, *([result.partial] if result.partial else [])]
+    if not why and result.days < full:
+        why = [f"`juno guard accept` judges the last {full} days, not {result.days}"]
     if tally.row.status == guards.ACTIVE:
-        judged = "; ".join(result.why) or "within the limits"
+        judged = "; ".join(why) or "within the limits"
         out.append(f"result: it is active; without its active time: {judged} ({result.limits})")
-    elif result.why:
-        out.append(f"result: stays candidate: {'; '.join(result.why)} ({result.limits})")
+    elif why:
+        out.append(f"result: stays candidate: {'; '.join(why)} ({result.limits})")
     else:
         out.append(f"result: may become active ({result.limits})")
     return out

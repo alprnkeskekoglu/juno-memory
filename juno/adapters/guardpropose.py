@@ -26,6 +26,11 @@ KEEP = 500
 SESSIONS = 50
 PER_RUN = 2
 REPLAY_SECONDS = 15
+HINTS = 3
+HINT = (
+    "Errors that came back three times or more, with a command that had them. If the command text "
+    'itself shows the mistake, give the pitfall about it (an existing line or a new one) a "guard":'
+)
 DAY = 86400
 
 Failure = tuple[str, str]  # (command as typed, output)
@@ -98,6 +103,7 @@ def item_of(
         "succeeded": result.counts[SUCCEEDED],
         "ready": not result.why,
         "why": "; ".join(result.why),
+        "partial": result.partial,
         "source": "session-end",
         "sid": seg.sid,
         "seg8": seg.seg8,
@@ -113,7 +119,7 @@ def propose(
     now = time.time() if now is None else now
     preset = cfg.get_str("language", "preset")
     commands = repeated(failures, sightings(cfg, seg, now, failures))
-    guardio.close_changed(cfg, preset, now)
+    guardio.sync(cfg, now)
     queue = queues.read(cfg, queues.RULES)
     if not commands and not any(candidates.is_guard(i) for i in candidates.pending(queue)):
         return 0
@@ -138,6 +144,31 @@ def propose(
 
     queued: int = queues.update(cfg, queues.RULES, change)
     return queued
+
+
+def hint(cfg: config.Config, seg: Segment, failures: list[Failure]) -> str:
+    """For the session-end model: errors seen three times whose command no guard matches yet. It is
+    the way a pitfall without a guard gets one; the model writes the pattern, `propose` then queues
+    it. The text is redacted like a sample."""
+    commands = {}
+    seen = sightings(cfg, seg, time.time(), failures)
+    patterns: list[str] | None = None
+    for command, output in reversed(failures):
+        key = errorkey.of(output)
+        if key in commands or not repeated([(command, output)], seen):
+            continue
+        if patterns is None:
+            preset = cfg.get_str("language", "preset")
+            rows = guards.rows(guardio.pitfalls_text(cfg), {}, preset)
+            patterns = [r.pattern for r in rows if r.status != guards.INVALID]
+        view = guardview.blank(command)
+        if any(patternrun.quietly(pattern, view) for pattern in patterns):
+            continue
+        said = guardreplayio.sample(cfg, output.strip().splitlines()[-1])
+        commands[key] = f"- {said} · command: {guardreplayio.sample(cfg, command)}"
+        if len(commands) >= HINTS:
+            break
+    return "\n".join([HINT, *commands.values()]) if commands else ""
 
 
 def proposable(row: guards.Row) -> bool:

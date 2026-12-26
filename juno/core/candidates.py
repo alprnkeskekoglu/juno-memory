@@ -89,6 +89,8 @@ def add_guard(queue: list[Item], item: Item) -> bool:
 def guard_lines(item: Item) -> list[str]:
     """A guard proposal for `juno rule pending`: what it matched, and past commands."""
     state = "may be accepted" if item.get("ready") else f"not ready: {item.get('why')}"
+    if item.get("partial"):
+        state += f" ({item['partial']}; accepting reads again)"
     return [
         f"{item['id']} · guard of {item.get('pitfall')} · {item.get('rule')} · "
         f"{item.get('lesson')} · matched {item.get('failed')} failed and {item.get('succeeded')} "
@@ -386,11 +388,12 @@ def rules_nudge(items: list[Item]) -> str:
             lines.append(clip(inject.neutralize(said), 600))
             continue
         if is_guard(item):
+            partial = f" ({item['partial']})" if item.get("partial") else ""
             said = (
                 f"- {item['id']} · guard · {item.get('lesson')} · {item.get('rule')} · proposed "
                 f"because the mistake came back; it matched {item.get('failed')} failed and "
-                f"{item.get('succeeded')} successful past commands; show the user some before "
-                f"asking: {' | '.join((item.get('commands') or [])[:2])}"
+                f"{item.get('succeeded')} successful past commands{partial}; "
+                f"show the user some before asking: {' | '.join((item.get('commands') or [])[:2])}"
             )
             lines.append(clip(inject.neutralize(said), 600))
             continue

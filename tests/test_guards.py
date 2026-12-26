@@ -170,7 +170,9 @@ class FailOpen(GuardCase):
         reason, err = self.run_with_stderr("juno.adapters.patternrun.found", RuntimeError("x"))
         self.assertEqual(reason, "")
         self.assertEqual(len(err.splitlines()), 1)
-        self.assertRegex(err, r"^Juno: guard pitfall-[0-9a-f]{8} skipped \(RuntimeError\)$")
+        self.assertRegex(
+            err, r"^Juno: guard pitfall-[0-9a-f]{8} skipped \(RuntimeError\) and 1 more$"
+        )
 
     def test_an_error_before_the_match_lets_the_command_run_too(self) -> None:
         for target in ("juno.adapters.guardio.load", "juno.adapters.topicsio.claim"):
@@ -189,8 +191,8 @@ class FailOpen(GuardCase):
         cfg = self.cfg()
         entries = topicsio.index(cfg)
         entries[0][6] = "(a+)+b"
-        hits, failed = guardio.matching([("x", entries[0])], "a" * 60)
-        self.assertEqual(hits, [])
+        hits, failed = guardio.matching([entries[0]], "a" * 60)
+        self.assertEqual(hits, set())
         self.assertIn("TooSlow", failed)
 
     def test_a_broken_state_file_denies_nothing(self) -> None:
@@ -233,21 +235,21 @@ class Speed(GuardCase):
         command = "cd src && " + "grep -r 'some words' --include='*.py' . | sort -u ; " * 10
         payload = self.payload_for(command)
         with patched_environ(self.env):
-            pre_tool_use.guard_refusal(cfg, payload)  # the imports are not guard work
+            pre_tool_use.ask_guards(cfg, payload)  # the imports are not guard work
             samples = []
             for _ in range(21):
                 re.purge()  # each hook is a new process and compiles every pattern
                 topics._patterns.clear()
                 started = time.perf_counter()
-                self.assertIsNone(pre_tool_use.guard_refusal(cfg, payload))
+                self.assertEqual(pre_tool_use.ask_guards(cfg, payload), (None, ""))
                 samples.append((time.perf_counter() - started) * 1000)
         self.assertLess(statistics.median(samples), slack(10.0))
 
     def test_without_an_accepted_guard_nothing_is_loaded(self) -> None:
         self.pitfalls(pitfall())
-        with mock.patch("juno.adapters.guardio.refusal") as refusal:
+        with mock.patch("juno.adapters.guardio.check") as check:
             self.denied(WRONG)
-        refusal.assert_not_called()
+        check.assert_not_called()
 
 
 class Verb(WriteCase):

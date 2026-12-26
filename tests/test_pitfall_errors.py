@@ -2,13 +2,16 @@
 
 import json
 import os
+import time
 import unittest
 from typing import Any
 from unittest import mock
 
+from juno import config
+from juno.adapters import reportio
 from juno.core import doctor_pitfalls, extract, extract_place, pitfallfmt, topics
 from tests.support import REPO
-from tests.support.hooks import SID, HookCase
+from tests.support.hooks import OTHER_SID, SID, HookCase
 from tests.support.write import WriteCase
 
 TEXT = "In zsh, quote a glob that may match nothing"
@@ -28,7 +31,7 @@ class FailureCase(HookCase):
     def pitfalls(self, *lines: str) -> None:
         self.write("pitfalls.md", "# Pitfalls\n\n" + "\n".join(lines) + "\n")
 
-    def fail(self, error: str = FAILED, **extra: Any) -> str:
+    def fail_call(self, error: str = FAILED, **extra: Any) -> str:
         fields = {
             "tool_name": "Bash",
             "tool_input": {"command": "grep -r x --include=*.py ."},
@@ -75,14 +78,14 @@ class Delivery(FailureCase):
     def test_a_pitfall_without_a_pattern_is_injected_as_before(self) -> None:
         self.pitfalls(pitfall(TEXT, triggers="--include"))
         self.assertIn(TEXT, self.bash("grep -r x --include=*.py ."))
-        self.assertEqual(self.fail(), "")
+        self.assertEqual(self.fail_call(), "")
 
     def test_a_pitfall_already_shown_is_shown_once_more_on_its_failure(self) -> None:
         self.pitfalls(GLOB)
         prompt = self.payload("UserPromptSubmit", prompt="grep with --include please")
         self.assertIn(TEXT, self.context(self.hook("user_prompt_submit", prompt)))
-        self.assertIn(TEXT, self.fail())
-        self.assertEqual(self.fail(), "")
+        self.assertIn(TEXT, self.fail_call())
+        self.assertEqual(self.fail_call(), "")
 
     def test_five_matches_give_the_two_most_specific_first(self) -> None:
         self.pitfalls(
@@ -92,21 +95,23 @@ class Delivery(FailureCase):
             pitfall("Lesson four of five", "matches"),
             pitfall("Lesson five of five", "no matches found"),
         )
-        shown = [x.split("] ")[1] for x in self.fail().splitlines() if x.startswith("[Pitfall")]
+        shown = [
+            x.split("] ")[1] for x in self.fail_call().splitlines() if x.startswith("[Pitfall")
+        ]
         self.assertEqual(shown, ["Lesson three of five", "Lesson five of five"])
 
     def test_an_interrupted_call_brings_nothing(self) -> None:
         self.pitfalls(GLOB)
-        self.assertEqual(self.fail(is_interrupt=True), "")
-        self.assertIn(TEXT, self.fail())
+        self.assertEqual(self.fail_call(is_interrupt=True), "")
+        self.assertIn(TEXT, self.fail_call())
 
     def test_a_subagent_has_its_own_limit(self) -> None:
         self.pitfalls(GLOB)
-        self.assertIn(TEXT, self.fail(agent_id="agent-1"))
-        self.assertEqual(self.fail(agent_id="agent-1"), "")
-        self.assertIn(TEXT, self.fail(agent_id="agent-2"))
-        self.assertIn(TEXT, self.fail())
-        self.assertIn(TEXT, self.fail(agent_id="agent-3"))
+        self.assertIn(TEXT, self.fail_call(agent_id="agent-1"))
+        self.assertEqual(self.fail_call(agent_id="agent-1"), "")
+        self.assertIn(TEXT, self.fail_call(agent_id="agent-2"))
+        self.assertIn(TEXT, self.fail_call())
+        self.assertIn(TEXT, self.fail_call(agent_id="agent-3"))
 
     def test_parallel_failures_bring_it_once(self) -> None:
         import subprocess
@@ -137,19 +142,21 @@ class Delivery(FailureCase):
     def test_a_long_error_is_searched_at_its_ends(self) -> None:
         self.pitfalls(GLOB)
         filler = "line of output\n" * 1200
-        self.assertEqual(self.fail("Exit code 1\n" + filler + "no matches found\n" + filler), "")
-        self.assertIn(TEXT, self.fail("Exit code 1\n" + filler * 2 + "no matches found"))
+        self.assertEqual(
+            self.fail_call("Exit code 1\n" + filler + "no matches found\n" + filler), ""
+        )
+        self.assertIn(TEXT, self.fail_call("Exit code 1\n" + filler * 2 + "no matches found"))
 
     def test_a_denied_permission_matches_only_a_pattern_written_for_one(self) -> None:
         denial = "Permission to use Bash with command ls *.x has been denied: no matches found"
         self.pitfalls(GLOB, pitfall("Ask before this command", "has been denied"))
-        text = self.fail(denial)
+        text = self.fail_call(denial)
         self.assertNotIn(TEXT, text)
         self.assertIn("Ask before this command", text)
 
     def test_a_command_that_ran_and_met_a_denied_file_is_an_ordinary_failure(self) -> None:
         self.pitfalls(GLOB)
-        self.assertIn(TEXT, self.fail(FAILED + "\nls: x: Permission denied"))
+        self.assertIn(TEXT, self.fail_call(FAILED + "\nls: x: Permission denied"))
 
     def test_an_unusable_pattern_in_the_file_is_skipped(self) -> None:
         self.pitfalls(pitfall("Broken one here", "(no matches"), GLOB)
@@ -175,7 +182,7 @@ class Delivery(FailureCase):
 
     def test_the_error_text_is_not_stored(self) -> None:
         self.pitfalls(GLOB)
-        self.assertIn(TEXT, self.fail(FAILED + "\nplain-marker-of-the-output"))
+        self.assertIn(TEXT, self.fail_call(FAILED + "\nplain-marker-of-the-output"))
         for folder, _, names in os.walk(self.sb.state):
             for name in names:
                 with open(os.path.join(folder, name), "rb") as handle:
@@ -183,7 +190,7 @@ class Delivery(FailureCase):
 
     def test_the_ledger_row_and_the_fire_row_are_written(self) -> None:
         self.pitfalls(GLOB)
-        self.fail()
+        self.fail_call()
         row = next(r for r in self.ledger() if r["ev"] == "fail")
         self.assertEqual((row["tool"], row["class"]), ("Bash", "exit"))
         with open(os.path.join(self.sb.state, "topic-fires.jsonl"), encoding="utf-8") as handle:
@@ -195,11 +202,18 @@ class Delivery(FailureCase):
         self.pitfalls(GLOB)
         name = topics.pitfall_name(TEXT)
         with mock.patch("juno.adapters.itemgate.screen", return_value=[]) as screen:
-            self.assertEqual(self.fail(), "")
+            self.assertEqual(self.fail_call(), "")
         self.assertEqual(screen.call_args.args[5], "PostToolUseFailure")
         self.assertFalse(os.path.exists(os.path.join(self.sb.state, "topics")))
         with mock.patch("juno.adapters.itemgate.marks", return_value={name: "doubtful"}):
-            self.assertIn(f"{TEXT} (doubtful)", self.fail())
+            self.assertIn(f"{TEXT} (doubtful)", self.fail_call())
+
+    def test_the_weekly_report_counts_a_pitfall_that_came_with_a_failure(self) -> None:
+        self.pitfalls(GLOB)
+        for sid in (SID, OTHER_SID):
+            self.fail_call("Exit code 1\nno matches found: x", session_id=sid)
+        found = reportio.pitfall_repeats(config.load(dict(self.env)), 0, time.time() + 9)
+        self.assertEqual([r["sessions"] for r in found or []], [2])
 
 
 class Verb(WriteCase):

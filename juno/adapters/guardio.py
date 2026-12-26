@@ -1,16 +1,19 @@
 """`<state>/guards.json`: which guards the user accepted, and the check before a Bash call (#119).
 
-Per pitfall name: `status` (`active`, `off`, or
-`candidate` once a changed pattern was noticed), `sha` (of the accepted pattern), `t` (when it
-became active), `windows` (the times it was active, which a replay leaves out), the `replay`
-counts it was accepted with, and how often it denied a command and how often that command was sent
-again. Never a command, an error text or the pattern itself."""
+Per pitfall name: `status` (`active`, `off`, or `candidate` once a changed pattern was noticed),
+`sha` (of the accepted pattern), `t` (when it became active), `windows` (the times it was active,
+which a replay leaves out), the `replay` counts it was accepted with, `beside` (other pitfalls that
+held the same pattern meanwhile), and counts: commands it `denied`, denied ones that were `resent`,
+and commands that `passed` because it had denied often enough. Never a command, an error text or
+the pattern itself."""
 
+import contextlib
 import json
 import os
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from juno import config
@@ -21,6 +24,7 @@ from juno.core import guards, guardview, sessionkey, topics
 FILE = "guards.json"
 VERSION = 1
 WINDOWS = 20
+BESIDE = 50
 LOCK_SECONDS = 0.2
 
 
@@ -62,6 +66,8 @@ def activate(
     cfg: config.Config, row: guards.Row, replay: dict[str, int], now: float | None = None
 ) -> None:
     stamp = round(time.time() if now is None else now, 3)
+    preset = cfg.get_str("language", "preset")
+    others = guards.beside(guards.rows(pitfalls_text(cfg), {}, preset), row)
 
     def change(records: dict[str, guards.Record]) -> None:
         old = records.pop(row.key, {})
@@ -71,8 +77,10 @@ def activate(
             "t": stamp,
             "windows": [*closed(old, stamp), [stamp, None]][-WINDOWS:],
             "replay": replay,
+            "beside": others,
             "denied": 0,
             "resent": 0,
+            "passed": 0,
         }
 
     update(cfg, change)
@@ -89,25 +97,44 @@ def turn_off(cfg: config.Config, row: guards.Row, now: float | None = None) -> N
     update(cfg, change)
 
 
-def close_changed(cfg: config.Config, preset: str, now: float) -> None:
-    """A guard whose pattern changed denies nothing: end its active time, so that the calls from
-    here on count in a replay of the new pattern."""
+def sync(cfg: config.Config, now: float) -> None:
+    """Take over what changed in pitfalls.md since the guards were accepted. A guard with a changed
+    pattern denies nothing: its active time ends, so that the calls from here on count in a replay
+    of the new pattern. A pitfall that now holds an accepted pattern beside the accepted one is
+    remembered: it must not inherit the acceptance when the other one goes."""
     records = load(cfg)
-    if not any(r.get("status") == guards.ACTIVE for r in records.values()):
+    if not guards.active_shas(records):
         return
+    rows = guards.rows(pitfalls_text(cfg), records, cfg.get_str("language", "preset"))
     changed = {
         row.key
-        for row in guards.rows(pitfalls_text(cfg), records, preset)
+        for row in rows
         if row.status != guards.ACTIVE and row.record.get("status") == guards.ACTIVE
     }
+    others = {
+        row.key: [n for n in guards.beside(rows, row) if n not in (row.record.get("beside") or [])]
+        for row in rows
+        if row.status == guards.ACTIVE
+    }
+    others = {key: names for key, names in others.items() if names}
 
     def change(fresh: dict[str, guards.Record]) -> None:
-        for key in changed & set(fresh):
-            if fresh[key].get("sha") == records[key].get("sha"):
+        for key in (changed | set(others)) & set(fresh):
+            if fresh[key].get("sha") != records[key].get("sha"):
+                continue
+            if key in changed:
                 fresh[key].update(status=guards.CANDIDATE, windows=closed(fresh[key], now))
+            else:
+                fresh[key]["beside"] = [*(fresh[key].get("beside") or []), *others[key]][-BESIDE:]
 
-    if changed:
+    if changed or others:
         update(cfg, change)
+
+
+def after_write(cfg: config.Config) -> None:
+    """`sync` for a verb that changed pitfalls.md; a busy state file waits for the session end."""
+    with contextlib.suppress(OSError, TimeoutError):
+        sync(cfg, time.time())
 
 
 def windows(record: guards.Record) -> list[tuple[float, float | None]]:
@@ -137,58 +164,90 @@ def count(cfg: config.Config, keys: list[str], field: str) -> None:
         store.log_error(cfg, "guards", exc)
 
 
-def marker(cfg: config.Config, sid: object, agent: object, command: str) -> str | None:
-    """Says that this session and agent was already told about this very command. Not under the
-    `<sid>.<who>.` prefix of the topic markers, which a compact clears."""
+def marker(cfg: config.Config, sid: object, agent: object, name: str) -> str | None:
+    """A file that remembers something about this session and agent: the hash of a command that was
+    denied, or how often a guard denied. Not under the `<sid>.<who>.` prefix of the topic markers,
+    which a compact clears."""
     key = sessionkey.key(sid)
     if key is None:
         return None
-    name = f"{key}.guard-{topics.who(agent)}.{guards.identical(command)}"
-    return os.path.join(store.state_dir(cfg, "topics"), name)
+    return os.path.join(store.state_dir(cfg, "topics"), f"{key}.guard-{topics.who(agent)}.{name}")
 
 
-def matching(
-    live: list[tuple[str, topics.Entry]], command: str
-) -> tuple[list[tuple[str, topics.Entry]], str]:
-    """The guards that match the command, and the first error of those that could not tell."""
+def matching(entries: list[topics.Entry], command: str) -> tuple[set[str], str]:
+    """The patterns that match the command, and why some could not tell. All of them together get
+    one time limit."""
     view = guardview.blank(command)
-    hits: list[tuple[str, topics.Entry]] = []
-    failed = ""
-    for key, entry in live:
+    budget = patternrun.Budget()
+    hits: set[str] = set()
+    failed: list[str] = []
+    for entry in entries:
         try:
-            if patternrun.found(entry[6], view):
-                hits.append((key, entry))
+            if budget.found(entry[6], view):
+                hits.add(entry[6])
         except Exception as exc:
-            failed = failed or f"guard {entry[0]} skipped ({type(exc).__name__})"
-    return hits, failed
+            failed.append(f"{entry[0]} skipped ({type(exc).__name__})")
+    more = f" and {len(failed) - 1} more" if len(failed) > 1 else ""
+    return hits, f"guard {failed[0]}{more}" if failed else ""
 
 
-def refusal(cfg: config.Config, payload: dict[str, Any]) -> str:
-    """Why this Bash call is denied, or "" to let it run. The identical command runs the second
-    time, so a wrong guard costs one call. Without a session id or a writable state dir nothing
-    could remember the first time, so nothing is denied."""
+@dataclass(frozen=True)
+class Outcome:
+    denied: str = ""  # the reason, when the command must not run
+    context: str = ""  # what to say about a command that runs
+
+
+def check(cfg: config.Config, payload: dict[str, Any]) -> Outcome:
+    """What the guards say about this Bash call. The identical command runs the second time, and a
+    guard denies at most `DENIALS` commands per session and agent, so one that is wrong cannot stop
+    the work, also when the command changes a little each time. Without a session id or a
+    writable state dir nothing could remember the first time, so nothing is denied."""
     tool_in = payload.get("tool_input")
     command = tool_in.get("command") if isinstance(tool_in, dict) else None
     records = load(cfg)
-    if not isinstance(command, str) or not any(
-        r.get("status") == guards.ACTIVE for r in records.values()
-    ):
-        return ""
-    live = guards.live(topicsio.index(cfg), records)
-    if not live:
-        return ""
-    hits, failed = matching(live, command)
+    if not isinstance(command, str) or not guards.active_shas(records):
+        return Outcome()
+    entries = guards.candidates_in(topicsio.index(cfg), records)
+    if not entries:
+        return Outcome()
+    patterns, failed = matching(entries, command)
     if failed:
         sys.stderr.write(f"Juno: {failed}\n")
-    if not hits or not pitfalls_text(cfg):
-        return ""
-    told = marker(cfg, payload.get("session_id"), payload.get("agent_id"), command)
+        store.log_error(cfg, "guards", RuntimeError(failed))
+    if not patterns:
+        return Outcome()
+    preset = cfg.get_str("language", "preset")
+    hits = [
+        row
+        for row in guards.rows(pitfalls_text(cfg), records, preset, active=True)
+        if row.pattern in patterns
+    ]
+    if not hits:
+        return Outcome()
+    sid, agent = payload.get("session_id"), payload.get("agent_id")
+    told = marker(cfg, sid, agent, guards.identical(command))
     if told is None:
-        return ""
-    keys = [key for key, _ in hits]
+        return Outcome()
     if not topicsio.claim(told):
         if topicsio.claim(told + ".again"):
-            count(cfg, keys, "resent")
-        return ""
-    count(cfg, keys, "denied")
-    return guards.reason([e[3] for _, e in hits], cfg.get_int("caps", "hook_output_chars"))
+            count(cfg, [row.key for row in hits], "resent")
+        return Outcome()
+    limit = cfg.get_int("caps", "hook_output_chars")
+    lessons = list(dict.fromkeys(row.text for row in hits))
+    left = [row.key for row in hits if take_denial(cfg, sid, agent, row.key)]
+    if left:
+        count(cfg, left, "denied")
+        return Outcome(denied=guards.reason(lessons, limit))
+    with contextlib.suppress(OSError):
+        os.unlink(told)  # it was not denied, so sending it again is no second try
+    count(cfg, [row.key for row in hits], "passed")
+    return Outcome(context=guards.reminder(lessons, limit))
+
+
+def take_denial(cfg: config.Config, sid: object, agent: object, key: str) -> bool:
+    """Use up one of the denials a guard has in this session and agent."""
+    for number in range(1, guards.DENIALS + 1):
+        path = marker(cfg, sid, agent, f"{key}.{number}")
+        if path is not None and topicsio.claim(path):
+            return True
+    return False
