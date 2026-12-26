@@ -332,11 +332,11 @@ class Overflow(Case):
         text = self.start()
         rows = self.writes()
         self.assertEqual(len(rows), 1 + len(self.files()))
-        parent = rows[0]
+        parent = rows[-1]  # written last: a line is never in no file (#117)
         self.assertEqual((parent["verb"], parent["file"]), ("move", self.REL))
         self.assertEqual({r["actor"] for r in rows}, {"auto"})
         self.assertEqual({r["run"] for r in rows}, {parent["run"]})
-        self.assertEqual({r.get("link") for r in rows[1:]}, {parent["id"]})
+        self.assertEqual({r.get("link") for r in rows[:-1]}, {parent["id"]})
         self.assertEqual(parent["evidence"], f"auto:overflow:{self.item['id']}")
         self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "accepted"})
         self.assertEqual(self.status()["auto"]["kinds"], {"overflow": 1})

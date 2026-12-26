@@ -40,9 +40,20 @@ def plan(cfg: config.Config, records: list[Record], rec: Record) -> tuple[str, s
         raise refuse(cfg, wid, f"{rel} {error.why}{first}") from None
 
 
+def orphan(records: list[Record], rec: Record) -> bool:
+    """A target of a move whose last write, the source's, never came (`adapters/moveio.py`). A row
+    without `ahead` had its parent before it: that one only left the log with the years."""
+    return bool(rec.get("ahead")) and all(r.get("id") != rec.get("link") for r in records)
+
+
 def revert(cfg: config.Config, seg: Segment, records: list[Record], found: Record) -> list[str]:
     wid = str(found["id"])
-    group = [found, *[r for r in records if r.get("link") == wid]]
+    linked = [r for r in records if r.get("link") == wid]
+    if orphan(records, found):
+        gone = writelog.undone(records)
+        linked = [r for r in records if r.get("link") == found["link"] and r["id"] not in gone]
+        linked.remove(found)
+    group = [found, *linked]
     plans = [plan(cfg, records, r) for r in group]
     done = [
         gate.commit(
@@ -66,7 +77,7 @@ def run_ids(records: list[Record], rid: str) -> list[str]:
         str(r["id"])
         for r in reversed(records)
         if r.get("run") == rid
-        and not r.get("link")
+        and (not r.get("link") or orphan(records, r))
         and r.get("verb") != "undo"
         and r.get("id") not in undone
     ]
@@ -94,6 +105,8 @@ def undo_run(cfg: config.Config, args: argparse.Namespace, seg: Segment, rid: st
         failed: list[str] = []
         for wid in ids:
             records = writelog.read(cfg)
+            if wid in writelog.undone(records):  # went back with another target of its move
+                continue
             found = next(r for r in records if r.get("id") == wid)
             try:
                 revert(cfg, seg, records, found)
@@ -118,12 +131,14 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         records = writelog.read(cfg)
         found = next((r for r in records if r.get("id") == wid and r.get("verb") != "undo"), None)
+        if found is None:  # the id a stopped move had promised
+            found = next((r for r in records if r.get("link") == wid and orphan(records, r)), None)
         if found is None:
             raise Refused(f"no write {wid} in the write log", MISSING)
-        if found.get("link"):
+        if found.get("link") and not orphan(records, found):
             parent = found["link"]
             raise Refused(f"write {wid} is part of {parent}; undo {parent}", CONFLICT)
-        if wid in writelog.undone(records):
+        if found["id"] in writelog.undone(records):
             raise Refused(f"write {wid} is already undone", CONFLICT)
         files = ", ".join(revert(cfg, seg, records, found))
     print(f"Juno: write {wid} reverted in {files}" if files else f"Juno: write {wid} left nothing")

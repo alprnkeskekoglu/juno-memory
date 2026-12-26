@@ -223,7 +223,11 @@ def commit(
     run_cap: bool = True,
     refresh: bool = True,
     model_check: bool = True,
+    follow: bool = True,
+    wid: str = "",
 ) -> Result:
+    """`wid`: an id made before the write, for rows that name it already; without `follow` the
+    caller moves the excerpts itself (both: `adapters/moveio.py`)."""
     replaying = replay.active()
     if replaying:
         evidence = replaying.evidence
@@ -249,7 +253,7 @@ def commit(
         os.unlink(path)
     else:
         fs.atomic_write(path, new_text.encode("utf-8"))
-    wid = writelog.new_id()
+    wid = wid or writelog.new_id()
     writelog.append(
         cfg,
         {
@@ -285,7 +289,8 @@ def commit(
     from juno.adapters import indexsync  # late: index imports the vault view
 
     indexsync.note(cfg)
-    follow_evidence(cfg, seg, wid, verb, rel, old, new_text, evidence, extra)
+    if follow:
+        follow_evidence(cfg, seg, wid, verb, rel, old, new_text, evidence, extra)
     if rel.startswith("procedures/"):
         sync_skills(cfg)
     return Result(wid, rel, True)

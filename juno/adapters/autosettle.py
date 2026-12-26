@@ -185,7 +185,7 @@ def overflow_move(p: Pass, item: Item) -> str | None:
     wait for them."""
     if not p.cfg.get_bool("autonomy", "overflow_apply"):
         return None
-    from juno.adapters import overflowio  # late: heavy, only for this kind
+    from juno.adapters import moveio, overflowio  # late: heavy, only for this kind
 
     extra: dict[str, object] = {
         "actor": autonomy.ACTOR,
@@ -193,9 +193,16 @@ def overflow_move(p: Pass, item: Item) -> str | None:
         "auto_kind": "overflow",
         "candidate": item["id"],
     }
-    res, _ = overflowio.apply(
-        p.cfg, p.seg, item, gate.auto_evidence("overflow", item), extra, engine=True
-    )
+    proof = gate.auto_evidence("overflow", item)
+    try:
+        res, _ = overflowio.apply(p.cfg, p.seg, item, proof, extra, engine=True)
+    except moveio.Stopped as error:
+        store.log_error(p.cfg, "autosettle", error)
+        if not error.left:
+            raise
+        p.counts["overflow"] = p.counts.get("overflow", 0) + 1  # the start line names the run
+        p.left -= 1
+        return HELD
     if not res.changed:
         return None
     p.counts["overflow"] = p.counts.get("overflow", 0) + 1

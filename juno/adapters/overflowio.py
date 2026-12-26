@@ -3,17 +3,17 @@
 `propose` runs in the session-end run (adapters/learnio.py) and the weekly report run
 (cmd/report.py): for each visible profile whose `## Gotchas` is over `[caps] pack_chars` it queues
 one pending `overflow` item of the rule queue (core/overflow.py plans it). `apply` makes the move
-through the write gate: the profile write first, then one `move-knowledge` write per file and one
-`move-archive` write for the lines knowledge already held, each linked to it, so `juno undo <id>`
-(or `juno undo --run <id>` for an automatic one) restores all. Callers hold the vault lock. No
-model call."""
+through the write gate (adapters/moveio.py): one `move-knowledge` write per file and one
+`move-archive` write for the lines knowledge already held, then the profile write they are linked
+to, so `juno undo <id>` (or `juno undo --run <id>` for an automatic one) restores all. Callers hold
+the vault lock. No model call."""
 
 import re
 import time
 from typing import Any
 
 from juno import config
-from juno.adapters import forgotten, gate, knowledgetriggers, overflowtarget, queues
+from juno.adapters import forgotten, gate, knowledgetriggers, moveio, overflowtarget, queues
 from juno.adapters.vaultview import CountingVault, DiskVault
 from juno.core import (
     candidates,
@@ -203,41 +203,29 @@ def apply(
             CONFLICT,
         )
     made = overflowtarget.bodies(cfg, repo, text, found, evidence)
-    extra = dict(extra or {})
-    res = gate.commit(
-        cfg,
-        seg,
-        "move",
-        rel,
-        new,
-        evidence,
-        extra=extra,
-        engine=engine,
-        run_cap=not engine,
-        refresh=not engine,
-    )
-    for file, body in made:
-        gate.commit(
-            cfg,
-            seg,
-            "move-knowledge",
-            file,
-            body,
-            evidence,
-            extra={**extra, "link": res.id},
-            engine=engine,
-            run_cap=False,
-            refresh=not engine,
-        )
-    if drops:
+    extra = {**(extra or {})}
+
+    def archive(wid: str) -> gate.Result:
         day = time.strftime("%Y-%m-%d")
         kept = [
-            f"{line} · repeated in {file or 'a line moved with it'} {day} · from {rel} · {res.id}"
+            f"{line} · repeated in {file or 'a line moved with it'} {day} · from {rel} · {wid}"
             for line, file in drops
         ]
-        forgotten.keep(
-            cfg, seg, "move-archive", kept, evidence, res.id, extra, engine, refresh=not engine
+        ahead = {**extra, **moveio.AHEAD}
+        return forgotten.keep(
+            cfg, seg, "move-archive", kept, evidence, wid, ahead, engine, refresh=False
         )
+
+    res = moveio.move(
+        cfg,
+        seg,
+        moveio.Write("move", rel, new),
+        [moveio.Write("move-knowledge", file, body) for file, body in made],
+        evidence,
+        extra,
+        engine,
+        (forgotten.path_now(), archive) if drops else None,
+    )
     if engine:
         item["groups"] = [g for g in overflow.groups_in(item) if g.get("into") == HAND]
         item["drops"] = []

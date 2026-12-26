@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from juno import config
-from juno.adapters import gate, knowledgetriggers, queues, triggervet
+from juno.adapters import gate, knowledgetriggers, moveio, queues, triggervet
 from juno.cmd import fix, gateio, linkargs, write
 from juno.core import (
     candidates,
@@ -192,16 +192,13 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         body = f"{head}\n# {repo}-{slug}\n\n" + "\n".join(moved) + "\n"
         for number in sorted(numbers, reverse=True):
             del lines[number - 1]
-        res = gate.commit(cfg, seg, "move", profile, writegate.join(lines), src)
-        gate.commit(
+        text = knowledgetriggers.with_triggers(body, found)
+        res = moveio.move(
             cfg,
             seg,
-            "move-knowledge",
-            rel,
-            knowledgetriggers.with_triggers(body, found),
+            moveio.Write("move", profile, writegate.join(lines)),
+            [moveio.Write("move-knowledge", rel, text)],
             src,
-            extra={"link": res.id},
-            run_cap=False,
         )
     return gateio.report(res, f"{len(numbers)} lines moved to {rel} from")
 
