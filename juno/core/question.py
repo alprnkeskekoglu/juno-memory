@@ -10,6 +10,7 @@ Turkish entries are written folded (`fold.fold`): ASCII letters, dotted i."""
 
 import re
 from collections.abc import Sequence
+from itertools import pairwise
 from typing import NamedTuple
 
 from juno.core import fold, search
@@ -31,14 +32,16 @@ ASK_TR = frozenset(
     " nasil nasildi nasildir nicin niye hangi hangisi hangisini hangisine hangisinde hangileri"
     " hangilerini kim kimi kimin kime kimde kimden kimler kimdi kimdir kac kacinci"
     " mi mu miyim miyiz misin misiniz muyum muyuz musun musunuz miydi muydu miydik muyduk"
-    " midir mudur mis miymis"
-    " hakkinda hakkindaki dair notlarimda notlarimdaki notlarimizda notumda".split()
+    " midir mudur mis miymis".split()
 )
+# Those that are also a name, an English word or code: alone they do not make a text Turkish.
+ASK_TR_UNSURE = frozenset("ne nede neden nerde kim kimi kime kimin mi mu mis kac".split())
 FUNCTION_TR = frozenset(
     "ve veya ile icin gibi kadar diye ki ama fakat ancak bir bu bunu bunun buna bunda bundan"
     " onu onun ona onda ondan onlar bunlar bize bizi bizim bana beni benim sana seni senin"
     " sizi sizin daha hep cok sey seyi seyler ise"
-    " olan olarak olsa zaten artik lutfen".split()
+    " olan olarak olsa zaten artik lutfen"
+    " hakkinda hakkindaki dair notlarimda notlarimdaki notlarimizda notumda".split()
 )
 # Forms that folded or alone are also a topic, an English word or code (`su` is water, `sunu` a
 # presentation, `en` a locale): only the spelling here counts, and only in Turkish-looking text.
@@ -48,10 +51,13 @@ UNSURE_TR = frozenset(
 )
 # "neden" after one of these is the noun "cause".
 CAUSE_BEFORE = frozenset({"kok", "ana", "asil", "temel", "gercek"})
-# Finite forms of verbs that carry no topic of their own: do, be, need ("ne yapmıştık").
+# Forms of verbs that carry no topic of their own: do, make, be, need ("ne yapmıştık", and
+# "ev yapımı", home-made, is about whatever is made).
 LIGHT_TR = re.compile(
-    r"(?:yap|yapil|ol|et|ed|edil|gerek)"
-    r"(?:[iu]yor|[dt][iu]|m[iu]s|acak|ecek|[iuae]r|mali|meli)\w{0,6}"
+    r"yapim[iu]?|(?:yap|yapil|ol|et|ed|edil|gerek)"
+    r"(?:[iu]yor|[dt][iu]|m[iu]s|acak|ecek|[iuae]r|mali|meli)"
+    r"(?:g[iu]\w{0,6}|(?:[dt][iu]|m[iu]s|s[ae]|y[dms][iu]s?)?"
+    r"(?:m|n|k|[iu]m|[iu]z|s[iu]n|s[iu]n[iu]z|n[iu]z|l[ae]r)?(?:[dt][iu]r)?)"
 )
 # "Stands", "is found", "is written" only ask right after a question word ("nereye yazılıyor").
 CARRIER_TR = re.compile(r"(?:dur|bulun|yaz|yazil)(?:[iu]yor|m[iu]s|acak|ecek)\w{0,6}")
@@ -70,22 +76,43 @@ FUNCTION_EN = frozenset(
     "a an the and or of to in on at by for from with as is are was were be been being am"
     " do does did done doing has have had having i we you he she it they me us him them my our"
     " your their his her its this that these those there here than then if so can could will"
-    " would shall should may might must about any some use uses used using get gets got need"
+    " would shall should might must about any some use uses used using get gets got need"
     " needs want wants know please also just only still again ever already more most very much"
     " many before earlier previously".split()
 )
+# English words that Turkish, German or Spanish text does not hold by chance.
+ENGLISH = ASK_EN | (
+    FUNCTION_EN - frozenset("a an am in on at as so me us he his was be do has its".split())
+)
 # What follows an apostrophe: an English clitic, or a Turkish chain of plural, possessive, case and
 # `-ki` endings on a name (`Task'ta`, `cluster'larını`, `depo'daki`). Folded letters.
-TAIL_RE = re.compile(r"(?<=[^\W_])['\u2019]([^\W\d_]+)(?![^\W_])")
+WORD_RE = re.compile(r"[^\W_]+")
+APOSTROPHES = "'\u2019"
 CLITIC_RE = re.compile(r"s|t|d|m|re|ve|ll", re.IGNORECASE)
 SUFFIXES_RE = re.compile(
     r"(?=.)(?:l[ae]r)?(?:[iu]?m[iu]z|[iu]?n[iu]z|[iu]?m|s?[iu])?"
     r"(?:n?[dt][ae]n?|[ns]?[iu]n|n?[iuae]|y[iuae]|y?l[ae]|n?c[ae])?(?:ki(?:l[ae]r)?(?:n?[iuae])?)?"
 )
 # A path has a dot or a second slash (`docs/a.md`, `src/render/x`); `input/output` is two words.
-PATH_RE = re.compile(r"(?=\S*[^\s/]/[^\s/])(?=\S*(?:/\S*/|\.\w))[^\s'\u2019]+")
+# It starts only where a piece of text does and never looks past its end: tried at every letter,
+# one long line without spaces takes minutes, and the prompt hook has three seconds.
+PIECE = r"[^\s'\u2019]"
+PATH_RE = re.compile(
+    rf"(?<!{PIECE})(?={PIECE}*[^\s/'\u2019]/[^\s/'\u2019])(?={PIECE}*(?:/{PIECE}*/|\.\w)){PIECE}+"
+)
 
-FIXED = (search.URL_RE, PATH_RE, search.QUERY_KEY_RE)
+SENTENCE_END_RE = re.compile(r"[.?!:;\n\"\u201c]")
+# Standards whose names only look like a ticket key (`UTF-8`). Short on purpose: a word in it can
+# be no project key.
+NO_KEY = (
+    "utf ucs iso iec ieee ansi rfc ecma sha md crc aes rsa hmac http https tls ssl ipv usb hdmi"
+    " cp arm gpt"
+).split()
+KEY_RE = re.compile(
+    rf"(?<![A-Za-z0-9])(?!(?:{'|'.join(NO_KEY)})-)" + search.QUERY_KEY_RE.pattern, re.IGNORECASE
+)
+
+FIXED = (search.URL_RE, PATH_RE, KEY_RE)
 
 
 class Token(NamedTuple):
@@ -102,46 +129,106 @@ class Run(NamedTuple):
     right: str
 
 
-def phrase_at(folded: Sequence[str], at: int, phrases: Sequence[tuple[str, ...]]) -> int:
-    return max((len(p) for p in phrases if tuple(folded[at : at + len(p)]) == p), default=0)
+def by_first(phrases: Sequence[tuple[str, ...]]) -> dict[str, list[tuple[str, ...]]]:
+    out: dict[str, list[tuple[str, ...]]] = {}
+    for phrase in phrases:
+        out.setdefault(phrase[0], []).append(phrase)
+    return out
 
 
-def flags(tokens: Sequence[Token], turkish: bool, looks: bool) -> tuple[list[bool], bool]:
+PHRASES_TR, PHRASES_EN = by_first(ASK_PHRASES_TR), by_first(ASK_PHRASES_EN)
+
+
+def phrase_at(folded: Sequence[str], at: int, phrases: dict[str, list[tuple[str, ...]]]) -> int:
+    """The length of the longest phrase that starts at this word, 0 for none."""
+    fits = (len(p) for p in phrases.get(folded[at], ()) if tuple(folded[at : at + len(p)]) == p)
+    return max(fits, default=0)
+
+
+def turkish(tokens: Sequence[Token], text: str) -> bool:
+    """Whether a wording is Turkish: it looks so (`fold.looks_turkish`), or it holds a question
+    word or phrase that no other language has (`neydi`, typed without Turkish letters)."""
+    if fold.looks_turkish(text):
+        return True
+    folded = ["" if t.span else fold.fold(t.word, "tr") for t in tokens]
+    return any(
+        (w in ASK_TR and w not in ASK_TR_UNSURE) or phrase_at(folded, at, PHRASES_TR)
+        for at, w in enumerate(folded)
+    )
+
+
+def is_turkish(text: str, preset: str) -> bool:
+    return fold.turkish(preset) and turkish(scan(text, preset), text)
+
+
+def known(text: str, preset: str) -> bool:
+    """Whether the asking words of this wording can be told from its topic: it is Turkish under a
+    Turkish preset, or English. In any other language `the` and `where` count as topic words, so
+    how much of the question a note covers cannot be judged."""
+    tokens = scan(text, preset)
+    if turkish(tokens, text):
+        return fold.turkish(preset)
+    return text.isascii() and any(t.word.casefold() in ENGLISH for t in tokens if not t.span)
+
+
+def named(tokens: Sequence[Token], text: str) -> set[int]:
+    """Positions of the words that are names by their capital: `Kim` in "what did Kim say". The
+    first word of a sentence and a wording in title case say nothing."""
+    upper = {n for n, t in enumerate(tokens) if len(t.word) > 1 and t.word[0].isupper()}
+    if len(upper) == len(tokens) > 1:
+        return set()
+    shout = {n for n in upper if tokens[n].word.isupper()}  # `IT support`
+    starts = {n for n in upper if not n or SENTENCE_END_RE.search(gap(tokens, n, text))} - shout
+    return upper - starts
+
+
+def gap(tokens: Sequence[Token], at: int, text: str) -> str:
+    before = tokens[at - 1]
+    return text[before.start + len(before.word) : tokens[at].start]
+
+
+def flags(tokens: Sequence[Token], text: str, preset: str) -> tuple[list[bool], bool]:
     """Which tokens only ask, and whether one of them is a question word (not just a function
-    word). An all-caps word in a wording that is not all caps is a name (`IT support`). English
-    words are compared as typed: folded, `iş` (work) would be `is`."""
-    folded = [fold.fold(t.word, "tr" if turkish else "none") for t in tokens]
+    word). A capitalised word inside a sentence is a name (`Kim`, `IT support`). The Turkish lists
+    count only in a Turkish wording: `Kim` and `Edirne` are names in an English one. English words
+    are compared as typed: folded, `iş` (work) would be `is`."""
+    looks = turkish(tokens, text)
+    turk = looks and fold.turkish(preset)
+    folded = [fold.fold(t.word, "tr" if turk else "none") for t in tokens]
     folded = ["" if t.span else f for t, f in zip(tokens, folded, strict=True)]
-    shout = all(t.word.isupper() for t in tokens)
+    names_in = named(tokens, text)
     out = [False] * len(tokens)
     asked = False
-    phrases = ASK_PHRASES_EN + (ASK_PHRASES_TR if turkish else ())
     at = 0
     while at < len(tokens):
-        size = phrase_at(folded, at, phrases)
-        word, typed = folded[at], tokens[at].word
-        plain = "" if tokens[at].span else typed.casefold()
+        size = phrase_at(folded, at, PHRASES_EN)
+        size = max(size, phrase_at(folded, at, PHRASES_TR)) if turk else size
+        word = folded[at]
+        plain = "" if tokens[at].span else tokens[at].word.casefold()
         if size:
             out[at : at + size] = [True] * size
             asked = True
-        elif len(typed) > 1 and typed.isupper() and not shout:
+        elif at in names_in:
             pass
-        elif plain in ASK_EN or (turkish and asks_turkish(folded, at, looks)):
+        elif plain in ASK_EN or (turk and asks_turkish(folded, at)):
             out[at] = asked = True
-        elif (
-            plain in FUNCTION_EN
-            or (turkish and (word in FUNCTION_TR or (looks and plain in UNSURE_TR)))
-            or (turkish and LIGHT_TR.fullmatch(word))
-            or (turkish and asked and out[at - 1] and CARRIER_TR.fullmatch(word))
+        elif plain in FUNCTION_EN or (
+            turk
+            and (
+                word in FUNCTION_TR
+                or plain in UNSURE_TR
+                or LIGHT_TR.fullmatch(word)
+                or (asked and out[at - 1] and CARRIER_TR.fullmatch(word))
+            )
         ):
             out[at] = True
         at += size or 1
     return out, asked
 
 
-def asks_turkish(folded: Sequence[str], at: int, looks: bool) -> bool:
+def asks_turkish(folded: Sequence[str], at: int) -> bool:
     word = folded[at]
-    if word not in ASK_TR or (word in UNSURE_TR and not looks):
+    if word not in ASK_TR:
         return False
     return not (word == "neden" and at and folded[at - 1] in CAUSE_BEFORE)
 
@@ -168,20 +255,21 @@ def tails(text: str, preset: str) -> set[int]:
     """Offsets of the word pieces an apostrophe cuts off that are no words: the English clitic
     (with the `don` of `don't`) and, under the Turkish presets, the endings of a name."""
     out: set[int] = set()
-    for match in TAIL_RE.finditer(text):
-        tail = match.group(1)
-        head = re.search(r"[^\W_]+$", text[: match.start()])
+    words = list(WORD_RE.finditer(text))
+    for head, match in pairwise(words):
+        at, tail = match.start(), match.group()
+        if head.end() != at - 1 or text[at - 1] not in APOSTROPHES or not tail.isalpha():
+            continue
         if CLITIC_RE.fullmatch(tail):
-            out.add(match.start(1))
-            if tail.lower() == "t" and head and head.group().lower().endswith("n"):
+            out.add(at)
+            if tail.lower() == "t" and head.group().lower().endswith("n"):
                 out.add(head.start())
         elif (
             fold.turkish(preset)
-            and head
             and len(head.group()) > 1
             and SUFFIXES_RE.fullmatch(fold.fold(tail, "tr"))
         ):
-            out.add(match.start(1))
+            out.add(at)
     return out
 
 
@@ -203,7 +291,7 @@ def runs(text: str, preset: str) -> list[Run]:
     ("to do"): then they are what is searched. A wording of question words alone ("neydi") is
     one run and leaves nothing to search."""
     tokens = scan(text, preset)
-    marks, asked = flags(tokens, fold.turkish(preset), fold.looks_turkish(text))
+    marks, asked = flags(tokens, text, preset)
     if all(marks) and not asked:
         return []
     out: list[Run] = []

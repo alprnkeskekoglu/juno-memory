@@ -27,10 +27,17 @@ class Share(unittest.TestCase):
         self.assertEqual(coverage.size(units), 3)
         self.assertAlmostEqual(coverage.share(units, {2: 1.0}, ()), 1 / 3)
 
-    def test_a_name_is_found_word_by_word(self) -> None:
-        self.assertTrue(coverage.named_in("what about the Retry policy here", "retry policy", "tr"))
-        self.assertFalse(coverage.named_in("retry the policy", "Retry policy", "tr"))
-        self.assertFalse(coverage.named_in("retry policy", "Retry", "tr"))
+    def test_one_shared_word_is_a_coincidence_and_two_are_a_subject(self) -> None:
+        units = [unit(w) for w in "abcdefg"]
+        for held, want in (
+            ({0: 1.0}, False),
+            ({0: 1.0, 1: 0.5}, False),  # a typo fix or a stem is a guess
+            ({0: 1.0, 1: 1.0}, True),
+        ):
+            self.assertEqual(coverage.answers(units, held, ()), want, held)
+        self.assertTrue(coverage.answers(units[:3], {0: 1.0}, ()))  # a third of a short one
+        self.assertFalse(coverage.answers(units[:4], {0: 1.0}, ()))
+        self.assertTrue(coverage.answers([*units, unit("ABC-12", fixed=True)], {7: 1.0}, ()))
 
 
 class Answers(SearchCase):
@@ -50,22 +57,50 @@ class Answers(SearchCase):
     def test_a_question_about_nothing_in_the_vault_returns_nothing(self) -> None:
         for text in (
             "ev yapımı pizza hamuru tarifi",
-            "flight times to Lisbon for the spring trip",
+            "cheap flight to Lisbon for the spring break",
             "Kapadokya'da hangi otelde kalacaktık",
         ):
             self.assertEqual(self.paths(text), [], text)
 
-    def test_the_output_says_that_weak_matches_were_held_back(self) -> None:
+    def test_two_words_in_common_are_shown(self) -> None:
+        # Not about the trip, but nothing tells this note from the right one of another question:
+        # hiding a right note is worse than showing a weak one.
+        found = self.paths("flight times to Lisbon for the spring trip")
+        self.assertIn("notes/times.md", found)
+
+    def test_what_was_held_back_is_named_and_listed_only_on_request(self) -> None:
         text = "ev yapımı pizza hamuru tarifi"
-        self.assertEqual(
-            self.sb.cli("search", text)[1],
-            "no results\n(1 note holds only a few of these words; "
-            "ask with fewer words to see more)\n",
-        )
-        self.assertEqual(self.raw(text)["weak"], 1)
+        notice = "(1 weak match held back: too few of the words asked; --weak lists them)\n"
+        self.assertEqual(self.sb.cli("search", text)[1], "no results\n" + notice)
+        out = self.sb.cli("search", text, "--weak")[1]
+        self.assertTrue(out.startswith("no results\n1 weak match, "), out)
+        self.assertIn("\n  notes/demo.md · Demo day · ", out)
+        self.assertEqual((self.raw(text)["weak"], self.raw(text)["results"]), (1, []))
+        self.assertNotIn("weak_matches", self.raw(text))
+        (listed,) = self.raw(text, "--weak")["weak_matches"]  # type: ignore[misc]
+        self.assertEqual(listed["relpath"], "notes/demo.md")
         self.assertEqual(self.paths("ev yapımı"), ["notes/demo.md"])
-        self.assertNotIn("weak", self.raw("retry policy"))
-        self.assertEqual(self.sb.cli("search", "zzqx")[1], "no results\n")
+        self.assertNotIn("weak", self.raw("retry policy", "--weak"))
+        self.assertEqual(self.sb.cli("search", "zzqx", "--weak")[1], "no results\n")
+
+    def test_a_weak_match_is_named_beside_the_hits_of_another_wording(self) -> None:
+        argv = ("ev yapımı pizza hamuru tarifi", "retry policy")
+        out = self.sb.cli("search", *argv)[1]
+        self.assertIn("knowledge/retry.md · Retry policy", out)
+        self.assertIn('no results for: "ev yapımı pizza hamuru tarifi"\n(1 weak match held', out)
+        self.assertIn("\n  notes/demo.md · Demo day · ", self.sb.cli("search", *argv, "--weak")[1])
+        self.assertEqual(self.raw(*argv)["weak"], 1)
+
+    def test_a_weak_match_another_wording_returns_is_not_listed_twice(self) -> None:
+        self.assertNotIn("weak", self.raw("ev yapımı pizza hamuru tarifi", "demo day"))
+
+    def test_a_wording_whose_asking_words_are_unknown_is_never_cut(self) -> None:
+        for text in (
+            "wie lange dauert der spring Urlaub in Lissabon",
+            "cuando termina el viaje spring a Lisboa",
+            "spring zeppelin umbrella giraffe volcano",  # a list of keywords
+        ):
+            self.assertIn("notes/trip.md", self.paths(text), text)
 
     def test_one_or_two_topic_words_always_return_their_match(self) -> None:
         self.assertEqual(self.paths("retry"), ["knowledge/retry.md"])
@@ -95,10 +130,11 @@ class Answers(SearchCase):
         self.assertIn("knowledge/stock.md", self.paths(text))
 
     def test_each_wording_is_judged_on_its_own(self) -> None:
-        found = self.paths("flight times to Lisbon for the spring trip", "retry policy")
+        found = self.paths("cheap flight to Lisbon for the spring break", "retry policy")
         self.assertEqual(found, ["knowledge/retry.md"])
-        out = self.sb.cli("search", "best zeppelin times umbrella", "retry policy")[1]
-        self.assertIn('no results for: "best zeppelin times umbrella"', out)
+        text = "where is the zeppelin times umbrella giraffe"
+        out = self.sb.cli("search", text, "retry policy")[1]
+        self.assertIn(f'no results for: "{text}"', out)
 
 
 class AnswersMulti(Answers):

@@ -139,7 +139,7 @@ def mark(res: Mapping[str, Any]) -> str:
         return "PASS" if res["passed"] else "FAIL"
     if res["invalid"]:
         return "invalid"
-    return place(res["rank"])
+    return place(res["rank"]) + (" (held back as a weak match)" if res.get("weak") else "")
 
 
 def place(rank: int | None) -> str:
@@ -235,7 +235,10 @@ def run_all(cfg: config.Config, args: argparse.Namespace) -> int:
         for row in rows:
             hits = selftestio.search(cfg, db, row["question"], args.limit)
             gone = selftestio.gone_files(cfg, core.expected(row))
-            results.append(core.score(row, hits, limit=args.limit, budget=args.budget, gone=gone))
+            weak = [] if hits else selftestio.held_back(cfg, db, row["question"], args.limit)
+            results.append(
+                core.score(row, hits, limit=args.limit, budget=args.budget, gone=gone, weak=weak)
+            )
     report = {
         "limit": args.limit,
         "budget": args.budget,

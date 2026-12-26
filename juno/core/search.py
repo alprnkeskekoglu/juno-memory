@@ -16,6 +16,7 @@ SNIPPET_MAX = 450  # a snippet that settles the question saves a Read
 MAX_HEADING_LINE = 500
 MAX_QUERY_TOKENS = 32
 MAX_TOKEN_LEN = 64
+TEXT_MAX = 2000  # characters read from a wording; the 32 words searched are near its start
 CORRECT_MIN_LEN = 4
 CORRECT_CUTOFF = 0.75
 CORRECT_MAX = 3
@@ -30,11 +31,13 @@ KEY_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9]+")
 HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*)$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 TOKEN_RE = re.compile(r"[^\W_]+")
-URL_RE = re.compile(r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.)\S+", re.IGNORECASE)
+# The scheme has a limit and a dotted name starts at a word: tried at every letter of one long
+# line without spaces, an open pattern takes quadratic time.
+URL_RE = re.compile(r"(?:\b[a-z][a-z0-9+.-]{0,30}://|\bwww\.)\S+", re.IGNORECASE)
 URL_PARTS_RE = re.compile(
     r"(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#@\s]*@)?([^/?#:\s]*)(?::[0-9]*)?([^?#\s]*)", re.IGNORECASE
 )
-DOTTED = r"\w+(?:\.\w+)+"
+DOTTED = r"(?<!\w)\w+(?:\.\w+)+"
 TERM_RE = re.compile(rf"(?P<url>{URL_RE.pattern})|(?P<dotted>{DOTTED})|[^\W_]+", re.IGNORECASE)
 MAX_PHRASES = 4
 TICKET_STEM_RE = re.compile(r"[A-Z][A-Z0-9]*-[0-9]+")
@@ -242,6 +245,11 @@ def url_terms(url: str) -> tuple[list[str], list[str]]:
     labels = labels[1:] if labels[:1] and labels[0].lower() == "www" else labels
     words = (labels[:-1] if len(labels) > 1 else labels) + TOKEN_RE.findall(path)
     return [w for w in words if not w.isdigit()], phrase_of(labels)
+
+
+def clip(text: str) -> str:
+    """The part of a wording that is read: a prompt may be a pasted log of 100,000 characters."""
+    return text[:TEXT_MAX]
 
 
 def capped(tokens: list[str]) -> list[str]:

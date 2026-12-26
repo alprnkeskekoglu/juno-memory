@@ -238,6 +238,16 @@ class Run(SelftestCase):
         )  # fmt: skip
         self.assertIn("wilson_lower_hit_at_k", report["summary"])
 
+    def test_a_miss_that_was_held_back_as_weak_says_so(self) -> None:
+        text = "how do we feed the zebra giraffe umbrella volcano marmalade"
+        self.add(text, "--expect", "notes/alpha.md")
+        self.add("unicorn", "--expect", "notes/alpha.md")
+        out = self.st("run")[1]
+        self.assertEqual(out.count("(held back as a weak match)"), 1, out)
+        weak, plain = self.run_json()["results"]
+        self.assertEqual((weak["rank"], weak["weak"]), (None, True))
+        self.assertNotIn("weak", plain)
+
     def test_no_questions(self) -> None:
         self.assertEqual(self.st("run"), (0, "no questions\n"))
         self.assertEqual(self.run_json()["summary"]["questions"], 0)

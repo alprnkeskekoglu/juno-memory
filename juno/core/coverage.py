@@ -9,7 +9,6 @@ title no longer beats the rare word the question is about."""
 import math
 import re
 from collections.abc import Collection, Mapping, Sequence
-from itertools import pairwise
 from typing import NamedTuple
 
 from juno.core import fold, question, search, trstem
@@ -25,13 +24,13 @@ class Unit(NamedTuple):
 
 
 GUESS = 0.5
-# The best hit must hold more than this share of the topic words, or it does not answer the
-# question. Halfway between the questions and the controls of tests/fixtures/search122/dev.json
-# (docs/spec.md 12.1); two words of five are not enough.
-ENOUGH = 0.4
-UNKNOWN = 1 / 3
+# One word in common is a coincidence, two are a subject: a hit that holds SUBJECT topic words in
+# full answers the question, and so does one that holds at least a third of a short question.
+SUBJECT = 2
+ENOUGH = 1 / 3
+UNKNOWN = 1 / 3  # fitted on the development questions, see docs/spec.md 12.1
 JUDGED_FROM = 3  # one of two topic words is already half of the question
-HYPHENED_RE = re.compile(r"\w+(?:-\w+)+")
+HYPHENED_RE = re.compile(r"(?<!\w)\w+(?:-\w+)+")
 Held = Mapping[int, float]  # position of a unit: 1, or GUESS when only a guess matches
 
 
@@ -73,7 +72,7 @@ def plan(
     asking = {t.start for run in question.runs(text, preset) for t in run.tokens}
     added = translations(english, preset) + translations(synonyms, preset)
     names = question.names(text, preset)
-    joined = list(HYPHENED_RE.finditer(text))
+    joined = [(*m.span(), m.group().count("-") + 1) for m in HYPHENED_RE.finditer(text)]
     units: dict[str, Unit] = {}
     for token in question.scan(text, preset):
         if token.span:
@@ -97,25 +96,14 @@ def plan(
     return list(units.values())
 
 
-def hyphen_part(joined: Sequence[re.Match[str]], at: int) -> float:
+def hyphen_part(joined: Sequence[tuple[int, int, int]], at: int) -> float:
     """1 over the number of words the hyphens around offset `at` join (`e-posta`: 1/2)."""
-    return next((1 / (m.group().count("-") + 1) for m in joined if m.start() <= at < m.end()), 1.0)
+    return next((1 / count for start, end, count in joined if start <= at < end), 1.0)
 
 
 def size(units: Sequence[Unit]) -> float:
     """How many words a wording asks about; a hyphenated one is one word."""
     return round(sum(u.part for u in units), 6)
-
-
-def topic_pairs(text: str, preset: str) -> list[str]:
-    """Each two topic words that stand side by side, as a phrase."""
-    asking = {t.start for run in question.runs(text, preset) for t in run.tokens}
-    tokens = question.scan(text, preset)
-    return [
-        quoted(f"{a.word} {b.word}")
-        for a, b in pairwise(tokens)
-        if a.start not in asking and b.start not in asking
-    ]
 
 
 def with_found(
@@ -151,15 +139,15 @@ def share(units: Sequence[Unit], held: Held, unsure: Collection[int]) -> float:
     return sum(units[n].part * value for n, value in held.items()) / whole if units else 1.0
 
 
-def title_parts(title: str, heading: str) -> list[str]:
-    """The names a passage goes by: its title, and the parts of its heading path and card line."""
-    return [title, *(part for head in heading.split(" > ") for part in head.split(" · "))]
+def subject(units: Sequence[Unit], held: Held) -> float:
+    """How many topic words a passage holds in full, not by a guess."""
+    return sum(units[n].part for n, value in held.items() if value == 1.0)
 
 
-def named_in(text: str, name: str, preset: str) -> bool:
-    """Whether a name of two or more words stands in the wording, word by word."""
-    words = [search.TOKEN_RE.findall(fold.fold(v, preset)) for v in (text, name)]
-    whole, part = words
-    return len(part) > 1 and any(
-        whole[at : at + len(part)] == part for at in range(len(whole) - len(part) + 1)
+def answers(units: Sequence[Unit], held: Held, unsure: Collection[int]) -> bool:
+    """Whether a passage that holds these units is about the question at all."""
+    return (
+        any(units[n].fixed for n in held)
+        or subject(units, held) >= SUBJECT
+        or share(units, held, unsure) >= ENOUGH - 1e-9
     )

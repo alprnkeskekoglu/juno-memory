@@ -4,8 +4,9 @@ import os
 import unittest
 from unittest import mock
 
-from juno.adapters import index, indexquery, recall
-from juno.core import glossary
+from juno import config
+from juno.adapters import index, indexquery, keysio, recall
+from juno.core import glossary, keys, search
 from tests.test_writegate_cli import Base
 
 
@@ -127,11 +128,37 @@ class Block(Base):
         talk = "I am rewriting the onboarding slides today and the printer is broken again. "
         text = recall.block(self.cfg, talk + "Did we ever move the quasarlamp?", 4000)
         self.assertIn("notes/quasar.md", text)
+        # The rest of the prompt shares two words with this note, the question none.
+        self.put("notes/desk.md", "# Desk\n\nThe printer prints the slides.\n")
+        index.sync(self.cfg)
         for asked in (
-            "Remind me about the spring flight tickets to the Lisbon office line",
-            "Remind me. Which spring flight tickets go to the Lisbon office line",
+            "Remind me about the spring flight fares to the Lisbon office",
+            "Remind me. Which spring flight fares go to the Lisbon office",
         ):
             self.assertEqual(recall.block(self.cfg, talk + asked, 4000), "", asked)
+
+    def test_a_set_keys_weight_decides_and_an_unset_one_keeps_the_facts(self) -> None:
+        body = "Parcels leave the hall at noon and come back on Friday. " * 5
+        self.put("notes/parcel.md", f"# Parcels\n\n{body}\n")
+        raw = next(raw for head, raw in search.split_passages(f"# Parcels\n\n{body}\n") if head)
+        h = keys.passage_hash(raw)
+        said = {"tr": ["iade zeplini"]}
+        facts = ["the quasarlamp marks a late parcel"]
+        keysio.append(
+            self.cfg.state, [keysio.row(h, "notes/parcel.md", facts, "card", "m", said=said)]
+        )
+        typed, turkish = "remind me about the quasarlamp", "iade zeplini neydi"
+        for weight, fact, second in (("", True, False), ("0.0", False, False), ("1.0", True, True)):
+            path = self.sb.config
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write('[language]\npreset = "tr"\n')
+                handle.write(f"[keys]\nweight = {weight}\n" if weight else "")
+            cfg = config.load(dict(self.sb.env))
+            index.sync(cfg)
+            for text, want in ((typed, fact), (turkish, second)):
+                found = "notes/parcel.md" in recall.block(cfg, text, 4000)
+                self.assertEqual(found, want, (weight, text))
 
     def test_off_or_no_room_gives_nothing(self) -> None:
         index.sync(self.cfg)

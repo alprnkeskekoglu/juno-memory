@@ -90,5 +90,10 @@ def search(cfg: config.Config, db: str, query: str, limit: int) -> list[dict[str
     return retrieve.ask(cfg, db, [query], limit).hits
 
 
+def held_back(cfg: config.Config, db: str, query: str, limit: int) -> list[str]:
+    """The files that search holds back as weak matches."""
+    return [h["relpath"] for h in retrieve.ask(cfg, db, [query], limit).weak]
+
+
 def synced_db(cfg: config.Config) -> str:
     return index.sync(cfg)[0]

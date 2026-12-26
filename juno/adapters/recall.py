@@ -7,6 +7,7 @@ search had the right note in the top 3 for 94% of them, in ~45 ms."""
 
 import os
 import re
+from collections.abc import Callable
 
 from juno import config
 from juno.adapters import store
@@ -34,11 +35,18 @@ def is_recall(text: str) -> bool:
     return bool(RECALL_RE.search(text))
 
 
-def questions(text: str) -> list[str]:
-    """The texts a hit may answer: the prompt, and its sentences that ask about past work. In a
-    long prompt the rest is about something else and would make every note look unrelated."""
-    asking = [s for s in SENTENCE_RE.split(text) if is_recall(s)]
-    return list(dict.fromkeys([text, *asking]))
+def questions(text: str, topical: Callable[[str], bool]) -> list[str]:
+    """The texts a hit may answer: the sentences that ask about past work, one without a topic
+    word ("Remind me.") with the sentence after it; the whole prompt when none has one. The rest
+    of a long prompt is about something else: it makes the right note look unrelated, and shares
+    two words by chance with a wrong one."""
+    parts = SENTENCE_RE.split(text)
+    asking = [
+        part if topical(part) else " ".join(parts[at : at + 2])
+        for at, part in enumerate(parts)
+        if is_recall(part)
+    ]
+    return [t for t in dict.fromkeys(asking) if topical(t)] or [text]
 
 
 def dropped(cfg: config.Config, typed: str, preset: str) -> set[str]:
@@ -63,6 +71,9 @@ def block(cfg: config.Config, typed: str, budget: int) -> str:
     if not os.path.isfile(db):
         return ""
     query = typed.removeprefix("/juno").strip()[:400]
+    # Recall has always matched on the fact keys; `[keys] weight` decides once the user sets it.
+    named = ("keys", "weight") in cfg.explicit
+    weight = cfg.get_float("keys", "weight") if named else search.KEYS_WEIGHT
     preset = cfg.get_str("language", "preset")
     words = glossary.matches(question.topic(query, preset))
     english = list(dict.fromkeys(t for _, added in words for t in added.split()))
@@ -71,16 +82,18 @@ def block(cfg: config.Config, typed: str, budget: int) -> str:
     # What the user asked, with the added words under the word they stand for: the hits are judged
     # on it, so an added word never counts as one more word the note lacks (#122).
     added = {w: t.split() for w, t in words}
-    asked = [(text, plan.plan(text, preset, added, found, drop)) for text in questions(query)]
+
+    def units_of(text: str) -> list[plan.Unit]:
+        return plan.plan(text, preset, added, found, drop)
+
+    asked = [(text, units_of(text)) for text in questions(query, lambda t: bool(units_of(t)))]
     query = " ".join([query, *english, *(t for terms in found.values() for t in terms)])
     try:
-        hits = indexquery.search(db, query, limit=TOP, spread=True, preset=preset, drop=drop)
-        with coverage.reading(db, search.KEYS_WEIGHT, {}) as reader:
-            if hits and not any(
-                reader.answers(units, hits, text, preset)
-                for at, (text, units) in enumerate(asked)
-                if units or not at  # a sentence with no topic word ("Remind me.") says nothing
-            ):
+        hits = indexquery.search(
+            db, query, limit=TOP, spread=True, preset=preset, drop=drop, keys_weight=weight
+        )
+        with coverage.reading(db, weight, {}) as reader:
+            if hits and not any(reader.answers(units, hits, text, preset) for text, units in asked):
                 return ""
     except (sqlite3.Error, OSError, ValueError) as exc:
         store.log_error(cfg, "recall", exc)
