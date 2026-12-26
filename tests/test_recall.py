@@ -121,6 +121,18 @@ class Block(Base):
         ):
             self.assertIn("notes/quasar.md", recall.block(self.cfg, typed, 4000), typed)
 
+    def test_the_question_in_a_longer_prompt_is_judged_on_its_own(self) -> None:
+        self.put("notes/quasar.md", "# Lamps\n\nThe quasarlamp stays on the shared line.\n")
+        index.sync(self.cfg)
+        talk = "I am rewriting the onboarding slides today and the printer is broken again. "
+        text = recall.block(self.cfg, talk + "Did we ever move the quasarlamp?", 4000)
+        self.assertIn("notes/quasar.md", text)
+        for asked in (
+            "Remind me about the spring flight tickets to the Lisbon office line",
+            "Remind me. Which spring flight tickets go to the Lisbon office line",
+        ):
+            self.assertEqual(recall.block(self.cfg, talk + asked, 4000), "", asked)
+
     def test_off_or_no_room_gives_nothing(self) -> None:
         index.sync(self.cfg)
         self.assertEqual(recall.block(self.cfg, "export job retry neydi?", 100), "")
