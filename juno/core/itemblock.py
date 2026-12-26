@@ -32,6 +32,13 @@ def width(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
+def reworded(line: str, text: str) -> str:
+    """`text` in the place of `line`: with its indent, and its bullet unless it brings one."""
+    own, found = line.lstrip(), BULLET_RE.match(line.strip())
+    mark = f"{found[1]} " if found and not BULLET_RE.match(text.lstrip()) else ""
+    return line[: len(line) - len(own)] + mark + (text if own == line else text.lstrip())
+
+
 def is_label(line: str) -> bool:
     found = BOLD_RE.fullmatch(line)
     return found is not None and found[2].rstrip(" :")[-1:] not in tuple(".!?")
