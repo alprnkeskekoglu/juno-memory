@@ -25,7 +25,7 @@ from juno.adapters import (
     writelog,
 )
 from juno.adapters import status as status_io
-from juno.adapters.vaultview import DiskVault, scan_metas
+from juno.adapters.vaultview import CountingVault, DiskVault, scan_metas
 from juno.cmd import backlog as backlog_cmd
 from juno.cmd import doctor_fires, doctor_health, doctor_skills, snapshot
 from juno.core import backlog as bl
@@ -79,22 +79,6 @@ PROBE = {
 }
 PROBE_RUNS = 5
 BACKLOG_STALE_DAYS = 60
-
-
-class CountingVault(DiskVault):
-    """A DiskVault that lists the files it could not read instead of raising or reading
-    them as empty without a word."""
-
-    def __init__(self, cfg: config.Config) -> None:
-        super().__init__(cfg)
-        self.unreadable: set[str] = set()
-
-    def read(self, rel: str) -> str:
-        try:
-            return super().read(rel)
-        except OSError, UnicodeDecodeError:
-            self.unreadable.add(rel)
-            return ""
 
 
 def markdown_files(vault: str, unreadable: list[str] | None = None) -> dict[str, str]:

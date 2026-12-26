@@ -70,8 +70,8 @@ def vocab(cfg: config.Config) -> triggerprop.Vocab:
     total = 0
     for name in view.names("knowledge"):
         rel = f"knowledge/{name}"
-        text = view.read(rel)
-        if not topics.KNOWLEDGE_RE.match(name) or view.hidden(rel, text):
+        text = view.readable(rel)
+        if text is None or not topics.KNOWLEDGE_RE.match(name) or view.hidden(rel, text):
             continue
         fields, body = vaultfmt.parse_frontmatter(text)
         total += 1
