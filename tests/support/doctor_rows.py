@@ -60,6 +60,19 @@ def duplicate_rules(case: WriteCase) -> None:
     )
 
 
+def muted_item(case: WriteCase) -> None:
+    from juno.adapters import judgeio
+
+    case.set_config("[judge]\nmute = true\n")
+    body = "- typed prompt queue is drained at night"
+    case.put("knowledge/queue.md", f"---\ntitle: Queue\ntriggers: queue drain\n---\n{body}\n")
+    name = "knowledge-queue"
+    item = judgeio.items(case.cfg, [name])[name]
+    row = {"run": "mute-1234abcd", "sha": item.sha, "rel": item.rel, "text": item.text, "t": 1.0}
+    counts = {"reason": "not_relevant", "shown": 20, "not_relevant": 20}
+    judgeio.save(case.cfg, judgeio.MUTES_FILE, {"muted": {name: row | counts}})
+
+
 PITFALL_TEXT = "Use the lease flag"
 PITFALL_TAIL = "x; segment abcd1234 · 2026-01-01"
 
@@ -318,5 +331,13 @@ EXTRA_ROWS = (
             *RUN_STEPS,
         ),
         literal_run_id,
+    ),
+    Row(
+        "muted item",
+        "juno undo --run",
+        "injected items",
+        "muted (not relevant",
+        ("undo", "--run", "mute-1234abcd"),
+        muted_item,
     ),
 )

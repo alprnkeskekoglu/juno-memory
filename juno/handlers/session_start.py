@@ -172,6 +172,18 @@ def learn_line(cfg: config.Config) -> Notice | None:
         return None
 
 
+def mute_line(cfg: config.Config) -> Notice | None:
+    if not cfg.get_bool("judge", "mute"):
+        return None
+    from juno.adapters import judgeview
+
+    try:
+        return shaped(judgeview.notice(cfg), 700, "judge")
+    except Exception as exc:
+        store.log_error(cfg, "judge", exc)
+        return None
+
+
 def update_line(cfg: config.Config, now: float) -> Notice | None:
     """What `juno migrate` would still do after a Juno version change (`updatenotice`); its
     checks parse the whole vault, so any failure is logged, never fatal to the start."""
@@ -352,6 +364,7 @@ def session_context(
             lines.append(due(weekly_report_line(cfg)))
             lines.append(due(stalefix_line(cfg)))
             lines.append(due(learn_line(cfg)))
+            lines.append(due(mute_line(cfg)))
             lines.append(curate(cfg, seg))
             sync_skills(cfg)
             lines.append(due(silence_line(cfg, sid)))

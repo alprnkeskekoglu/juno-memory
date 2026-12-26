@@ -26,7 +26,26 @@ def screen(
     found: Mapping[str, list[str]],
     hook: str = "",
 ) -> list[topics.Entry]:
-    return withhold(cfg, sid, agent, hits, found, hook)
+    return withhold(cfg, sid, agent, unmuted(cfg, hits), found, hook)
+
+
+def unmuted(cfg: config.Config, hits: list[topics.Entry]) -> list[topics.Entry]:
+    """Drop the items the session-end judge muted (`[judge] mute`, off by default; #125). An item
+    whose text or triggers changed since is shown again."""
+    if not hits or not cfg.get_bool("judge", "mute"):
+        return hits
+    from juno.adapters import judgeio, vaultview  # late: muting is off for most users
+
+    rows = judgeio.muted(cfg)
+    if not rows:
+        return hits
+    view = vaultview.DiskVault(cfg)
+    return [
+        h
+        for h in hits
+        if h[0] not in rows
+        or not judgeio.is_muted(rows[h[0]], h, "" if len(h) > 3 else view.read(str(h[1])))
+    ]
 
 
 def marks(cfg: config.Config, hits: list[topics.Entry]) -> dict[str, Any]:

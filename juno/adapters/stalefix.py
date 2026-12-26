@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import git, repos, store, vaultview
+from juno.adapters import git, judgeio, repos, store, vaultview
 from juno.core import redact, stale, vaultfmt
 from juno.core import stalefix as core
 
@@ -125,6 +125,7 @@ class FileScan:
     truncated: bool
     drift: int
     lines: list[str] = field(default_factory=list)
+    flagged: bool = False  # a session contradicted a line of it (#125)
 
 
 class Probe:
@@ -192,7 +193,10 @@ def scan_file(
     days: int,
     today: datetime.date,
     retired: set[str] | None,
+    flagged: bool = False,
 ) -> FileScan | str:
+    """`flagged`: a session contradicted the file, so every line with a checked path is a
+    candidate, whether its code changed or not."""
     text = store.read_text(path)
     reason = vaultfmt.hidden_reason(rel, text, retired)
     if reason is not None:
@@ -208,15 +212,17 @@ def scan_file(
     facts = {t: probe.fact(t, known, since) for t in tokens}
     drifted = [t for t, f in facts.items() if f["exists"] and f["commits"]]
     missing = [t for t, f in facts.items() if not f["exists"] and not f["unchecked"]]
-    if not drifted and not missing:
+    wanted = [t for t, f in facts.items() if not f["unchecked"]] if flagged else []
+    if not drifted and not missing and not wanted:
         unchecked = any(f["unchecked"] for f in facts.values())
         return "repo missing" if unchecked else "no drift"
     age = (today - since).days
-    if not drifted and age <= days:
+    if not drifted and not flagged and age <= days:
         return "fresh"
     lines = text.splitlines()
+    wanted = wanted or [*drifted, *missing]
     found, skipped = core.candidate_lines(
-        lines, [*drifted, *missing], cfg.get_int("stale", "max_lines_per_file"), kind == "profile"
+        lines, wanted, cfg.get_int("stale", "max_lines_per_file"), kind == "profile"
     )
     safe = [c for c in found if redact.redact(c.text) == c.text]
     if not safe:
@@ -234,9 +240,10 @@ def scan_file(
         pins,
         facts,
         safe,
-        bool(skipped) or len(safe) != len(found) or not set(drifted + missing) <= covered,
+        bool(skipped) or len(safe) != len(found) or not set(wanted) <= covered,
         sum(len(facts[t]["commits"]) for t in drifted),
         lines,
+        flagged,
     )
 
 
@@ -247,20 +254,21 @@ def select(
 
     probe = Probe(cfg)
     retired = vaultview.read_retired(cfg.state)
+    flagged = judgeio.contradicted_files(cfg)
     chosen: list[FileScan] = []
     skipped: list[dict[str, str]] = []
     for kind, rel, path in stalescan.vault_files(cfg.vault):
         if only and rel != only:
             continue
         try:
-            found = scan_file(cfg, probe, kind, rel, path, days, today, retired)
+            found = scan_file(cfg, probe, kind, rel, path, days, today, retired, rel in flagged)
         except OSError:
             continue
         if isinstance(found, str):
             skipped.append({"file": rel, "reason": found})
         else:
             chosen.append(found)
-    chosen.sort(key=lambda s: (-s.drift, -s.age_days, s.rel))
+    chosen.sort(key=lambda s: (not s.flagged, -s.drift, -s.age_days, s.rel))
     return chosen, skipped, probe
 
 

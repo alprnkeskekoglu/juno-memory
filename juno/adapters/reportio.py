@@ -12,6 +12,7 @@ from juno.adapters import (
     evalio,
     fs,
     healthio,
+    judgeview,
     keysbackfill,
     ledgerio,
     prefsio,
@@ -165,6 +166,14 @@ def keys_status(cfg: config.Config) -> dict[str, Any] | None:
         return None
 
 
+def judge_view(cfg: config.Config, start: float, end: float) -> dict[str, Any] | None:
+    try:
+        return judgeview.overview(cfg, start, end, inside(cardjob.read_runs(cfg), "t", start, end))
+    except Exception as exc:
+        store.log_error(cfg, "report.judge", exc)
+        return None
+
+
 def collect(
     cfg: config.Config,
     label: str,
@@ -209,6 +218,7 @@ def collect(
         "recall": recall,
         "paired": paired,
         "arms": arm_view(cfg, arm_rows, now, start, end),
+        "judge": judge_view(cfg, start, end),
         "keys": keys_status(cfg),
         "decay": decay.report(
             decay_files, usageio.read_rows(cfg.state), now, cfg.get_int("decay", "window_days")

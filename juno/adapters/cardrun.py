@@ -308,6 +308,7 @@ def make_card(
         out.update(status="failed", error=str(exc)[:300])
         sections["card"] = f"dropped:{str(exc)[:80]}"
     if extracting:
+        out["prompt_chars"] = len(prompt)
         result, extracted = learnio.apply(
             cfg,
             seg,

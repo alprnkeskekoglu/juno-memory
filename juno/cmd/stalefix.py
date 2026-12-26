@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import checks, gate, modelcall, stalerun
+from juno.adapters import checks, gate, judgeio, modelcall, stalerun, store
 from juno.adapters import env as envmod
 from juno.adapters import stalefix as adapter
 from juno.cmd import fix, forget, snapshot, write
@@ -319,6 +319,14 @@ def take_snapshot(cfg: config.Config, row: dict[str, Any]) -> None:
         row["snapshot"] = f"failed: {error}"[:200]
 
 
+def settle_flag(cfg: config.Config, rel: str) -> None:
+    """The contradicted file was checked: it leaves the list until a session contradicts it."""
+    try:
+        judgeio.checked(cfg, rel)
+    except (OSError, TimeoutError) as exc:
+        store.log_error(cfg, "judge.checked", exc)
+
+
 def execute(
     cfg: config.Config, opts: Options, call: Call = model_call, now: float | None = None
 ) -> Outcome:
@@ -373,6 +381,8 @@ def execute(
                 out.notes,
             )
             failures = 0
+            if scan.flagged and not opts.dry:
+                settle_flag(cfg, scan.rel)
         except ModelFailed:
             failures += 1
             if failures >= MAX_FAILURES:

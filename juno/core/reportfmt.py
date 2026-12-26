@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from juno.core import arms as arms_core
-from juno.core import unreadable
+from juno.core import judgereport, unreadable
 
 NO_DATA = "no data"
 SHOWN = 5
@@ -215,6 +215,7 @@ def render(report: Mapping[str, Any]) -> str:
         ("## Settled automatically", auto_lines(report["auto"]) + prefs_lines(report.get("prefs"))),
         ("## Retrieval", retrieval_lines(report["retrieval"])),
         ("## Arms", arm_lines(report["arms"])),
+        ("## Injected items", judgereport.lines(report.get("judge"))),
         ("## Memory", memory_lines(report["memory"])),
         ("## Pipeline", pipeline_lines(report["pipeline"])),
         ("## Pending proposals", proposal_lines(report["proposals"])),

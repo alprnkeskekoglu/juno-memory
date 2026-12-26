@@ -125,6 +125,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "recall": {"auto": True},
     "greeting": {"show": True},
     "glossary": {"learn": True},
+    "judge": {"enabled": True, "mute": False},
     "threads": {
         "scan": True,
         "stale_days": 14,
