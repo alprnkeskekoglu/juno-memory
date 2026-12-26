@@ -97,11 +97,33 @@ class CardRun(CardCase):
 
     def test_a_longer_text_of_the_same_failure_brings_its_own_guard(self) -> None:
         self.seed(self.active_line(guard="", triggers="--include"))
-        text = "A star that hits no file ends the whole command line"
+        text = "A star that hits zero files ends the whole command line, so quote it"
         self.merge(text, guard=PATTERN, triggers=["--include"])
         (line,) = self.fields()
         self.assertEqual((line.text, line.guard), (text, PATTERN))
         self.assertEqual(self.live(), [])
+
+    def test_one_error_and_one_trigger_do_not_replace_another_lesson(self) -> None:
+        one = "Quote the value of --include in zsh, or the shell stops before grep starts"
+        two = (
+            "Search the vendor folder with rg and its own ignore file, because grep --include "
+            "skips the generated sources there and reports nothing"
+        )
+        for error in ("", "no matches found"):
+            with self.subTest(error=error):
+                old = pitfall(one, guard="", error=error, triggers="--include")
+                self.seed(old.replace("· e; segment", f"· {ERROR}; segment"))
+                self.merge(two, triggers=["--include"])
+                self.assertEqual([f.text for f in self.fields()], [one, two])
+
+    def test_the_other_case_of_a_lesson_is_a_line_of_its_own(self) -> None:
+        one = "Run the migration script before the deploy on staging, never after it"
+        two = (
+            "Run the migration script after the deploy on production, never before it, or it locks"
+        )
+        self.seed(pitfall(one, guard="", triggers="kubectl"))
+        self.merge(two, triggers=["kubectl"])
+        self.assertEqual([f.text for f in self.fields()], [one, two])
 
     def test_a_guard_goes_to_the_line_with_its_text_not_to_the_named_one(self) -> None:
         other = "Stop the watcher before a rebuild"

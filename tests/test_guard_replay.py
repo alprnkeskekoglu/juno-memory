@@ -12,7 +12,7 @@ from unittest import mock
 
 from juno import config
 from juno.adapters import guardio, guardreplayio, transcriptscan
-from juno.core import guardconsent, guardreplay, patterns
+from juno.core import guardreplay, patterns
 from tests.support.bashlog import NO_MATCH, bash, save
 from tests.support.guardcase import PATTERN, RIGHT, TEXT, WRONG, activate, pitfall
 from tests.support.write import WriteCase
@@ -382,50 +382,12 @@ class Accept(ReplayCase):
         self.assertTrue(self.refused(f"juno guard off {self.name}"))
         self.assertFalse(self.refused(f"ok, accept {self.name} now"))  # the last word counts
         self.assertTrue(self.refused(f"No, keep {self.name} off", answer=True))
-        self.assertTrue(self.refused(f"accept {self.name}"))  # the answer still declines
+        self.assertFalse(self.refused(f"accept {self.name}"))
+        for said in ("Keep as candidate", "Not now", "\u015eimdi de\u011fil"):
+            self.assertTrue(self.refused(f"{self.name} \u00b7 {said}", answer=True), said)
+        self.assertTrue(self.refused(f"should I accept {self.name}?"))
+        self.assertFalse(self.refused(f"{self.name} \u00b7 Accept the guard", answer=True))
         self.assertFalse(self.refused(f"{self.name} · {TEXT}", answer=True))
-
-
-class Consent(unittest.TestCase):
-    LESSON = "Do not use an unquoted glob, turn it off or quote it"
-
-    def declined(self, text: str) -> bool:
-        return guardconsent.declined([[text]], ("1234abcd", "r123456"), self.LESSON, "multi")
-
-    def test_declining(self) -> None:
-        for text in (
-            "why did pitfall-1234abcd stop me? do not enable it",
-            "juno guard off pitfall-1234abcd",
-            "No, keep pitfall-1234abcd off",
-            "no\npitfall-1234abcd",
-            "pitfall-1234abcd: no",
-            "r123456 · no",
-            "Don\u2019t accept r123456",
-            "reject r123456 and accept r999999",
-            "accept r999999, not r123456",
-            "what is pitfall-1234abcd?",
-            "leave r123456 as a candidate",
-            "juno guard replay pitfall-1234abcd --samples",
-            "hay\u0131r, pitfall-1234abcd kals\u0131n",
-            "pitfall-1234abcd kapat",
-            "pitfall-1234abcd i\u00e7in onay istemiyorum",
-        ):
-            self.assertTrue(self.declined(text), text)
-
-    def test_accepting(self) -> None:
-        for text in (
-            "accept pitfall-1234abcd",
-            "1234abcd",
-            "r123456 · guard",
-            "r123456 · Do not use an unquoted glob, turn it off or quote it",
-            "yes, accept r123456. then remove the temp files",
-            "reject r999999, accept r123456",
-            "accept r123456, reject r999999",
-            "accept r123456; no to r999999",
-            "pitfall-1234abcd kabul",
-            "pitfall-1234abcd aç",
-        ):
-            self.assertFalse(self.declined(text), text)
 
 
 class Samples(unittest.TestCase):

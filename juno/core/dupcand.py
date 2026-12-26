@@ -18,7 +18,17 @@ import shlex
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from juno.core import fold, patterns, pitfalldup, pitfallfmt, ruledup, selfmodel, topics, writegate
+from juno.core import (
+    doubt,
+    fold,
+    patterns,
+    pitfalldup,
+    pitfallfmt,
+    ruledup,
+    selfmodel,
+    topics,
+    writegate,
+)
 
 ACK_FILE = ".duplicate-ack.jsonl"
 # A trigger on more lines than this names a tool or a repo of the user's work, not one lesson.
@@ -124,24 +134,27 @@ def same_failure(
     line: str, text: str, triggers: list[str], evidence: str, preset: str = "none"
 ) -> bool:
     """Whether the engine may merge the two on its own: most words shared, or one error message
-    quoted by both and a lesson with something in common. Neither the same evidence without an
-    error in it (a prompt, a result) nor one error alone joins two lessons."""
+    quoted by both and a word of the lesson itself in common, which is no trigger, no word of the
+    evidence and no word of any lesson. Neither the same evidence without an error in it (a
+    prompt, a result) nor one error with one trigger joins two lessons, and two texts that differ
+    in a number, an opposite, a place or a negation (`doubt.differ`) stay two."""
     have = pitfalldup.split(line) if line.startswith("- ") else None
     if have is None:
         return False
     old_text, old_triggers, old_evidence = have
     if pitfalldup.near_text(old_text, text, preset):
-        return True
+        return not doubt.differ(old_text, text, preset)
     old, new = (
         "; ".join(p for p in proof.split("; ") if names_error(normalised(p, preset)))
         for proof in (old_evidence, evidence)
     )
     if not pitfalldup.same_error(old, new, preset):
         return False
-    shared = {fold.fold(t, preset) for t in old_triggers} & {fold.fold(t, preset) for t in triggers}
-    names = stems(" ".join([*old_triggers, *triggers]), preset)
-    lesson = (stems(old_text, preset) & stems(text, preset)) - names
-    return bool(lesson or specific_triggers(shared))
+    named = stems(" ".join([*old_triggers, *triggers, old_evidence, evidence]), preset)
+    cues = ERROR_CUE_RE.findall(fold.fold(f"{old_text} {text}", preset))
+    common = stems(" ".join([*cues, *topics.GENERIC_TRIGGERS]), preset)
+    lesson = (stems(old_text, preset) & stems(text, preset)) - named - common
+    return bool(lesson) and not doubt.differ(old_text, text, preset)
 
 
 def same_lines(x: str, y: str, preset: str = "none") -> bool:

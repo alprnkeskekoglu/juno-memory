@@ -28,7 +28,7 @@ def skill_checks(owned: Sequence[str], skipped: Sequence[str], export: bool) -> 
             (
                 "WARN",
                 "skills",
-                "skill folders Juno did not write block these procedures: "
+                "skill folders Juno did not write, or that are links, block these procedures: "
                 + ", ".join(f"juno-{s}" for s in skipped),
             )
         )
@@ -40,6 +40,7 @@ SCRIPT_STATES = {
     "stale": "was written for steps that have changed",
     "missing": "is gone from the vault",
     "stray": "is named by no procedure",
+    "unaccepted": "was not accepted on this machine",
 }
 
 
@@ -52,9 +53,20 @@ def script_checks(problems: Mapping[str, str], drift: Collection[str]) -> list[C
             "procedure scripts",
             f"procedures/{slug}.py {SCRIPT_STATES[state]}; not exported: "
             f'`juno procedures script {slug} --remove --evidence "<your words>"` clears it, '
-            "without --remove it drafts a new one",
+            "without --remove it shows a draft to accept",
         )
         for slug, state in sorted(problems.items())
+        if state in SCRIPT_STATES
+    ]
+    out += [
+        (
+            "WARN",
+            "procedure scripts",
+            f"procedures/{slug}.py is a link, which Juno never follows; not exported: delete the "
+            "link yourself",
+        )
+        for slug, state in sorted(problems.items())
+        if state == "linked"
     ]
     if drift:
         out.append(

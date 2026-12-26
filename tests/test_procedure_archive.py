@@ -89,6 +89,24 @@ class CardRun(CardCase):
             self.assertEqual(self.files(), ["old-flow.md"])
             self.assertEqual(self.read("procedures/old-flow.md"), before)
 
+    def test_another_flow_of_the_same_runner_is_no_copy(self) -> None:
+        for runner in ("uv run", "uv run python", "npx tsx", "deno run"):
+            slug = runner.replace(" ", "-")
+            old = [
+                "Build the icon set",
+                *(f"Run `{runner} {n}.x`" for n in ("icons", "sprite", "cdn")),
+            ]
+            names = ("move-ledger", "seed-tenants", "verify-ledger")
+            new = ["Move the tenant ledger", *(f"Run `{runner} {n}.x`" for n in names)]
+            self.archive(f"icons-{slug}", old)
+            self.dirty()
+            item = procflows.item(f"ledger-{slug}", new)
+            procflows.seen_before(self.cfg(), item)
+            raw = json.dumps({"procedures": [item]})
+            ran = [(f"{runner} {n}.x", False) for n in names]
+            result, _ = learnio.apply(self.cfg(), self.seg(), raw, "-", [], commands=ran)
+            self.assertNotIn("archived_copy", result, runner)
+
     def test_the_run_log_has_one_archived_copy_row(self) -> None:
         self.archive("old-flow", LOOP)
         self.dirty()

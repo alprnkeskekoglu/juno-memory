@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from juno import config
 from juno.adapters import guardio, patternrun, transcriptscan
-from juno.core import guardreplay, guards
+from juno.core import guardrecord, guardreplay, guards
 from juno.core.errors import MISSING, OTHER, Refused
 from juno.core.guardreplay import FAILED, MISSED, SUCCEEDED
 
@@ -93,7 +93,7 @@ def replay(
     scan = transcriptscan.Scan()
     home, prefixes = os.path.expanduser("~"), cfg.privacy_prefixes()
     tally = guardreplay.Tally(
-        row, search, guardio.windows(row.record), samples, home=home, prefixes=prefixes
+        row, search, guardrecord.windows(row.record), samples, home=home, prefixes=prefixes
     )
     for call in transcriptscan.calls(cfg, scan, since, limit):
         tally.add(call)
@@ -138,7 +138,7 @@ def measure(cfg: config.Config, row: guards.Row, days: int, now: float | None = 
         notes.append("the guard was never active: only the last days are counted")
     elif now < at + days * DAY:
         notes.append(f"the time after is incomplete: {(now - at) / DAY:.1f} of {days} days")
-    spans = guardio.windows(record)
+    spans = guardrecord.windows(record)
     if any(a < before.end and (b is None or b > before.start) for a, b in spans if a != began):
         notes.append("a guard of this pitfall was also active in part of the time before")
     if after and any(b is not None and b < after.end for a, b in spans if a == began):

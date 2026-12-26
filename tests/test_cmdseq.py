@@ -38,6 +38,35 @@ class Shapes(unittest.TestCase):
         for command, shape in same.items():
             self.assertEqual(cmdseq.shape(command), shape, command)
 
+    def test_a_program_that_starts_another_is_named_by_what_it_starts(self) -> None:
+        for command, shape in {
+            "uv run gen.py": "gen.py",
+            "uv run -q scripts/gen.py --all": "gen.py",
+            "uv run --with x --python 3.12 gen.py": "gen.py",
+            "uv run python gen.py": "gen.py",
+            "uv run python -m pkg.gen": "pkg.gen",
+            "uv run -m pkg.gen": "pkg.gen",
+            "python3 -m pkg.gen": "pkg.gen",
+            "uv run pytest -q": "pytest",
+            "uv tool run ruff check .": "ruff check",
+            "uvx ruff@0.6 check .": "ruff check",
+            "uv sync": "sync",
+            "deno run -A gen.ts": "gen.ts",
+            "poetry run gen": "gen",
+            "poetry publish": "publish",
+            "pipx run pack": "pack",
+            "npx --yes prettier@3 --check .": "prettier",
+            "npx -p x tsx gen.ts": "gen.ts",
+            "bunx pack": "pack",
+            "pnpm dlx pack": "pack",
+            "npm exec -- pack": "pack",
+            "npm run build": "npm run build",
+            "yarn build": "yarn build",
+            "uv run": "run",
+            "npx": "",
+        }.items():
+            self.assertEqual(cmdseq.shape(command), shape, command)
+
     def test_two_scripts_of_one_runner_do_not_fix_each_other(self) -> None:
         self.assertFalse(cmdseq.related("npm run lint", "npm run build"))
         self.assertTrue(cmdseq.related("npm run lint", "npm run lint -- --fix"))

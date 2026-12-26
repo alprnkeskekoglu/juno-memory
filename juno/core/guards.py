@@ -1,14 +1,15 @@
 """Guards (#119): a pitfall's `guard:` pattern that denies a wrong command form once.
 
 A guard in pitfalls.md is a candidate and does nothing. It denies only while the state says it was
-accepted for exactly this pattern, so a changed pattern is a candidate again by itself. A guard
+accepted for exactly this lesson with exactly this pattern, so a line that changed is a candidate
+again by itself; only a Juno verb takes the acceptance along (`core/guardrecord.py`). A guard
 catches forgetting; it is not a security boundary."""
 
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from juno.core import patterns, topics
 from juno.core.inject import neutralize
@@ -46,8 +47,18 @@ class Row:
     evidence: str
     status: str
     why: str
-    key: str  # the name its record is kept under
     record: Record
+
+
+class Line(NamedTuple):
+    """One pitfall as it stands in the file."""
+
+    name: str
+    text: str
+    pattern: str
+    number: int
+    fields: dict[str, Any]
+    size: int
 
 
 def sha(pattern: str) -> str:
@@ -58,25 +69,6 @@ def name_of(raw: str) -> str | None:
     """The pitfall name of an id as typed: `pitfall-1234abcd` or `1234abcd`."""
     found = ID_RE.match(raw.strip().casefold())
     return topics.PITFALL_PREFIX + found.group(1) if found else None
-
-
-def key_for(name: str, sha: str, store: Store, lines: Sequence[tuple[str, str]]) -> str:
-    """The key of a pitfall's record; `lines`: (name, pattern hash) of every pitfall line. A
-    pitfall is named after its text, so a reworded one has a new name. It takes over the record of
-    a pitfall that is gone, but only when no other line could be meant: it alone holds the
-    pattern, and it did not hold it already beside the accepted one."""
-    if name in store:
-        return name
-    names = {n for n, _ in lines}
-    for key, record in store.items():
-        if (
-            key not in names
-            and record.get("sha") == sha
-            and name not in (record.get("beside") or [])
-            and sum(h == sha for _, h in lines) == 1
-        ):
-            return key
-    return name
 
 
 def active_shas(store: Store) -> set[object]:
@@ -90,60 +82,61 @@ def candidates_in(entries: Sequence[topics.Entry], store: Store) -> list[topics.
     return [e for e in entries if len(e) > 6 and e[6] and sha(e[6]) in shas]
 
 
-def beside(rows: Sequence[Row], row: Row) -> list[str]:
-    """The other pitfalls that hold the same pattern now."""
-    return sorted({r.name for r in rows if r.pattern == row.pattern and r.name != row.name})
+def lines(text: str, preset: str = "none") -> list[Line]:
+    """Every pitfall of pitfalls.md in file order, also one without a guard."""
+    return [
+        Line(topics.pitfall_name(f["text"], preset), f["text"], f["guard"], number, f, len(line))
+        for number, line in enumerate(text.splitlines(), 1)
+        if line.startswith("- ") and (f := topics.pitfall_line(line, preset))
+    ]
+
+
+def accepted(record: Record, line: Line) -> bool:
+    """The user accepted this pattern for this very lesson."""
+    return (
+        record.get("status") == ACTIVE
+        and record.get("sha") == sha(line.pattern)
+        and record.get("text") == sha(line.text)
+    )
 
 
 def rows(text: str, store: Store, preset: str = "none", active: bool = False) -> list[Row]:
     """Every guard of pitfalls.md, valid or not, in file order. `active`: only the ones that may
     deny. This is the one place that decides it, for the hook as for `juno guard`."""
-    lines = [
-        (number, found)
-        for number, line in enumerate(text.splitlines(), 1)
-        if line.startswith("- ") and (found := topics.pitfall_line(line, preset))
-    ]
-    known = [(topics.pitfall_name(f["text"], preset), sha(f["guard"])) for _, f in lines]
     shas = active_shas(store)
     out: list[Row] = []
-    for number, found in lines:
-        pattern = found["guard"]
-        if not pattern or (active and sha(pattern) not in shas):
+    for line in lines(text, preset):
+        if not line.pattern or (active and sha(line.pattern) not in shas):
             continue
-        name = topics.pitfall_name(found["text"], preset)
-        key = key_for(name, sha(pattern), store, known)
-        record = store.get(key) or {}
-        status, why = judge(pattern, record)
+        record = store.get(line.name) or {}
+        status, why = judge(line, record)
         if active and status != ACTIVE:
             continue
+        error, evidence = line.fields["error"], line.fields["evidence"]
         out.append(
             Row(
-                name,
-                number,
-                found["text"],
-                pattern,
-                found["error"],
-                found["evidence"],
-                status,
-                why,
-                key,
+                line.name, line.number, line.text, line.pattern, error, evidence, status, why,
                 record,
             )
-        )
+        )  # fmt: skip
     return out
 
 
-def judge(pattern: str, record: Record) -> tuple[str, str]:
+def judge(line: Line, record: Record) -> tuple[str, str]:
     """(status, why) of one guard."""
-    broken = patterns.problem(pattern)
+    broken = patterns.problem(line.pattern)
     if broken:
         return INVALID, broken
+    if line.size > topics.PITFALL_LINE_CHARS:
+        return INVALID, f"its line is over {topics.PITFALL_LINE_CHARS} characters"
     if not record:
         return CANDIDATE, "not accepted yet"
     if record.get("status") == CANDIDATE:
-        return CANDIDATE, "its pattern changed after it was accepted; accept it again"
-    if record.get("sha") != sha(pattern):
+        return CANDIDATE, "its line changed after it was accepted; accept it again"
+    if record.get("sha") != sha(line.pattern):
         return CANDIDATE, "its pattern changed since it was accepted"
+    if record.get("text") != sha(line.text):
+        return CANDIDATE, "its text changed since it was accepted"
     if record.get("status") == ACTIVE:
         return ACTIVE, ""
     return CANDIDATE, "turned off"

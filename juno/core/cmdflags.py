@@ -27,6 +27,11 @@ FORCE = {
     "--recursive": "recursive",
     "--prune": "prune",
     "--hard": "hard",
+    "--mirror": "mirror",
+    "--admin": "admin",
+    "-delete": "delete",  # of `find`, like the next ones
+    "-exec": "exec",
+    "-execdir": "exec",
 }
 OFF = frozenset({"none", "false", "no", "0"})  # `kubectl --dry-run=none` does it for real
 

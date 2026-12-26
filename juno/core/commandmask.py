@@ -8,42 +8,14 @@ form of a command and not its values. A variable or a substitution as the value 
 import re
 from collections.abc import Iterator
 
-MASK = "[masked]"
-Span = tuple[int, int]
+from juno.core import maskforms as forms
+from juno.core.redact import redact
 
-SECRET_NAME = (
-    r"(?:pass|secret|token|api[_.-]?key|access[_.-]?key|private[_.-]?key|credential"
-    r"|auth(?!or(?!iz))|(?<=_)pwd)"
-)
-ASSIGN_RE = re.compile(rf"(?i)(?<![\w.-])-?(?!-)[\w.]{{0,60}}?{SECRET_NAME}[\w.]{{0,60}}\+?=")
-FLAG_RE = re.compile(
-    r"(?i)(?<![\w-])--(?!no-)(?:[a-z0-9]+[-_.]){0,6}"
-    r"(?:pass|passwd|password|passphrase|pwd|token|secret|api[-_]?key|access[-_]?key|private[-_]?key"
-    r"|secret[-_]?key|credentials?|auth)(?:[-_.](?:key|token|value|string|header|password))*"
-    r"(?:=|[ \t]+(?!-))"
-)
-JSON_RE = re.compile(rf"(?i)\\?[\"'][\w.-]{{0,60}}?{SECRET_NAME}[\w.-]{{0,60}}\\?[\"']\s*:\s*")
-JSON_VALUE_RE = re.compile(
-    r"\\\"(?:(?!\\\").)*(?:\\\")?|\"(?:[^\"\\]|\\.)*\"?|'[^']*'?|\[[^\]]*\]?|[^\s,}\]\"']+",
-    re.DOTALL,
-)
-HEADER_RE = re.compile(
-    r"(?i)(?<![\w-])(?:(?:set-)?cookie|(?:proxy-)?authorization|api-?key|private-token"
-    r"|x-[\w-]{0,40}?(?:key|token|secret|auth|password|session)[\w-]{0,40})[ \t]*:[ \t]*"
-)
-SCHEME_RE = re.compile(r"(?i)(?:bearer|basic|token|digest)\s+")
-URL_RE = re.compile(r"://[^\s/:@\"']*:((?!\d+/)[^\s\"'<>]*|[^\s/\"'<>]*)@")
-PASSWORD_ARG = (
-    (re.compile(r"\b(?:mysql\w*|mariadb[\w-]*)(?=\s)"), re.compile(r"(?<=[\s\"'])-p(?=\S)")),
-    (re.compile(r"\bsshpass(?=\s)"), re.compile(r"(?<=[\s\"'])-p\s*(?=\S)")),
-    (re.compile(r"\b(?:docker|podman)\s+login(?=\s)"), re.compile(r"(?<=[\s\"'])-p\s*(?=\S)")),
-    (re.compile(r"\bredis-cli(?=\s)"), re.compile(r"(?<=\s)-a\s+(?=\S)")),
-)
-CURL_RE = re.compile(r"\bcurl(?=\s)")
-CURL_USER_RE = re.compile(r"(?<=\s)(?:-[A-Za-z]*[uU]\s*|--(?:proxy-)?user(?:\s+|=))(?=\S)")
-CURL_COOKIE_RE = re.compile(r"(?<=\s)(?:-[A-Za-z]*b\s*|--cookie(?:\s+|=))(?=\S)")
-SHELL_CODE_RE = re.compile(r"(?:\s-\w*c|\beval|\bssh\s[^|;&]*)\s*$")
-KEPT_RE = re.compile(r"\$\w+|\$\{\w+\}|\[masked\]|\[redacted:[\w=-]+\]")
+MASK = "[masked]"
+READER_CHARS = 300  # how far behind a printed value the command that reads it is looked for
+URL_END_RE = re.compile(r"[\s\"'<>]|$")
+URL_PORT_RE = re.compile(r"\d{1,5}/")
+Span = tuple[int, int]
 BREAKS = frozenset(" \t\r\n;&|<>()")
 
 
@@ -60,46 +32,101 @@ def mask(command: str) -> str:
     return "".join([*out, command[done:]])
 
 
+def shown(command: str) -> str:
+    """A command that may be shown or kept: without its secrets, on one line. It is shortened
+    after this, so that no secret is cut to a piece that is not recognised."""
+    return " ".join(mask(redact(command)).split())
+
+
 class _Command:
     def __init__(self, text: str) -> None:
         self.text = text
         self.inside, self.quote_ends = quote_states(text)
         self.paren_ends = paren_ends(text)
+        self.hidden = 0  # the end of the value the current rule hid last
 
     def spans(self) -> Iterator[Span]:
-        for rule in (ASSIGN_RE, FLAG_RE):
-            hidden = 0
-            for found in rule.finditer(self.text):
-                if found.end() < hidden:
-                    continue  # part of the value before
-                for span in self.hide(found.end(), self.argument_end(found.start(), found.end())):
-                    hidden = span[1]
-                    yield span
-        for found in JSON_RE.finditer(self.text):
-            yield from self.hide(found.end(), self.json_end(found.end()))
-        for found in HEADER_RE.finditer(self.text):
-            start = found.end()
-            scheme = SCHEME_RE.match(self.text, start)
-            yield from self.hide(scheme.end() if scheme else start, self.header_end(start))
-        for found in URL_RE.finditer(self.text):
-            yield from self.hide(found.start(1), found.end(1))
-        for program, option in PASSWORD_ARG:
-            for start, end in self.runs(program):
-                for found in option.finditer(self.text, start, end):
-                    yield from self.hide(found.end(), self.argument_end(found.start(), found.end()))
-        for start, end in self.runs(CURL_RE):
-            for found in CURL_USER_RE.finditer(self.text, start, end):
-                stop = self.word_end(found.end())
-                colon = self.text.find(":", found.end(), stop)
-                if colon >= 0:
-                    yield from self.hide(colon + 1, self.before_quote(found.end(), stop))
-            for found in CURL_COOKIE_RE.finditer(self.text, start, end):
-                stop = self.word_end(found.end())
-                if "=" in self.text[found.end() : stop]:  # else it names a file
-                    yield from self.hide(found.end(), stop)
+        for rule in (forms.ASSIGN_RE, forms.FLAG_RE):
+            for start, value in self.found(rule):
+                yield from self.hide(value, self.argument_end(start, value))
+        for rule in (forms.JSON_RE, forms.SQL_RE):
+            for _, value in self.found(rule):
+                yield from self.hide(value, self.json_end(value))
+        for _, value in self.found(forms.HEADER_RE):
+            scheme = forms.SCHEME_RE.match(self.text, value)
+            yield from self.hide(scheme.end() if scheme else value, self.header_end(value))
+        for rule in forms.PLAIN:
+            for _, value in self.found(rule):
+                yield from self.hide(value, self.word_end(value))
+        yield from self.urls()
+        yield from self.printed()
+        for program, option in forms.ARGUMENTS:
+            for run in self.runs(program):
+                for start, value in self.found(option, *run):
+                    yield from self.hide(value, self.argument_end(start, value))
+        for run in self.runs(forms.CURL_RE):
+            yield from self.curl(*run)
+
+    def curl(self, start: int, end: int) -> Iterator[Span]:
+        for _, value in self.found(forms.CURL_USER_RE, start, end):
+            stop = self.word_end(value)
+            colon = self.text.find(":", value, stop)
+            if colon >= 0:
+                yield from self.hide(colon + 1, self.before_quote(value, stop))
+        for _, value in self.found(forms.CURL_COOKIE_RE, start, end):
+            stop = self.word_end(value)
+            if "=" in self.text[value:stop]:  # else it names a file
+                yield from self.hide(value, stop)
+
+    def found(
+        self, rule: re.Pattern[str], start: int = 0, end: int | None = None
+    ) -> Iterator[Span]:
+        """(start, where the value starts) of each match that is not part of the value before:
+        without that, one long word is read again from each name in it."""
+        self.hidden = 0
+        for match in rule.finditer(self.text, start, len(self.text) if end is None else end):
+            if match.end() >= self.hidden:
+                yield match.start(), match.end()
+
+    def urls(self) -> Iterator[Span]:
+        """`scheme://user:pass@host`, up to the last `@` of the word, since a password may hold
+        one; and `https://token@host`."""
+        text, at = self.text, 0
+        while (found := text.find("://", at)) >= 0:
+            start = at = found + 3
+            ended = URL_END_RE.search(text, start)
+            stop = ended.start() if ended else len(text)
+            host = text.rfind("@", start, stop)
+            if host < 0:
+                at = max(stop, start)
+                continue
+            slash = text.find("/", start, stop)
+            colon = text.find(":", start, host)
+            if colon >= 0 and not 0 <= slash < colon:
+                if URL_PORT_RE.match(text, colon + 1):  # a port: the `@` stands in the path
+                    continue
+                yield from self.hide(colon + 1, host)
+                at = host
+            elif colon < 0 or slash >= 0:
+                host = text.rfind("@", start, slash if slash >= 0 else stop)
+                if host > start and text[max(found - 5, 0) : found].endswith(("http", "https")):
+                    yield from self.hide(start, host)
+
+    def printed(self) -> Iterator[Span]:
+        """`echo x | docker login --password-stdin`, and `<<< x` for a command that reads one."""
+        for start, end in self.runs(forms.PRINT_RE):
+            if self.text[end : end + 1] == "|" and self.text[end + 1 : end + 2] != "|":
+                reader = self.text[end : end + READER_CHARS].split("\n", 1)[0].split(";", 1)[0]
+                if forms.READS_RE.search(reader):
+                    yield from self.hide(start, start + len(self.text[start:end].rstrip()))
+        for start, value in self.found(forms.HERE_RE):
+            before = self.text[max(start - READER_CHARS, 0) : start]
+            if forms.READS_RE.search(before.rsplit("\n", 1)[-1]):
+                yield from self.hide(value, self.word_end(value))
 
     def hide(self, start: int, end: int) -> Iterator[Span]:
         if end > start and not self.harmless(start, end):
+            self.hidden = end
             yield start, end
 
     def harmless(self, start: int, end: int) -> bool:
@@ -110,7 +137,7 @@ class _Command:
                 value = value[len(quote) : -len(quote)]
                 start += len(quote)
                 break
-        if not value or KEPT_RE.fullmatch(value):
+        if not value or forms.KEPT_RE.fullmatch(value):
             return True
         return self.substitution_end(start) == start + len(value)
 
@@ -130,13 +157,13 @@ class _Command:
         if (
             quoted
             and self.text[value : value + 1] not in ("'", '"', "\\")
-            and not SHELL_CODE_RE.search(self.text[max(start - 300, 0) : start - 1])
+            and not forms.SHELL_CODE_RE.search(self.text[max(start - 300, 0) : start - 1])
         ):
             return self.quote_end(value)
         return self.word_end(value)
 
     def json_end(self, value: int) -> int:
-        found = JSON_VALUE_RE.match(self.text, value)
+        found = forms.JSON_VALUE_RE.match(self.text, value)
         return found.end() if found else value
 
     def header_end(self, value: int) -> int:

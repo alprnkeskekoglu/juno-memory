@@ -24,7 +24,7 @@ from typing import Any, NamedTuple
 from juno.core import cmdflags, cmdseq, procmatch, procrun, skillfmt
 
 Entry = dict[str, Any]  # t, sid, sha, src, steps, v, skeleton, bad, lapsed, was
-VERSION = 3  # of the skeleton; one hashed another way compares to nothing
+VERSION = 4  # of the skeleton; one hashed another way compares to nothing
 
 EARNED = "earned"
 PROVISIONAL = "provisional"
@@ -94,12 +94,17 @@ def command_unit(tokens: list[str], shape: str, prose: bool = False) -> Command:
 
 
 def removals(step: str) -> Unit:
-    """`rm` has no shape, since it says nothing about a flow, but what it removes does."""
+    """`rm` has no shape, since it says nothing about a flow, but what it removes does. `find` is
+    look-around until it deletes or runs something."""
     parts = [t for code in procmatch.CODE_RE.findall(step) for t in cmdseq.parts(code)]
     return [
         Command("", mark("rm " + " ".join(a for a in t[1:] if a[0] != "-")), cmdflags.of(t))
         for t in parts
         if cmdseq.name_of(t[0]) == "rm"
+    ] + [
+        Command("", mark("find"), cmdflags.of(t))
+        for t in parts
+        if cmdseq.name_of(t[0]) == "find" and cmdflags.of(t).force
     ]
 
 

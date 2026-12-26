@@ -8,7 +8,7 @@ from typing import Any
 from unittest import mock
 
 from juno.adapters import autosettle, guardio, guardpropose, guardreplayio, ledgerio, queues
-from juno.core import candidates, errorkey, guards, pitfallfmt
+from juno.core import candidates, errorkey, guardrecord, guards, pitfallfmt
 from juno.core.guardreplay import Call
 from tests.support.bashlog import NO_MATCH, bash, save
 from tests.support.cardcase import CardCase, card, with_extract
@@ -172,7 +172,7 @@ class Proposal(Count):
         lines = [x for x in prompt.splitlines() if "· command:" in x]
         self.assertEqual(len(lines), 1)
         self.assertIn("command: PGPASSWORD=[masked]", lines[0])
-        self.assertNotIn(secret, lines[0])
+        self.assertNotIn(secret, prompt)  # nor in the commands, the moments and the flows
 
     def test_a_partial_reading_alone_does_not_hold_the_proposal_back(self) -> None:
         def stop(cfg: Any, scan: Any, since: float, seconds: float) -> Any:
@@ -254,11 +254,11 @@ class Proposal(Count):
         row = guards.rows(self.read("pitfalls.md"), {}, "multi")[0]
         guardio.activate(cfg, row, {}, time.time() - DAY)
         self.end_run(self.session(1))
-        self.assertIsNone(guardio.windows(guardio.load(cfg)[row.name])[0][1])
+        self.assertIsNone(guardrecord.windows(guardio.load(cfg)[row.name])[0][1])
         wider = pitfall(guard=r"--include=\S*\*", error="no matches found")
         self.write("pitfalls.md", wider + "\n")
         self.end_run(self.session(1))
-        self.assertIsNotNone(guardio.windows(guardio.load(cfg)[row.name])[0][1])
+        self.assertIsNotNone(guardrecord.windows(guardio.load(cfg)[row.name])[0][1])
         found = guards.rows(self.read("pitfalls.md"), guardio.load(cfg), "multi")[0]
         self.assertEqual(found.status, "candidate")
         self.assertIn("changed after it was accepted", found.why)

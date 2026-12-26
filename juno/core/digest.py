@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import cmdseq, fold, prompts, ticketdigest, ticketwork
+from juno.core import cmdseq, commandmask, fold, prompts, ticketdigest, ticketwork
 from juno.core.ledger import Segment
 from juno.core.redact import redact
 
@@ -15,6 +15,7 @@ ASSISTANT_KEEP = 3
 FILES_KEEP = 30
 COMMANDS_KEEP = 12
 COMMAND_CHARS = 200
+MASKED_CHARS = 1000  # what is masked before it is cut to that
 RAW_CHARS = 4000
 RESULT_CHARS = 300
 TOOL_CHARS = 600
@@ -102,7 +103,9 @@ def tool_use(facts: Facts, name: object, args: dict[str, Any], home: str) -> Non
         and isinstance(args.get("command"), str)
         and BOUNDARY_RE.search(args["command"])
     ):
-        add_once(facts.boundaries, " ".join(args["command"].split())[:200])
+        add_once(
+            facts.boundaries, commandmask.shown(args["command"][:MASKED_CHARS])[:COMMAND_CHARS]
+        )
 
 
 def entry_time(entry: dict[str, Any]) -> float:
@@ -126,7 +129,8 @@ def entry_item(facts: Facts, kind: object, item: dict[str, Any], home: str, t: f
         facts.calls.append((len(facts.events), json.dumps(args, ensure_ascii=False)[:TOOL_CHARS]))
         command = args.get("command")
         if item.get("name") == "Bash" and isinstance(command, str) and item.get("id"):
-            facts.bash[str(item["id"])] = " ".join(command.split())[:COMMAND_CHARS]
+            safe = commandmask.shown(command[:MASKED_CHARS])
+            facts.bash[str(item["id"])] = safe[:COMMAND_CHARS]
             facts.raw[str(item["id"])] = command[:RAW_CHARS]
             facts.called[str(item["id"])] = t
     elif kind == "user" and item.get("type") == "tool_result":

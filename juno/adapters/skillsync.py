@@ -243,11 +243,19 @@ def blocked(path: str, entry: Mapping[str, Any] | None) -> bool:
     return os.path.islink(os.path.dirname(path)) or (os.path.lexists(path) and not known)
 
 
+def is_link(cfg: config.Config, folder: str) -> bool:
+    """The skill folder itself is a link: Juno never writes or removes through it. The folder of
+    all skills may be one."""
+    return os.path.islink(os.path.join(root(cfg), folder))
+
+
 def sync_script(
     cfg: config.Config, slug: str, folder: str, entry: Mapping[str, Any], text: str, report: Report
 ) -> None:
     """Bring `scripts/<slug>.py` to `text`, "" for none. One that drifted is backed up first."""
     path = script_file(cfg, slug, folder)
+    if is_link(cfg, folder):
+        return
     was = str(entry.get("script") or "")
     if (not was and not text) or os.path.islink(os.path.dirname(path)):
         return
@@ -273,6 +281,8 @@ def sync_script(
 
 def remove(cfg: config.Config, slug: str, folder: str = "") -> None:
     path = skill_file(cfg, slug, folder)
+    if is_link(cfg, os.path.basename(os.path.dirname(path))):
+        return
     with contextlib.suppress(OSError):
         os.remove(path)
     with contextlib.suppress(OSError):
@@ -303,7 +313,10 @@ def reconcile(cfg: config.Config) -> Report:
             owned[slug] = {**owned[slug], "script": ""}
         path = skill_file(cfg, slug, folder)
         current = store.read_text(path)
-        if slug not in owned and os.path.exists(os.path.dirname(path)):
+        linked = is_link(cfg, folder)
+        if linked:  # the user put a folder of their own there
+            owned.pop(slug, None)
+        if linked or (slug not in owned and os.path.exists(os.path.dirname(path))):
             report.skipped.append(slug)
             continue
         if current and slug in owned and skillfmt.sha(current) != owned[slug].get("sha"):
@@ -319,7 +332,7 @@ def reconcile(cfg: config.Config) -> Report:
     for slug in [s for s in owned if s not in want]:
         folder = folder_of(slug, owned[slug])
         current = store.read_text(skill_file(cfg, slug, folder))
-        if current and skillfmt.sha(current) != owned[slug].get("sha"):
+        if current and skillfmt.sha(current) != owned[slug].get("sha") and not is_link(cfg, folder):
             backup(cfg, slug, current)
             report.drifted.append(slug)
         sync_script(cfg, slug, folder, owned[slug], "", report)

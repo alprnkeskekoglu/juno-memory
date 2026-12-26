@@ -1,9 +1,9 @@
 """`<state>/guards.json`: which guards the user accepted, and the check before a Bash call (#119).
 
-Per pitfall name: `status` (`active`, `off`, or `candidate` once a changed pattern was noticed),
-`sha` (of the accepted pattern), `t` (when it became active), `windows` (the times it was active,
-which a replay leaves out), the `replay` counts it was accepted with, `beside` (other pitfalls that
-held the same pattern meanwhile), and counts: commands it `denied`, denied ones that were `resent`,
+Per pitfall name: `status` (`active`, `off`, or `candidate` once a changed line was noticed), `sha`
+and `text` (hashes of the accepted pattern and lesson), `t` (when it became active), `windows` (the
+times it was active, which a replay leaves out), the `replay` counts it was accepted with, and
+counts: commands it `denied`, denied ones that were `resent`,
 and commands that `passed` because it had denied often enough. Never a command, an error text or
 the pattern itself."""
 
@@ -19,12 +19,11 @@ from typing import Any
 from juno import config
 from juno.adapters import fs, itemgate, patternrun, store, topicsio
 from juno.adapters.vaultview import DiskVault
-from juno.core import guards, guardview, sessionkey, topics
+from juno.core import guardrecord, guards, guardview, sessionkey, topics
 
 FILE = "guards.json"
 VERSION = 1
 WINDOWS = 20
-BESIDE = 50
 LOCK_SECONDS = 0.2
 
 
@@ -66,18 +65,16 @@ def activate(
     cfg: config.Config, row: guards.Row, replay: dict[str, int], now: float | None = None
 ) -> None:
     stamp = round(time.time() if now is None else now, 3)
-    preset = cfg.get_str("language", "preset")
-    others = guards.beside(guards.rows(pitfalls_text(cfg), {}, preset), row)
 
     def change(records: dict[str, guards.Record]) -> None:
-        old = records.pop(row.key, {})
+        old = records.get(row.name) or {}
         records[row.name] = {
             "status": guards.ACTIVE,
             "sha": guards.sha(row.pattern),
+            "text": guards.sha(row.text),
             "t": stamp,
-            "windows": [*closed(old, stamp), [stamp, None]][-WINDOWS:],
+            "windows": [*guardrecord.closed(old, stamp), [stamp, None]][-WINDOWS:],
             "replay": replay,
-            "beside": others,
             "denied": 0,
             "resent": 0,
             "passed": 0,
@@ -90,65 +87,49 @@ def turn_off(cfg: config.Config, row: guards.Row, now: float | None = None) -> N
     stamp = round(time.time() if now is None else now, 3)
 
     def change(records: dict[str, guards.Record]) -> None:
-        record = records.get(row.key)
+        record = records.get(row.name)
         if record is not None:
-            record.update(status=guards.OFF, windows=closed(record, stamp))
+            record.update(status=guards.OFF, windows=guardrecord.closed(record, stamp))
 
     update(cfg, change)
 
 
-def sync(cfg: config.Config, now: float) -> None:
-    """Take over what changed in pitfalls.md since the guards were accepted. A guard with a changed
-    pattern denies nothing: its active time ends, so that the calls from here on count in a replay
-    of the new pattern. A pitfall that now holds an accepted pattern beside the accepted one is
-    remembered: it must not inherit the acceptance when the other one goes."""
+def change_all(
+    cfg: config.Config, change: Callable[[guardrecord.Records], guardrecord.Records]
+) -> None:
+    """Write the records back only when `change` changed them."""
+
+    def apply(fresh: dict[str, guards.Record]) -> None:
+        new = change(fresh)
+        fresh.clear()
+        fresh.update(new)
+
     records = load(cfg)
-    if not guards.active_shas(records):
+    if records and change(records) != records:
+        update(cfg, apply)
+
+
+def sync(cfg: config.Config, now: float) -> None:
+    """End the acceptance of every line that changed by hand or is gone, so that the calls from
+    here on count in a replay. A missing, hidden or unreadable file says nothing about its lines."""
+    view = DiskVault(cfg)
+    text = view.readable(topics.PITFALLS_FILE)
+    if not text or view.hidden(topics.PITFALLS_FILE, text):
         return
-    rows = guards.rows(pitfalls_text(cfg), records, cfg.get_str("language", "preset"))
-    changed = {
-        row.key
-        for row in rows
-        if row.status != guards.ACTIVE and row.record.get("status") == guards.ACTIVE
-    }
-    others = {
-        row.key: [n for n in guards.beside(rows, row) if n not in (row.record.get("beside") or [])]
-        for row in rows
-        if row.status == guards.ACTIVE
-    }
-    others = {key: names for key, names in others.items() if names}
-
-    def change(fresh: dict[str, guards.Record]) -> None:
-        for key in (changed | set(others)) & set(fresh):
-            if fresh[key].get("sha") != records[key].get("sha"):
-                continue
-            if key in changed:
-                fresh[key].update(status=guards.CANDIDATE, windows=closed(fresh[key], now))
-            else:
-                fresh[key]["beside"] = [*(fresh[key].get("beside") or []), *others[key]][-BESIDE:]
-
-    if changed or others:
-        update(cfg, change)
+    lines = guards.lines(text, cfg.get_str("language", "preset"))
+    change_all(cfg, lambda records: guardrecord.settle(records, lines, now))
 
 
-def after_write(cfg: config.Config) -> None:
-    """`sync` for a verb that changed pitfalls.md; a busy state file waits for the session end."""
-    with contextlib.suppress(OSError, TimeoutError):
-        sync(cfg, time.time())
-
-
-def windows(record: guards.Record) -> list[tuple[float, float | None]]:
-    """The times the guard was active, the last one open while it still is."""
-    found: list[tuple[float, float | None]] = []
-    for item in record.get("windows") or []:
-        if isinstance(item, list) and len(item) == 2 and isinstance(item[0], (int, float)):
-            end = item[1] if isinstance(item[1], (int, float)) else None
-            found.append((float(item[0]), end))
-    return found
-
-
-def closed(record: guards.Record, now: float) -> list[list[float]]:
-    return [[start, now if end is None else end] for start, end in windows(record)]
+def follow(cfg: config.Config, before: str, after: str) -> None:
+    """After a write of Juno to pitfalls.md: the acceptance goes along with its line. When the
+    state cannot be written nothing goes along, and the line is a candidate again."""
+    preset = cfg.get_str("language", "preset")
+    try:
+        old, new = guards.lines(before, preset), guards.lines(after, preset)
+        now = time.time()
+        change_all(cfg, lambda records: guardrecord.carry(records, old, new, now))
+    except (OSError, TimeoutError) as exc:
+        store.log_error(cfg, "guards", exc)
 
 
 def count(cfg: config.Config, keys: list[str], field: str) -> None:
@@ -230,17 +211,17 @@ def check(cfg: config.Config, payload: dict[str, Any]) -> Outcome:
         return Outcome()
     if not topicsio.claim(told):
         if topicsio.claim(told + ".again"):
-            count(cfg, [row.key for row in hits], "resent")
+            count(cfg, [row.name for row in hits], "resent")
         return Outcome()
     limit = cfg.get_int("caps", "hook_output_chars")
     lessons = list(dict.fromkeys(row.text for row in hits))
-    left = [row.key for row in hits if take_denial(cfg, sid, agent, row.key)]
+    left = [row.name for row in hits if take_denial(cfg, sid, agent, row.name)]
     if left:
         count(cfg, left, "denied")
         return Outcome(denied=guards.reason(lessons, limit))
     with contextlib.suppress(OSError):
         os.unlink(told)  # it was not denied, so sending it again is no second try
-    count(cfg, [row.key for row in hits], "passed")
+    count(cfg, [row.name for row in hits], "passed")
     context = guards.reminder(lessons, limit)
     topicsio.failing_open(cfg, "note_shown", lambda: itemgate.note_shown(cfg, sid, context), None)
     return Outcome(context=context)

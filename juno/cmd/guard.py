@@ -139,8 +139,8 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
 
 
 def require_consent(cfg: config.Config, seg: Segment, row: guards.Row, cid: str) -> None:
-    """The user named the guard (by the pitfall's id or the pending item's) and did not decline
-    it with the same words."""
+    """The user named the guard (by the pitfall's id or the pending item's), and the last words
+    that did so accept it."""
     ids = (row.name[len(topics.PITFALL_PREFIX) :], cid)
     if not any(write.chosen(cfg, seg, i) for i in ids):
         raise Refused(
@@ -148,11 +148,10 @@ def require_consent(cfg: config.Config, seg: Segment, row: guards.Row, cid: str)
             "the user typed or an AskUserQuestion answer the user chose",
             EVIDENCE,
         )
-    said = (list(seg.prompts.values()), list(seg.answers.values()))
-    if guardconsent.declined(said, ids, row.text, write.preset(cfg)):
+    if guardconsent.declined([guardconsent.in_order(seg)], ids, row.text, write.preset(cfg)):
         raise Refused(
-            f"what the user last said about {row.name} in this segment does not accept it; ask "
-            "with AskUserQuestion, one option being to accept it",
+            f"what the user last said about {row.name} in this segment does not plainly accept it; "
+            f"ask with AskUserQuestion, one option being `{cid} \u00b7 Accept the guard`",
             EVIDENCE,
         )
 

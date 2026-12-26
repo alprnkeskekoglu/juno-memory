@@ -51,18 +51,13 @@ class Status(WriteCase, GuardCase):
             "lost its guard": ((mine, other), (pitfall(guard=""), other), False),
             "deleted": ((mine, other), (other,), False),
             "changed its pattern": ((mine, other), (pitfall(guard=WIDER), other), False),
-            "reworded": ((mine,), (pitfall(TEXT + " at all"),), True),
+            "reworded by hand": ((mine,), (pitfall(TEXT + " at all"),), False),
             "reworded, other one beside": (
                 (mine, other),
                 (pitfall(TEXT + " at all"), other),
                 False,
             ),
             "split in two": ((mine,), (pitfall(THIRD), other), False),
-            "reworded, others without it": (
-                (mine, pitfall(OTHER, "")),
-                (pitfall(TEXT + " at all"), pitfall(OTHER, "")),
-                True,
-            ),
             "the whole file gone": ((mine,), (), False),
         }
         for case, (before, after, expected) in cases.items():
