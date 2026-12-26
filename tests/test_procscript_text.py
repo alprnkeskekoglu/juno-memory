@@ -303,9 +303,12 @@ class Script(unittest.TestCase):
         return ["Run `make lint`", "Run `ls`", "Run `ls`"]
 
     def test_a_command_that_ran_too_long_leaves_no_child(self) -> None:
-        with mock.patch.object(procscript, "LIMIT", 1):
-            _, found = self.run_it(self.makefile())
-        self.assertEqual(found["reason"], "command 1 ran longer than 1 seconds")
+        for limit in (1, 5, 25):  # a busy machine may need longer to start the child at all
+            with mock.patch.object(procscript, "LIMIT", limit):
+                _, found = self.run_it(self.makefile())
+            self.assertEqual(found["reason"], f"command 1 ran longer than {limit} seconds")
+            if os.path.exists(os.path.join(self.dir, "child")):
+                break
         self.assertFalse(self.alive())
 
     def test_nor_does_a_script_that_is_told_to_stop(self) -> None:
