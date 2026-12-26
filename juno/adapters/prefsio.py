@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from juno import config
 from juno.adapters import fs, gate, ledgerio, prefsstate, queues
-from juno.core import autonomy, extract, fold, migrate, prefs, ruledup, rulepolicy, selfguard
+from juno.core import autonomy, extract, fold, jsonl, migrate, prefs, ruledup, rulepolicy, selfguard
 from juno.core.errors import Refused
 from juno.core.ledger import Segment
 
@@ -248,7 +248,7 @@ def refresh(cfg: config.Config, now: float) -> tuple[State, list[prefs.Pref]]:
 def seen_sids(cfg: config.Config) -> list[str]:
     raw = fs.read_bytes(os.path.join(cfg.state, prefs.SEEN_FILE))
     sids: list[str] = []
-    for line in (raw or b"").decode("utf-8", "replace").splitlines():
+    for line in jsonl.rows(raw):
         try:
             rec = json.loads(line)
         except ValueError:

@@ -5,7 +5,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs
-from juno.core import arms, sessionkey
+from juno.core import arms, jsonl, sessionkey
 
 DIR = "arms"
 LOG = "log.jsonl"
@@ -112,7 +112,7 @@ def segments_path(cfg: config.Config) -> str:
 def read_segments(cfg: config.Config) -> dict[str, dict[str, Any]]:
     raw = fs.read_bytes(segments_path(cfg))
     rows: dict[str, dict[str, Any]] = {}
-    for line in (raw or b"").decode("utf-8", errors="replace").splitlines():
+    for line in jsonl.rows(raw):
         try:
             row = json.loads(line)
         except ValueError:
@@ -126,7 +126,7 @@ def prune_segments(cfg: config.Config, days: int, now: float | None = None) -> i
     rows = read_segments(cfg)
     cutoff = (time.time() if now is None else now) - days * DAY
     keep = [r for r in rows.values() if float(r.get("t") or 0) >= cutoff]
-    lines = len((fs.read_bytes(segments_path(cfg)) or b"").splitlines())
+    lines = len(jsonl.rows(fs.read_bytes(segments_path(cfg))))
     if lines == len(keep):
         return 0
     text = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in keep)

@@ -7,7 +7,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, ledgerio, store, vault
-from juno.core import privacy
+from juno.core import jsonl, privacy
 from juno.core.errors import OTHER, PRIVACY
 
 FILE = "refusals.jsonl"
@@ -80,7 +80,7 @@ def record(cfg: config.Config, verb: str, error: BaseException) -> None:
 def read(cfg: config.Config) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for name in (path(cfg) + ".1", path(cfg)):
-        for line in store.read_text(name).splitlines():
+        for line in jsonl.rows(store.read_text(name)):
             try:
                 row = json.loads(line)
             except ValueError:

@@ -50,6 +50,7 @@ from juno.core import (
     doctor_tickets,
     doctor_topics,
     inject,
+    jsonl,
     notebody,
     packfit,
     packs,
@@ -487,7 +488,7 @@ def shadow_checks(cfg: config.Config) -> list[Check]:
         return dv.shadow_checks(enabled, None, 0)
     stamps: list[float] = []
     bad = 0
-    for line in store.read_text(path).splitlines():
+    for line in jsonl.rows(store.read_text(path)):
         try:
             row = json.loads(line)
             stamp = row.get("ts", row.get("t"))

@@ -6,7 +6,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import fs, ledgerio
-from juno.core import fold, voicecollect, voicemeasure
+from juno.core import fold, jsonl, voicecollect, voicemeasure
 from juno.core.ledger import Record, Segment
 from juno.core.redact import redact
 
@@ -43,7 +43,7 @@ def state_path(cfg: config.Config) -> str:
 def read_rows(cfg: config.Config) -> list[Row]:
     data = fs.read_bytes(state_path(cfg))
     rows: list[Row] = []
-    for line in (data or b"").decode("utf-8", "replace").splitlines():
+    for line in jsonl.rows(data):
         try:
             row = json.loads(line)
         except ValueError:

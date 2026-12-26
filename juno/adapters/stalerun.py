@@ -4,7 +4,7 @@ from typing import Any
 
 from juno import config
 from juno.adapters import cardjob, checks, fs, ledgerio, noticeack, store
-from juno.core import stalerow
+from juno.core import jsonl, stalerow
 
 NOTIFIED_FILE = "stalefix-notified"
 RUN_DAYS = 90
@@ -20,7 +20,7 @@ def runs_path(cfg: config.Config) -> str:
 
 def read_runs(cfg: config.Config) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for line in store.read_text(runs_path(cfg)).splitlines():
+    for line in jsonl.rows(store.read_text(runs_path(cfg))):
         try:
             row = json.loads(line)
         except ValueError:

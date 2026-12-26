@@ -2,7 +2,7 @@ import json
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from juno.core import privacy
+from juno.core import jsonl, privacy
 from juno.core.errors import Refused
 from juno.core.redact import find_secrets
 
@@ -56,7 +56,7 @@ def record(file: str, span: str, line: int, evidence: str, when: str) -> dict[st
 
 def parse(text: str) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
-    for raw in text.splitlines():
+    for raw in jsonl.rows(text):
         try:
             rec = json.loads(raw)
         except ValueError:
@@ -101,7 +101,7 @@ def rehome(
     kept = {(r["file"], r["h"]) for r in parse(text)}
     out: list[str] = []
     moved = stayed = 0
-    for raw in text.splitlines():
+    for raw in jsonl.rows(text):
         rows = parse(raw)
         rec = rows[0] if rows else None
         target = targets.get(rec["file"]) if rec else None

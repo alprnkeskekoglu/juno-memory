@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from juno.core import fold, prompts, sessionkey
+from juno.core import fold, jsonl, prompts, sessionkey
 from juno.core.detect import Tickets
 
 MAX_LINE_BYTES = 4000
@@ -540,7 +540,7 @@ def scan_synthetic(data: str) -> tuple[list[str], int, set[str]]:
     dropped = 0
     pids: set[str] = set()
     parsed: list[tuple[str, Any]] = []
-    for line in data.splitlines():
+    for line in jsonl.rows(data):
         try:
             rec = json.loads(line)
         except ValueError:

@@ -9,7 +9,7 @@ from typing import Any
 from juno import config, paths
 from juno.adapters import fs, index, indexquery, ledgerio, shadowio
 from juno.core import eval as core
-from juno.core import fold, isoweek, shadow, vaultfmt
+from juno.core import fold, isoweek, jsonl, shadow, vaultfmt
 from juno.core import keys as keycore
 
 LAST_GATE = "last-gate.json"
@@ -311,7 +311,7 @@ def existed_at(state: str, vault: str) -> Callable[[str, float], bool]:
     """Whether a vault file existed at ts: first `created` write record, else frontmatter date."""
     born: dict[str, float] = {}
     for name in (os.path.join(state, "writes.jsonl.1"), os.path.join(state, "writes.jsonl")):
-        for line in (fs.read_bytes(name) or b"").decode("utf-8", "replace").splitlines():
+        for line in jsonl.rows(fs.read_bytes(name)):
             try:
                 rec = json.loads(line)
             except ValueError:

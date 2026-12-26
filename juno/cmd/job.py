@@ -84,7 +84,7 @@ def read_batch(path: str) -> list[dict[str, Any]]:
     if len(raw) > BATCH_MAX_BYTES:
         raise Refused(f"the batch file is over {BATCH_MAX_BYTES} bytes", CAP)
     rows: list[dict[str, Any]] = []
-    for number, line in enumerate(raw.decode("utf-8").splitlines(), 1):
+    for number, line in enumerate(raw.decode("utf-8").split("\n"), 1):
         if not line.strip():
             continue
         try:
