@@ -88,8 +88,8 @@ class Trace:
     def parent(self, row: int, later: Sequence[Row], now: Sequence[str]) -> Row | None:
         """The later write that stands and took away what the lines of `row` belonged to: without
         it "  but never on the replica" would come back under another bullet. `now`: the lines of
-        the file; a blank one may stand between the two."""
-        last = [now[p.at - 1 : p.at] == [""] for p in self.places(row, len(self.rows))]
+        the file; blank ones may stand between the two."""
+        last = [blanks(now[: p.at]) for p in self.places(row, len(self.rows))]
         for by in (self.index[x.get("id")] for x in later if x.get("verb") != "undo"):
             for mine, place, gap in zip(self.hunks[row], self.places(row, by), last, strict=True):
                 first = next((x for x in mine.old if x.strip()), "")
@@ -111,6 +111,11 @@ class Trace:
             gap = self.places(undone, row)[cut].at
             above = len(h.new) if gap <= mine.start else 0
         return min(max(above, 0), len(h.new))
+
+
+def blanks(lines: Sequence[str]) -> int:
+    """How many blank lines these end with."""
+    return next((n for n, x in enumerate(reversed(lines)) if x.strip()), len(lines))
 
 
 def governs(above: str, line: str) -> bool:

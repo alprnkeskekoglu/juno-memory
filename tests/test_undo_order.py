@@ -86,17 +86,19 @@ class Order(Base):
         self.assertEqual(self.get(KNOW), text)
 
     def test_a_line_comes_back_only_below_what_it_belongs_to(self) -> None:
-        text = f"{HEAD}{FACTS[1]}\n{FACTS[0]}\n  but never on the replica\n"
-        self.put(KNOW, text)
-        was = ("--was", "but never on", "--evidence", QUOTE)
-        first = self.wid(self.ok("forget", f"{KNOW}:12", *was))
-        item = ("--was", FACTS[0][2:], "--evidence", QUOTE)
-        second = self.wid(self.ok("forget", f"{KNOW}:11", *item))
-        code, out = self.juno("undo", first)
-        self.assertEqual((code, f"`juno undo {second}` first" in out), (2, True), out)
-        for wid in (second, first):
-            self.ok("undo", wid)
-        self.assertEqual(self.get(KNOW), text)
+        for gap in ("", "\n", "\n\n"):
+            with self.subTest(gap=gap):
+                text = f"{HEAD}{FACTS[1]}\n{FACTS[0]}\n{gap}  but never on the replica\n"
+                self.put(KNOW, text)
+                was = ("--was", "but never on", "--evidence", QUOTE)
+                first = self.wid(self.ok("forget", f"{KNOW}:{12 + len(gap)}", *was))
+                item = ("--was", FACTS[0][2:], "--evidence", QUOTE)
+                second = self.wid(self.ok("forget", f"{KNOW}:11", *item))
+                code, out = self.juno("undo", first)
+                self.assertEqual((code, f"`juno undo {second}` first" in out), (2, True), out)
+                for wid in (second, first):
+                    self.ok("undo", wid)
+                self.assertEqual(self.get(KNOW), text)
 
     def test_a_fact_added_between_two_undos_stays(self) -> None:
         self.put(KNOW, HEAD + "\n".join(FACTS[:2]) + "\n")
