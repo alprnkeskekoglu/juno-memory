@@ -35,6 +35,39 @@ def skill_checks(owned: Sequence[str], skipped: Sequence[str], export: bool) -> 
     return out
 
 
+SCRIPT_STATES = {
+    "changed": "is not the one you accepted",
+    "stale": "was written for steps that have changed",
+    "missing": "is gone from the vault",
+    "stray": "is named by no procedure",
+}
+
+
+def script_checks(problems: Mapping[str, str], drift: Collection[str]) -> list[Check]:
+    """Scripts in the vault that are not exported (#133), and exported ones that somebody changed
+    in the skill folder in the last days."""
+    out: list[Check] = [
+        (
+            "WARN",
+            "procedure scripts",
+            f"procedures/{slug}.py {SCRIPT_STATES[state]}; not exported: "
+            f'`juno procedures script {slug} --remove --evidence "<your words>"` clears it, '
+            "without --remove it drafts a new one",
+        )
+        for slug, state in sorted(problems.items())
+    ]
+    if drift:
+        out.append(
+            (
+                "WARN",
+                "procedure scripts",
+                "changed in the skill folder and put back, the changed copy is in the state "
+                f"folder under backups/skills: {', '.join(sorted(drift))}",
+            )
+        )
+    return out
+
+
 def missing_checks(missing: Mapping[str, Sequence[str]]) -> list[Check]:
     """Commands a procedure runs that this machine does not have (a hint, never archived)."""
     if not missing:
