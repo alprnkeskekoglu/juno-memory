@@ -65,10 +65,13 @@ def has_term(conn: sqlite3.Connection, term: str, where: list[str], params: list
 def asking_only(
     conn: sqlite3.Connection, query: object, where: list[str], params: list[Any], preset: str
 ) -> set[int]:
-    """Offsets of the words of a wording that only ask (`question.runs`), without those that are
-    part of a title: beside its topic word an asking word can be the name of a note."""
-    out: set[int] = set()
-    for run in question.runs(query, preset) if isinstance(query, str) else []:
+    """Offsets of the words of a wording that are not searched: endings after an apostrophe
+    (`question.tails`) and words that only ask (`question.runs`), without those that are part of
+    a title: beside its topic word an asking word can be the name of a note."""
+    if not isinstance(query, str):
+        return set()
+    out = question.tails(query, preset)
+    for run in question.runs(query, preset):
         words = [t.word for t in run.tokens]
         kept: set[int] = set()
         for side in (1, -1):

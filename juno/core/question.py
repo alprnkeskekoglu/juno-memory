@@ -68,6 +68,14 @@ FUNCTION_EN = frozenset(
     " your their his her its this that these those there here than then if so can could will"
     " would shall should may might must about any some".split()
 )
+# What follows an apostrophe: an English clitic, or a Turkish chain of plural, possessive, case and
+# `-ki` endings on a name (`Task'ta`, `cluster'larını`, `depo'daki`). Folded letters.
+TAIL_RE = re.compile(r"(?<=[^\W_])['\u2019]([^\W\d_]+)(?![^\W_])")
+CLITIC_RE = re.compile(r"s|t|d|m|re|ve|ll", re.IGNORECASE)
+SUFFIXES_RE = re.compile(
+    r"(?=.)(?:l[ae]r)?(?:[iu]?m[iu]z|[iu]?n[iu]z|[iu]?m|s?[iu])?"
+    r"(?:n?[dt][ae]n?|[ns]?[iu]n|n?[iuae]|y[iuae]|y?l[ae]|n?c[ae])?(?:ki(?:l[ae]r)?(?:n?[iuae])?)?"
+)
 PATH_RE = re.compile(r"\S*[^\s/]/[^\s/]\S*")
 
 
@@ -130,9 +138,11 @@ def asks_turkish(folded: Sequence[str], at: int, looks: bool) -> bool:
 
 
 def scan(text: str, preset: str) -> list[Token]:
-    """The words of a wording as `search.query_terms` reads them; a dotted name or URL is one."""
+    """The words of a wording as `search.query_terms` reads them, without the endings after an
+    apostrophe (`tails`); a dotted name or URL is one word."""
     folded = search.fold_text(text, preset)
     spans = [m.span() for pat in (PATH_RE, search.QUERY_KEY_RE) for m in pat.finditer(folded)]
+    ends = tails(text, preset)
     return [
         Token(
             m.start(),
@@ -140,7 +150,29 @@ def scan(text: str, preset: str) -> list[Token]:
             bool(m.group("url") or m.group("dotted")) or any(a <= m.start() < b for a, b in spans),
         )
         for m in search.TERM_RE.finditer(folded)
+        if m.start() not in ends
     ]
+
+
+def tails(text: str, preset: str) -> set[int]:
+    """Offsets of the word pieces an apostrophe cuts off that are no words: the English clitic
+    (with the `don` of `don't`) and, under the Turkish presets, the endings of a name."""
+    out: set[int] = set()
+    for match in TAIL_RE.finditer(text):
+        tail = match.group(1)
+        head = re.search(r"[^\W_]+$", text[: match.start()])
+        if CLITIC_RE.fullmatch(tail):
+            out.add(match.start(1))
+            if tail.lower() == "t" and head and head.group().lower().endswith("n"):
+                out.add(head.start())
+        elif (
+            fold.turkish(preset)
+            and head
+            and len(head.group()) > 1
+            and SUFFIXES_RE.fullmatch(fold.fold(tail, "tr"))
+        ):
+            out.add(match.start(1))
+    return out
 
 
 def runs(text: str, preset: str) -> list[Run]:
