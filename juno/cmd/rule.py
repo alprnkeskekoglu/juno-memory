@@ -1,7 +1,7 @@
 import argparse
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from juno import config
 from juno.adapters import gate, knowledgetriggers, ledgerio, queues, staging, store, triggervet
@@ -126,11 +126,12 @@ def added(cfg: config.Config, seg: Segment, scope: str, rule: str, candidate: st
     status_io.update(cfg, seg, rule={"scope": scope, "text": rule})
 
 
-def vetted_triggers(cfg: config.Config, raw: str | None) -> str | None:
-    """`--triggers` / `--add` with the stoplist words dropped (#67); None stays None."""
+def vetted_triggers(cfg: config.Config, raw: str | None, have: Collection[str] = ()) -> str | None:
+    """`--triggers` / `--add` with the stoplist words dropped (#67); None stays None. Those in
+    `have` are in the file already and stay."""
     if raw is None:
         return None
-    vetted = triggervet.vet(cfg, rulepolicy.clean_triggers(raw, write.preset(cfg)))
+    vetted = triggervet.vet(cfg, rulepolicy.clean_triggers(raw, write.preset(cfg)), have=have)
     triggervet.report(vetted)
     return ", ".join(vetted.kept)
 

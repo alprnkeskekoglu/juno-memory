@@ -3,66 +3,38 @@
 Both write through the gate like the other rule verbs, so each prints a write id `juno undo`
 reverts; `--set` can drop triggers, so the old list goes to the rule history with it.
 
-A rule without its trigger is never shown, so a trigger is changed on the user's words about it
-only: a sentence that merely holds a trigger ("deploy the service now") is no order to change it."""
+A rule without its trigger is never shown, so a trigger is changed on the user's order for it only
+(`core/triggerorder.py`)."""
 
 import argparse
 import os
-import re
 
 from juno import config
 from juno.adapters import ledgerio
 from juno.cmd import rulegate, write
 from juno.cmd.rule import read, vault_path, vetted_triggers
 from juno.cmd.write import Refused
-from juno.core import fold, rulehistory, rulepolicy, topics, trigshape
+from juno.core import fold, rulehistory, rulepolicy, topics, triggerorder
 from juno.core.errors import EVIDENCE, FORMAT, MISSING, USAGE
 from juno.core.ledger import Segment
-
-ABOUT_RE = re.compile(r"(?<![^\W_])(trigger|rules?(?![^\W_])|tetikle|kural)")
-BREAK_RE = re.compile(r"[.!?;] ")
-
-
-def named(text: str, triggers: list[str]) -> list[str]:
-    return [t for t in triggers if trigshape.pattern(t).search(text)]
-
-
-def orders(text: str, old: list[str], new: list[str], whole: bool) -> bool:
-    """Whether the folded text names the change: every trigger that comes or goes, or the whole
-    new list and none of those that go; one that comes for `--add`."""
-    come, gone = [t for t in new if t not in old], [t for t in old if t not in new]
-    if not whole:
-        return bool(named(text, come))
-    return named(text, come + gone) == come + gone or (
-        named(text, new) == new and not named(text, gone)
-    )
-
-
-def sentence(text: str, quote: str) -> str:
-    """The whole sentences of the text the quote is a part of: "to: a" out of "to: a, b" says
-    something else."""
-    at = text.index(quote)
-    start = max((m.end() for m in BREAK_RE.finditer(text, 0, at)), default=0)
-    stop = BREAK_RE.search(text, at + len(quote) - 1)
-    return text[start : stop.start() if stop else len(text)]
 
 
 def check_order(
     cfg: config.Config, seg: Segment, quote: str, old: list[str], new: list[str], whole: bool
 ) -> None:
-    """The quote, typed words or an option the user chose, speaks about the triggers or the rule
-    and names the change."""
+    """The quote is a part of an order for this change, typed or chosen (`triggerorder`)."""
     preset = write.preset(cfg)
     write.match_quote(cfg, seg, quote, quote)
     folded = fold.fold(quote, preset)
     sources = [fold.fold(text, preset) for _, text in seg.quote_sources()]
-    if ABOUT_RE.search(fold.ascii_fold(quote, preset)) and any(
-        folded in text and orders(sentence(text, folded), old, new, whole) for text in sources
+    if any(
+        folded in text and triggerorder.orders(text, folded, old, new, whole) for text in sources
     ):
         return
     raise Refused(
-        "the quote does not ask for these triggers: it must speak about the triggers or the rule "
-        "and name each one that comes or goes. Ask the user with AskUserQuestion, with an option "
+        "the quote does not order these triggers: it must say what to do with the triggers (set, "
+        "add, remove) and name each one that comes or goes, with no question and no negation. Ask "
+        "the user with AskUserQuestion, with an option "
         f"labelled `Set the triggers to: {', '.join(new)}`, and quote that option",
         EVIDENCE,
     )
@@ -82,10 +54,6 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             f"`juno rule remove --scope {scope.name}`",
             FORMAT,
         )
-    asked = vetted_triggers(cfg, raw) or ""
-    given = rulepolicy.clean_triggers(asked, preset)
-    if len(given) > topics.MAX_TRIGGERS:
-        raise Refused(f"{len(given)} triggers (cap {topics.MAX_TRIGGERS})", FORMAT)
     quote = write.clean_line(cfg, fold.nfc(args.quote), "quote")
     with write.locked(cfg):
         found = os.path.exists(vault_path(cfg, scope.relpath))
@@ -97,6 +65,10 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
                 f"`juno rule add --scope {scope.name} --triggers ...`",
                 MISSING,
             )
+        asked = vetted_triggers(cfg, raw, old) or ""
+        given = rulepolicy.clean_triggers(asked, preset)
+        if len(given) > topics.MAX_TRIGGERS:
+            raise Refused(f"{len(given)} triggers (cap {topics.MAX_TRIGGERS})", FORMAT)
         triggers = (
             given if whole else rulepolicy.topic_triggers(scope.name, text, asked, preset) or []
         )
