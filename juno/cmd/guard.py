@@ -5,21 +5,42 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import guardio
+from juno.adapters import guardio, guardreplayio
 from juno.cmd import write
 from juno.core import guards, topics
 from juno.core.digest import clip
-from juno.core.errors import FORMAT, MISSING, Refused
+from juno.core.errors import EVIDENCE, FORMAT, MISSING, Refused
 
 TEXT_CHARS = 100
+MAX_DAYS = 3650
+MEASURE_DAYS = 7
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     sub = parser.add_subparsers(dest="action", required=True)
     lst = sub.add_parser("list", help="every guard: active, candidate or invalid with the reason")
     lst.add_argument("--json", action="store_true")
+    for name, text in (
+        ("replay", "what a guard would have done to past Bash calls; read-only"),
+        ("accept", "make a candidate active when its replay is within the limits"),
+        ("measure", "failures with the pitfall's error before and after it became active"),
+    ):
+        verb = sub.add_parser(name, help=text)
+        verb.add_argument("id", metavar="PITFALL-ID", help="as `juno guard list` prints it")
+        verb.add_argument("--days", type=days, metavar="N", help="how far back to read")
+        if name == "replay":
+            verb.add_argument(
+                "--samples", action="store_true", help="print up to 5 redacted commands per group"
+            )
     off = sub.add_parser("off", help="turn an active guard off; it is a candidate again")
     off.add_argument("id", metavar="PITFALL-ID", help="as `juno guard list` prints it")
+
+
+def days(raw: str) -> int:
+    value = int(raw)
+    if not 1 <= value <= MAX_DAYS:
+        raise argparse.ArgumentTypeError(f"give 1 to {MAX_DAYS} days")
+    return value
 
 
 def rows(cfg: config.Config) -> list[guards.Row]:
@@ -82,7 +103,59 @@ def do_off(cfg: config.Config, args: argparse.Namespace) -> int:
     return 0
 
 
-ACTIONS = {"list": do_list, "off": do_off}
+def usable_row(cfg: config.Config, raw: str) -> guards.Row:
+    row = row_of(cfg, raw)
+    if row.status == guards.INVALID:
+        raise Refused(f"the guard of {row.name} is invalid: {row.why}", FORMAT)
+    return row
+
+
+def do_replay(cfg: config.Config, args: argparse.Namespace) -> int:
+    row = usable_row(cfg, args.id)
+    result = guardreplayio.replay(cfg, row, args.days, args.samples)
+    print("\n".join(guardreplayio.lines(result, row.name, args.samples)))
+    return 0
+
+
+def do_measure(cfg: config.Config, args: argparse.Namespace) -> int:
+    row = usable_row(cfg, args.id)
+    span = args.days or MEASURE_DAYS
+    print("\n".join(guardreplayio.measured_lines(guardreplayio.measure(cfg, row, span), row, span)))
+    return 0
+
+
+def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
+    seg = write.guard(cfg)
+    row = usable_row(cfg, args.id)
+    if row.status == guards.ACTIVE:
+        print(f"Juno: {row.name} is already active; nothing changed")
+        return 0
+    if not write.chosen(cfg, seg, row.name[len(topics.PITFALL_PREFIX) :]):
+        raise Refused(
+            f"the user did not choose {row.name} in this segment: its id must appear in a prompt "
+            "the user typed or an AskUserQuestion answer the user chose",
+            EVIDENCE,
+        )
+    print(accepted(row, guardreplayio.accept(cfg, row, args.days)))
+    return 0
+
+
+def accepted(row: guards.Row, result: guardreplayio.Result) -> str:
+    failed, succeeded = result.counts["failed"], result.counts["succeeded"]
+    return (
+        f"Juno: guard {row.name} is active: it matched {failed} failed and {succeeded} successful "
+        f"commands in the last {result.days} days. It denies a matching command once; "
+        f"`juno guard off {row.name}` turns it off"
+    )
+
+
+ACTIONS = {
+    "list": do_list,
+    "off": do_off,
+    "replay": do_replay,
+    "accept": do_accept,
+    "measure": do_measure,
+}
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:

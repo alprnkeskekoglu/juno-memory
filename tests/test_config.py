@@ -26,7 +26,8 @@ skills.export skills.max_exported skills.description_chars skills.listing_chars
 skills.model_invocation
 recall.auto greeting.show glossary.learn
 threads.scan threads.stale_days threads.keep_days threads.gh threads.gh_owner threads.gh_calls
-threads.gh_timeout_seconds triggers.stoplist triggers.warn_share triggers.refuse_share triggers.min_prompts links.linked_block keys.weight keys.model packs.purpose packs.ranked_trim decay.window_days
+threads.gh_timeout_seconds triggers.stoplist triggers.warn_share triggers.refuse_share triggers.min_prompts links.linked_block guards.min_failed guards.max_succeeded_share
+guards.replay_days guards.replay_seconds keys.weight keys.model packs.purpose packs.ranked_trim decay.window_days
 self.max_lines self.max_chars self.stretch_lines self.stretch_chars self.inject autonomy.auto autonomy.kinds autonomy.promote_days autonomy.promote_days_global caps.prefs_lines caps.prefs_chars
 stale.auto_fix stale.weekday stale.start_hour stale.end_hour stale.model stale.file_budget_usd
 stale.run_budget_usd stale.timeout_seconds stale.max_files stale.max_changes_per_file

@@ -135,6 +135,12 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "gh_timeout_seconds": 10,
     },
     "triggers": {"stoplist": [], "warn_share": 0.1, "refuse_share": 0.3, "min_prompts": 20},
+    "guards": {
+        "min_failed": 5,
+        "max_succeeded_share": 0.02,
+        "replay_days": 30,
+        "replay_seconds": 60,
+    },
     "links": {"linked_block": False},
     "packs": {"purpose": False, "ranked_trim": False},
     "decay": {"window_days": 90},
