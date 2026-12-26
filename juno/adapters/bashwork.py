@@ -33,7 +33,7 @@ def work_rows(cfg: config.Config, command: str, cwd: str) -> dict[str, Rows]:
         later = [
             e.target for e, h in places[i + 1 :] if e.kind == shellwork.SWITCH and h and h == hit
         ]
-        if event.target:  # the branch it named, whatever is checked out
+        if event.target and event.target != repos.current_branch(hit[1]):  # another branch
             ticket = repos.tickets_from(cfg).branch_ticket(event.target)
         else:
             ticket = ticket_before(cfg, hit[1], later)

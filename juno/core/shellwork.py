@@ -17,6 +17,7 @@ from juno.core.shellstate import Event, State, merged
 COMMIT, WRITE, SWITCH = "commit", "write", "switch"
 NESTING = 3
 COMMIT_RE = re.compile(r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+(?:commit|push)\b|\bgh\s+pr\s+create\b")
+PLAIN_COMMIT_RE = re.compile(r"\bgit\s+commit\b")
 MOVE_RE = re.compile(r"(?:^|[\s;&|(])(?:cd|pushd)\s|\s-C\s")
 PREFIXES = frozenset({"!", "time", "coproc"})  # words in front of a command that are not it
 LOOPS = frozenset({"while", "until", "for", "select"})
@@ -78,7 +79,7 @@ def trace(command: str, cwd: str | None, home: str) -> tuple[list[Event], str | 
             fresh.add(event)
             found.append(event)
     except shellscan.Unclosed, RecursionError:
-        plain = cwd and COMMIT_RE.search(command) and not MOVE_RE.search(command)
+        plain = cwd and PLAIN_COMMIT_RE.search(command) and not MOVE_RE.search(command)
         return ([Event(COMMIT, cwd)] if plain and cwd else []), cwd
     return found, state.cwd
 

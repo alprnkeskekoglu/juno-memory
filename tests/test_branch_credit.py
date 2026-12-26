@@ -79,6 +79,20 @@ class NamedBranch(BranchCase):
             cwd=self.main,
         )
 
+    def test_the_checked_out_branch_by_its_name_is_the_checkout(self) -> None:
+        tree = os.path.join(self.sb.root, "trees", f"alpha-{WORK}")
+        os.makedirs(os.path.dirname(tree))
+        git(self.main, "worktree", "add", "-q", "-b", "wip", tree)
+        self.check(
+            {"git push": [WORK], "git push -u origin wip": [WORK], "git push origin main": [None]},
+            cwd=tree,
+        )
+
+    def test_a_command_with_an_open_quote_credits_no_push(self) -> None:
+        self.check(
+            {f"git push origin feature/{WORK} 'x": [], "git commit -m 'x": [STAY]}, cwd=self.main
+        )
+
     def test_the_card_goes_to_the_pushed_branch(self) -> None:
         self.bash(f"git push -u origin feature/{WORK}", cwd=self.main)
         self.assertEqual(self.target()["key"], WORK)
