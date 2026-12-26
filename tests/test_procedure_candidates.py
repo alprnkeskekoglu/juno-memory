@@ -2,6 +2,7 @@
 another day. All fixtures are synthetic."""
 
 import argparse
+import datetime
 import json
 import os
 import stat
@@ -38,10 +39,14 @@ class Sessions(CardCase):
         carded: float | None = None,
         ran: list[str] | None = None,
         again: bool = False,
+        rows: list[dict[str, Any]] | None = None,
         **extra: object,
     ) -> dict[str, Any]:
         """`at`: days after NOON that the session worked; `carded`: when its card ran."""
         path = procflows.transcript(self.sb.root, ran or procflows.COMMANDS)
+        if rows is not None:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("".join(json.dumps(row) + "\n" for row in rows))
         with mock.patch("time.time", return_value=NOON + at * DAY):
             self.dirty(*([text] if text else []), sid=sid)
             if again:
@@ -70,7 +75,8 @@ class Sessions(CardCase):
         (item,) = self.candidates()
         self.assertEqual(item["title"], procflows.NEW_ONE[0])
         self.assertEqual(item["skeleton"][:2], ["board.py claim", "board.py fetch"])
-        self.assertEqual(list(item["seen"].values()), ["2026-11-02"])
+        self.assertEqual(list(item["seen"].values()), [[NOON, NOON]])
+        self.assertEqual(proccandidate.days(item), ["2026-11-02"])
         raw = json.dumps(item)
         self.assertNotIn(SID, raw)
         self.assertNotIn(SID[:8], raw)
@@ -159,14 +165,14 @@ class Sessions(CardCase):
         last = self.steps_of((0, 0.1, 0.2))[-1]
         self.assertFalse(proccandidate.repeated(*last, SHORT[1:]))
 
-    def steps_of(self, at: tuple[float, ...]) -> list[tuple[list[Any], str, str]]:
-        """What each session finds: the candidates before it, its id and its day."""
+    def steps_of(self, at: tuple[float, ...]) -> list[tuple[list[Any], str, float]]:
+        """What each session finds: the candidates before it, its id and its time."""
         items: list[proccandidate.Item] = []
         out = []
         for n, when in enumerate(at):
-            day = proccandio.day_of(NOON + when * DAY)
-            out.append((items, f"s{n}", day))
-            new = proccandidate.item("tag", procmatch.Proc(SHORT), f"s{n}", day)
+            t = NOON + when * DAY
+            out.append((items, f"s{n}", t))
+            new = proccandidate.item("tag", procmatch.Proc(SHORT), f"s{n}", t)
             items = proccandidate.kept(items, new)
         return out
 
@@ -175,6 +181,55 @@ class Sessions(CardCase):
         row = self.session(SID, procflows.NEW_ONE, triggers=["board.py", secret])
         self.assertTrue(self.sections(row)["procedures"].startswith("dropped:"))
         self.assertFalse(os.path.exists(proccandio.path(self.cfg())))
+
+    def rows(self, sid: str, at: float, commands: list[str]) -> list[dict[str, Any]]:
+        """Transcript rows as Claude Code writes them: with the session and the time."""
+        path = procflows.transcript(self.sb.root, commands)
+        when = datetime.datetime.fromtimestamp(NOON + at * DAY, datetime.UTC).isoformat()
+        with open(path, encoding="utf-8") as handle:
+            found = [json.loads(line) for line in handle]
+        return [{**row, "sessionId": sid, "timestamp": when} for row in found]
+
+    def test_the_copied_rows_of_a_fork_are_no_second_sighting(self) -> None:
+        first = self.rows(SID, 0, procflows.COMMANDS)
+        self.session(SID, procflows.NEW_ONE, rows=first)
+        row = self.session(OTHER_SID, procflows.NEW_ONE, at=1, rows=first)
+        self.assertEqual(self.sections(row)["procedures"], "dropped:copied")
+        # one command of the flow again is not the flow
+        more = [*first, *self.rows(THIRD_SID, 1, procflows.COMMANDS[:1])]
+        row = self.session(THIRD_SID, procflows.NEW_ONE, at=1, rows=more)
+        self.assertEqual(self.sections(row)["procedures"], "dropped:copied")
+        self.assertEqual(len(self.candidates(1)[0]["seen"]), 1)
+        self.assertEqual(self.files(), [])
+
+    def test_a_fork_that_runs_the_flow_again_is_a_sighting(self) -> None:
+        first = self.rows(SID, 0, procflows.COMMANDS)
+        self.session(SID, procflows.NEW_ONE, rows=first)
+        whole = [*first, *self.rows(OTHER_SID, 1, procflows.COMMANDS)]
+        row = self.session(OTHER_SID, procflows.NEW_ONE, at=1, rows=whole)
+        self.assertEqual(self.sections(row)["procedures"], "ok")
+
+    def test_copied_rows_renamed_to_the_new_session_keep_their_time(self) -> None:
+        self.session(SID, procflows.NEW_ONE, rows=self.rows(SID, 0, procflows.COMMANDS))
+        renamed = self.rows(OTHER_SID, 0, procflows.COMMANDS)
+        row = self.session(OTHER_SID, procflows.NEW_ONE, at=1, rows=renamed)
+        self.assertEqual(self.sections(row)["procedures"], "candidate")
+
+    def test_two_sessions_around_midnight_are_one_sitting(self) -> None:
+        self.session(SID, procflows.NEW_ONE, at=0.48)  # 23:31
+        row = self.session(OTHER_SID, procflows.NEW_TWO, at=0.51)  # 00:14
+        self.assertEqual(self.sections(row)["procedures"], "candidate")
+        row = self.session(THIRD_SID, procflows.NEW_TWO, at=0.9)  # the next morning
+        self.assertEqual(self.sections(row)["procedures"], "ok")
+
+    def test_a_flow_seen_again_in_its_session_lives_from_then(self) -> None:
+        self.session(SID, procflows.NEW_ONE)
+        twice = procflows.COMMANDS * 2
+        self.session(SID, procflows.NEW_ONE, at=44, ran=twice, again=True)
+        self.assertEqual(len(self.candidates(44 + 45)), 1)
+        self.assertEqual(self.candidates(44 + 46), [])
+        row = self.session(OTHER_SID, procflows.NEW_ONE, at=44.2)  # its first run was day 0
+        self.assertEqual(self.sections(row)["procedures"], "ok")
 
     def test_a_late_repeat_starts_over(self) -> None:
         self.session(SID, procflows.NEW_ONE)
@@ -254,8 +309,7 @@ class Store(Base):
     def seed(self, age: int) -> None:
         now = time.time()
         mine = procmatch.Proc(procflows.NEW_ONE)
-        day = proccandio.day_of(now - age * DAY)
-        item = proccandidate.item("board-flow", mine, "s1", day)
+        item = proccandidate.item("board-flow", mine, "s1", now - age * DAY)
         os.makedirs(self.cfg.state, exist_ok=True)
         with open(proccandio.path(self.cfg), "w", encoding="utf-8") as handle:
             json.dump({"v": 1, "items": [item]}, handle)
@@ -277,7 +331,7 @@ class Store(Base):
         self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
         good = self.stored()[0]
         broken = ["not json", "[]", json.dumps({"items": [1, {}, {**good, "seen": {}},
-                  {**good, "seen": {"a": "soon"}}, {**good, "steps": [1]}]})]  # fmt: skip
+                  {**good, "seen": {"a": "2026-11-02"}}, {**good, "seen": {"a": [1, 10**12]}}, {**good, "seen": {"a": [time.time() + 9 * DAY] * 2}}, {**good, "seen": {"a": [2, 1]}}, {**good, "steps": [1]}]})]  # fmt: skip
         for text in broken:
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(text)
@@ -297,7 +351,7 @@ class Store(Base):
         items: list[proccandidate.Item] = []
         for n in range(proccandidate.KEEP + 3):
             mine = procmatch.Proc([f"Flow {n}", f"Run `tool{n} go`"])
-            items = proccandidate.kept(items, proccandidate.item("x", mine, str(n), "2026-11-02"))
+            items = proccandidate.kept(items, proccandidate.item("x", mine, str(n), NOON + n))
         self.assertEqual(len(items), proccandidate.KEEP)
         self.assertEqual(items[-1]["title"], f"Flow {n}")
 

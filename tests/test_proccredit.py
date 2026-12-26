@@ -5,8 +5,18 @@ import json
 import os
 import time
 import unittest
+from unittest import mock
 
-from juno.adapters import cardrun, firesio, ledgerio, proccurator, procrunio, skillsync
+from juno.adapters import (
+    cardrun,
+    firesio,
+    fs,
+    ledgerio,
+    proccurator,
+    procrunio,
+    skillcatalog,
+    skillsync,
+)
 from juno.core import (
     digest,
     doctor_learning,
@@ -472,6 +482,36 @@ class Transcript(CardCase):
         for command in FIVE:
             self.bash(command)
         self.assertEqual(self.judged(), ("led", "fired", "checkout"))
+
+    def test_installed_commands_are_listed_at_the_card_run_only(self) -> None:
+        """No skill is read for it, no hook does it, and nobody waits for the vault lock."""
+        cfg = self.cfg()
+        folder = os.path.join(cfg.claude_dir, "skills", "checkout")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "SKILL.md"), "w", encoding="utf-8") as handle:
+            handle.write("---\nname: checkout\n---\n")
+        found, seen = skillcatalog.callable_names, []
+
+        def listed(*args: object) -> set[str]:
+            with fs.locked(os.path.join(cfg.state, "vault.lock"), 0.05):  # free
+                seen.append(found(*args))  # type: ignore[arg-type]
+            return seen[-1]
+
+        with (
+            mock.patch.object(skillcatalog, "callable_names", listed),
+            mock.patch.object(skillcatalog, "head", side_effect=AssertionError("read a skill")),
+        ):
+            self.prompt("/checkout the queue")
+            for command in FIVE:
+                self.bash(command)
+            self.edit()
+            self.assertEqual(seen, [])
+            with open(self.path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(self.lines) + "\n")
+            self.run_card("{}", transcript=self.path)
+        self.assertEqual(len(seen), 1)
+        self.assertIn("checkout", seen[0])
+        self.assertEqual(procrunio.load(cfg)["review"][0].get("led"), "checkout")
 
     def test_go_on_in_the_middle_of_a_skill_earns_nothing(self) -> None:
         self.prompt("work the queue")

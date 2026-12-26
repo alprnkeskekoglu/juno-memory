@@ -57,15 +57,13 @@ def candidates(cfg: config.Config, args: argparse.Namespace) -> int:
     items = proccandio.load(cfg, time.time())
     if args.json:
         keys = ("slug", "title", "skeleton", "repos")
-        shown = [
-            {**{k: i.get(k) for k in keys}, "days": sorted(set(i["seen"].values()))} for i in items
-        ]
+        shown = [{**{k: i.get(k) for k in keys}, "days": proccandidate.days(i)} for i in items]
         print(json.dumps(shown, ensure_ascii=False, indent=2))
         return 0
     if not items:
         print("no flows wait to repeat")
     for item in items:
-        days = sorted(set(item["seen"].values()))
+        days = proccandidate.days(item)
         print(
             f"{item['title']} · {len(item['seen'])} sessions ({', '.join(days)}) · written after "
             f"{proccandidate.needed(item['steps'])} sessions on more than one day, dropped "

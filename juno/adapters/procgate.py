@@ -13,6 +13,7 @@ from juno.adapters import gate, proccandio, skillcatalog, store
 from juno.adapters.learnkinds import pitfalls
 from juno.adapters.learnkinds.base import Ctx
 from juno.core import (
+    ownruns,
     privacy,
     proccandidate,
     procfmt,
@@ -24,6 +25,7 @@ from juno.core import (
     vaultfmt,
 )
 from juno.core.errors import Refused
+from juno.core.textchecks import as_list
 
 COVERED = "covered_by"
 EVIDENCE_CHARS = 200
@@ -40,8 +42,16 @@ class Flow:
     asks: tuple[str, ...] = ()  # the user's phrases of the earlier sessions (#132)
 
 
+def prepare(ctx: Ctx, data: dict[str, Any]) -> None:
+    """Read the installed skills before the run takes the vault lock: hundreds of them take
+    seconds, and hooks and other sessions wait for that lock."""
+    if as_list(data.get("procedures")) and not (ctx.seg.private or ctx.seg.nosave):
+        ctx.skills = skillcatalog.loaded(ctx.cfg, ctx.seg.repos)
+
+
 def judge(ctx: Ctx, found: dict[str, Any], text: str, repeat: bool = True) -> str | None:
-    """None when the file may be written, else `candidate`, `covered_by`, or why the segment
+    """None when the file may be written, else `candidate`, `covered_by`, `copied` (the flow is
+    only in rows a fork took over from another session), or why the segment
     stores nothing. `text` is the rendered file: what a candidate keeps has passed
     the same privacy checks. Without `repeat` only the skills are asked."""
     ctx.flow = None
@@ -53,7 +63,7 @@ def judge(ctx: Ctx, found: dict[str, Any], text: str, repeat: bool = True) -> st
     mine = procmatch.Proc([title, *steps], found["repos"], found["triggers"])
     if any(privacy.scan(t, gate.prefixes(ctx.cfg)) for t in found["triggers"]):
         return "private"  # the state file has no write gate of its own
-    covering = skillcatalog.covering(ctx.cfg, ctx.seg.repos, steps)
+    covering = skillcatalog.covering(ctx.cfg, ctx.skills, steps)
     if covering:
         cover, said = covering
         lessons = [p for p in procfmt.section(body, "Pitfalls") if not skillcover.says(said, p)]
@@ -67,14 +77,17 @@ def judge(ctx: Ctx, found: dict[str, Any], text: str, repeat: bool = True) -> st
         return COVERED
     if not repeat:
         return None
-    day = proccandio.worked_day(ctx.cfg, ctx.seg.sid, ctx.now)
+    at = ownruns.sighted(steps, ctx.ran)
+    if at is None:
+        return procfmt.COPIED
+    at = at or proccandio.worked_at(ctx.cfg, ctx.seg.sid, ctx.now)
     seen = proccandidate.alike(proccandio.load(ctx.cfg, ctx.now), mine)
     ctx.flow = Flow(mine)
-    if proccandidate.repeated(seen, ctx.seg.sid, day, steps):
+    if proccandidate.repeated(seen, ctx.seg.sid, at, steps):
         ctx.flow.asks = tuple(proccandidate.asks_of(seen))
         return None
     asks = procfmt.asks_of(fields)
-    ctx.flow.item = proccandidate.item(str(found["slug"]), mine, ctx.seg.sid, day, asks)
+    ctx.flow.item = proccandidate.item(str(found["slug"]), mine, ctx.seg.sid, at, asks)
     ctx.result["procedure_candidate"] = {
         "slug": found["slug"],
         "sessions": proccandidate.sessions(seen, ctx.seg.sid),

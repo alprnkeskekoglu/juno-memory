@@ -47,7 +47,7 @@ def archived(cfg: config.Config) -> dict[str, procarchive.Archived]:
         slug: procarchive.Archived(
             proc_of(fields, body),
             procfmt.archived_reason(fields),
-            str(fields.get(procfmt.COVERED_BY) or "").strip(),
+            procfmt.one_name(fields.get(procfmt.COVERED_BY)),
             tuple(proccurate.missing(body)),
         )
         for slug, fields, body in files(cfg)

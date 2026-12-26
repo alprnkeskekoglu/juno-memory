@@ -3,7 +3,8 @@
 A skill is read as data: the commands in its fenced shell blocks and inline code, compared with the
 procedure's by the shapes of `procmatch`. It covers the procedure when it names `COVERS` of its
 commands. A skill whose steps live in a script names that script alone; it covers a procedure that
-calls the script. Nothing of a skill's text is run or shown to a model.
+is that script: more than half of its commands call it, and from the same folder. Nothing of a
+skill's text is run or shown to a model.
 """
 
 import re
@@ -15,14 +16,12 @@ from juno.core import cmdseq, procmatch
 COVERS = 0.7
 MAX_CODE = 8000  # characters read of one code block
 SAID = 0.8  # the share of a pitfall's words one paragraph of the skill must hold
-FENCE_RE = re.compile(
-    r"^[ \t]*(```+|~~~+)[ \t]*([\w+-]*)[^\n]*\n(.*?)(?:^[ \t]*\1[ \t]*$|\Z)", re.M | re.S
-)
+FENCE_RE = re.compile(r"\s*(`{3,}|~{3,})\s*([\w+-]*)")
 SHELLS = frozenset({"", "bash", "sh", "zsh", "shell", "console", "shell-session", "terminal"})
 INLINE_RE = re.compile(r"`([^`\n]+)`")
 PROMPT_RE = re.compile(r"^[ \t]*[$%>][ \t]+", re.M)
 COMMENT_RE = re.compile(r"^[ \t]*#.*$", re.M)
-VARIABLE_RE = re.compile(r"\$(?:\{\w+[^}\n]*\}|\w+)/")  # `${CLAUDE_PLUGIN_ROOT}/scripts/x.py`
+VARIABLE_RE = re.compile(r"\$(?:\{(\w+)[^}\n]*\}|(\w+))/([^\s\"'`/]+/)?")
 
 
 class Skill(NamedTuple):
@@ -43,11 +42,18 @@ class Cover(NamedTuple):
         return bool(self.script) or self.share >= COVERS
 
 
+def rooted(code: str) -> str:
+    """Paths without their leading variable: `${CLAUDE_PLUGIN_ROOT}/scripts/x.py` is
+    `scripts/x.py`. A file right under it gets the variable as its folder (`@root/x.py`), since
+    its bare name would be any script of that name."""
+    return VARIABLE_RE.sub(lambda m: m.group(3) or f"@{(m.group(1) or m.group(2)).lower()}/", code)
+
+
 def plain(code: str) -> str:
-    """Code without prompts, comments, blank lines, line continuations and leading `$VAR/` of
+    """Code without prompts, comments, blank lines, line continuations and variables before
     paths, cut at `MAX_CODE`: the shell patterns are slow on a long text made to be slow."""
     code = COMMENT_RE.sub("", PROMPT_RE.sub("", code[:MAX_CODE].replace("\\\n", " ")))
-    return VARIABLE_RE.sub("", "\n".join(x for x in code.splitlines() if x.strip()))
+    return rooted("\n".join(x for x in code.splitlines() if x.strip()))
 
 
 def found_in(code: str) -> list[procmatch.Step]:
@@ -66,9 +72,33 @@ def is_script(shape: str) -> bool:
     return bool(procmatch.SCRIPT_RE.match(script_of(shape)))
 
 
+def fences(text: str) -> tuple[list[str], str]:
+    """The shell code blocks and the text outside every block, line by line: a pattern over the
+    whole text goes back and forth on a long run of backticks. An open block runs to the end."""
+    blocks: list[str] = []
+    outside: list[str] = []
+    code: list[str] = []
+    mark, shell = "", False
+    for line in text.split("\n"):
+        if mark:
+            bare = line.strip()
+            if len(bare) >= len(mark) and not bare.strip(mark[0]):
+                blocks += ["\n".join(code)] if shell else []
+                mark, code = "", []
+            else:
+                code.append(line)
+            continue
+        found = FENCE_RE.match(line)
+        if found and not (found.group(1)[0] == "`" and "`" in line[found.end(1) :]):
+            mark, shell = found.group(1), found.group(2).casefold() in SHELLS
+        else:
+            outside.append(line)
+    return blocks + (["\n".join(code)] if mark and shell else []), "\n".join(outside)
+
+
 def read(name: str, text: str) -> Skill:
-    fenced = [m.group(3) for m in FENCE_RE.finditer(text) if m.group(2).casefold() in SHELLS]
-    inline = INLINE_RE.findall(FENCE_RE.sub("\n", text))
+    fenced, outside = fences(text)
+    inline = INLINE_RE.findall(outside)
     every = {step for code in [*fenced, *inline] for step in found_in(code)}
     # A single inline word (`main`, `README.md`) may be anything; only a script counts as run.
     runs = {shape for code in fenced for _, shape in found_in(code)}
@@ -81,23 +111,28 @@ def read(name: str, text: str) -> Skill:
 
 def commands(steps: Iterable[str]) -> list[procmatch.Step]:
     """The procedure's commands, each once."""
-    return list(dict.fromkeys(procmatch.skeleton(VARIABLE_RE.sub("", s) for s in steps)))
+    return list(dict.fromkeys(procmatch.skeleton(rooted(s) for s in steps)))
+
+
+def is_script_flow(mine: Sequence[procmatch.Step], skill: Skill) -> bool:
+    """The flow is the skill's one script: more than half of its commands call it, from a folder
+    the skill names too (or neither names one), and with one subcommand when the skill names one.
+    A flow that runs the script on the way to something else is its own."""
+    calls = [(folder, shape) for folder, shape in mine if script_of(shape) == skill.script]
+    if not skill.script or 2 * len(calls) <= len(mine):
+        return False
+    theirs = {folder for folder, shape in skill.commands if script_of(shape) == skill.script}
+    ours = {folder for folder, _ in calls if folder} or {""}
+    one = len({shape for _, shape in calls}) == 1
+    return bool(ours & theirs) and (one or not skill.one_call)
 
 
 def cover(mine: Sequence[procmatch.Step], skill: Skill) -> Cover:
     """How far `skill` covers these commands. Under `SKELETON_MIN` commands the share says too
     little to refuse a flow (`git commit` and `git push` are in many skills), so it stays under
     `COVERS`; the script rule needs no minimum."""
-    if skill.script:
-        named = [(f, script_of(shape)) for f, shape in skill.commands]
-        calls = {
-            shape
-            for folder, shape in mine
-            if script_of(shape) == skill.script
-            and any(procmatch.same_step((folder, script_of(shape)), n) for n in named)
-        }
-        if calls and (len(calls) == 1 or not skill.one_call):
-            return Cover(skill.name, 1.0, skill.script)
+    if is_script_flow(mine, skill):
+        return Cover(skill.name, 1.0, skill.script)
     hit = sum(any(procmatch.same_step(m, s) for s in skill.commands) for m in mine)
     share = hit / len(mine) if mine else 0.0
     return Cover(skill.name, share if len(mine) >= procmatch.SKELETON_MIN else 0.0)

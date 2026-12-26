@@ -85,11 +85,11 @@ def deciding(
     return found[0] if found and found[0].kind else None
 
 
-def merged(live: Sequence[str], new: Sequence[str], limit: int) -> list[str]:
+def merged(live: Sequence[str], new: Sequence[str], limit: int) -> list[str] | None:
     """The live procedure's steps updated from a run of the flow it covers. A step that runs the
     same command takes the new wording, a new command goes in where the run had it, and a live
     step the run did not need stays: the live file may cover more than this one flow. With no
-    command in common the new steps replace the old ones."""
+    command in common it does the task in another way and may not be touched: None."""
     keys = [procmatch.step_command(s) for s in live]
     placed: dict[int, str] = {}
     added: dict[int, list[str]] = {}
@@ -105,7 +105,7 @@ def merged(live: Sequence[str], new: Sequence[str], limit: int) -> list[str]:
             placed[hit] = step
             at = hit + 1
     if not placed:
-        return list(new)
+        return None
     if len(live) + sum(map(len, added.values())) > limit:
         added = {}
     out: list[str] = []

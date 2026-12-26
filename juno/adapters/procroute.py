@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 from juno.adapters import gate, procpool, store
 from juno.adapters.learnkinds.base import Ctx
 from juno.core import procarchive, procfmt, procmatch, topics, vaultfmt, writegate
+from juno.core.errors import Refused
 from juno.core.textchecks import as_list
 
 MAX_STEPS = 12
@@ -52,22 +53,35 @@ def carried(found: dict[str, Any], slug: str, old: str) -> dict[str, Any]:
     return {**found, "slug": slug, **{k: v for k, v in had(old).items() if not found.get(k)}}
 
 
-def joined(found: dict[str, Any], slug: str, old: str) -> dict[str, Any]:
+def covered(ctx: Ctx, found: dict[str, Any], slug: str) -> Route:
     """The live file that covers an archived flow, with this run's steps: it stays what it is
-    (title, `when`, triggers), and gains the steps and pitfalls the run brings."""
+    (title, `when`, triggers), and gains the steps and pitfalls the run brings. One that shares no
+    command with the run does the task in another way: it keeps its text and gains only the
+    pitfalls, and with none to gain the flow is dropped as `archived_copy`."""
+    old = text_of(ctx, slug)
     fields, body = vaultfmt.parse_frontmatter(old)
     has = {k: v for k, v in had(old).items() if v}
     new = [p for p in found["pitfalls"] if p not in has.get("pitfalls", [])]
-    return {
+    live = procpool.proc_of(fields, body).texts[1:]
+    steps = procarchive.merged(live, found["steps"], MAX_STEPS)
+    if steps is None:
+        room = max(procfmt.MAX_PITFALLS - len(has.get("pitfalls", [])), 0)
+        try:
+            more = [gate.scan_line(ctx.cfg, p, "pitfall", 200) for p in new[:room]]
+        except Refused:
+            return Route(found, problem="private")
+        if not more:
+            return Route(found, problem="archived_copy")
+        return Route({**found, "slug": slug}, old, text=procfmt.with_pitfalls(old, more))
+    item = {
         **found,
         **has,
         "slug": slug,
         "title": str(fields.get("title") or found["title"]),
-        "steps": procarchive.merged(
-            procpool.proc_of(fields, body).texts[1:], found["steps"], MAX_STEPS
-        ),
+        "steps": steps,
         "pitfalls": [*has.get("pitfalls", []), *new][: procfmt.MAX_PITFALLS],
     }
+    return Route(item, old)
 
 
 def free_slug(ctx: Ctx, slug: str) -> str:
@@ -104,10 +118,10 @@ def route(ctx: Ctx, found: dict[str, Any]) -> Route:
 def from_archive(ctx: Ctx, found: dict[str, Any], hit: procarchive.Hit) -> Route:
     log = {"slug": found["slug"], "archived": hit.slug, "reason": hit.item.reason}
     if hit.kind == procarchive.COVERED:
-        live = hit.item.covered_by
-        ctx.result["archived_covered"] = {**log, "covered_by": live}
-        old = text_of(ctx, live)
-        return Route(joined(found, live, old), old)
+        way = covered(ctx, found, hit.item.covered_by)
+        name = "archived_copy" if way.problem else "archived_covered"
+        ctx.result[name] = {**log, "covered_by": hit.item.covered_by}
+        return way
     if hit.kind == procarchive.IDLE:
         ctx.result[RESTORED_KEY] = log
         old = text_of(ctx, hit.slug)

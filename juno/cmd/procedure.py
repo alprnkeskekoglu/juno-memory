@@ -169,7 +169,9 @@ def cover_note(cfg: config.Config, seg: Segment, mine: procmatch.Proc) -> None:
         proccandio.forget(cfg, mine, time.time())
     except Exception as exc:  # the procedure is written: nothing here may fail the verb
         store.log_error(cfg, "procedure-candidates", exc)
-    found = skillcatalog.covering(cfg, [*seg.repos, *mine.repos], mine.texts[1:])
+    found = skillcatalog.covering(
+        cfg, skillcatalog.loaded(cfg, [*seg.repos, *mine.repos]), mine.texts[1:]
+    )
     if found:
         print(
             f"Juno: warning: the installed skill {found[0].skill} already covers this flow "

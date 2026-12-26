@@ -25,8 +25,9 @@ CHOSEN_REASONS = ("copy", "obsolete", "other")  # what the user may give; `idle`
 REASONS = (*CHOSEN_REASONS, "idle")
 # what the session-end run says of an item it did not write and that is no failed proposal
 CANDIDATE = "candidate"  # waits for its flow to repeat (#131)
+COPIED = "copied"  # ran in the session this one was forked from
 # as `dropped:<this>`: a decision, or phrases that may not be kept (#132), and no failed flow
-SETTLED = frozenset({"archived_copy", "covered_by", "asks"})
+SETTLED = frozenset({"archived_copy", "covered_by", COPIED, "asks"})
 HEADING_RE = re.compile(r"^##\s+(\w+)", re.M)
 
 
@@ -101,6 +102,33 @@ def section(body: str, name: str) -> list[str]:
     return out
 
 
+def with_pitfalls(text: str, lines: Sequence[str]) -> str:
+    """The file with more bullets at the end of its Pitfalls section, made before Verification or
+    at the end when it has none; everything else stays as it is."""
+    rows = text.rstrip("\n").split("\n")
+    new = [f"- {line}" for line in lines]
+    heads = [(n, m.group(1).casefold()) for n, r in enumerate(rows) if (m := HEADING_RE.match(r))]
+    at = next((k for k, (_, name) in enumerate(heads) if name == "pitfalls"), None)
+    if at is not None:
+        end = heads[at + 1][0] if at + 1 < len(heads) else len(rows)
+        while not rows[end - 1].strip():
+            end -= 1
+        rows[end:end] = new
+    else:
+        end = next((n for n, name in heads if name == "verification"), len(rows))
+        rows[end:end] = [*([""] if end == len(rows) else []), "## Pitfalls", "", *new,
+                         *([""] if end < len(rows) else [])]  # fmt: skip
+    return "\n".join(rows) + "\n"
+
+
+def one_name(value: object) -> str:
+    """`covered_by` as a slug or skill name, however a hand wrote it: `[b]`, a list below the
+    key, `procedures/b.md` or `[[b]]`."""
+    first = next(iter(value), "") if isinstance(value, list | tuple) else value
+    name = str(first or "").strip().strip("[]'\" ")
+    return name.removeprefix("procedures/").removesuffix(".md")
+
+
 def stronger(one: str, two: str) -> str:
     """The stronger verified level: test > user > none > absent."""
     order = {"test": 3, "user": 2, "none": 1}
@@ -123,5 +151,5 @@ def rewritten(was: str, now: str) -> str:
 
 def archived_reason(fields: Mapping[str, object]) -> str:
     """Why it was archived; `copy` when the file does not say (archived before #82)."""
-    found = str(fields.get(REASON) or "").strip().casefold()
+    found = one_name(fields.get(REASON)).casefold()
     return found if found in REASONS else "copy"

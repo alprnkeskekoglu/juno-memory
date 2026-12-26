@@ -5,7 +5,6 @@ to a model or exported; `juno procedures candidates` lists them for the user."""
 
 import json
 import os
-import time
 from collections.abc import Callable
 
 from juno import config
@@ -23,13 +22,9 @@ def path(cfg: config.Config) -> str:
     return os.path.join(cfg.state, FILE)
 
 
-def day_of(stamp: float) -> str:
-    return time.strftime("%Y-%m-%d", time.localtime(stamp))
-
-
-def worked_day(cfg: config.Config, sid: str, now: float) -> str:
-    """The local day of the session's last work. Not today: a card run may come the next morning,
-    and so may the `end` record of a session left open."""
+def worked_at(cfg: config.Config, sid: str, now: float) -> float:
+    """When the session last worked, by its ledger. Not now: a card run may come the next
+    morning, and so may the `end` record of a session left open."""
     source = ledgerio.ledger_path(cfg, sid)
     last = 0.0
     for line in store.read_text(source).splitlines() if source else ():
@@ -40,7 +35,7 @@ def worked_day(cfg: config.Config, sid: str, now: float) -> str:
         stamp = row.get("t") if isinstance(row, dict) and row.get("ev") in WORK else None
         if isinstance(stamp, int | float):
             last = max(last, float(stamp))
-    return day_of(last or now)
+    return last or now
 
 
 def raw(cfg: config.Config) -> list[object]:
@@ -54,7 +49,7 @@ def raw(cfg: config.Config) -> list[object]:
 
 
 def load(cfg: config.Config, now: float) -> list[pc.Item]:
-    return pc.live(raw(cfg), day_of(now))
+    return pc.live(raw(cfg), now)
 
 
 def update(cfg: config.Config, now: float, change: Callable[[list[pc.Item]], list[pc.Item]]) -> int:
@@ -62,7 +57,7 @@ def update(cfg: config.Config, now: float, change: Callable[[list[pc.Item]], lis
     fs.ensure_private_dir(cfg.state)
     with fs.locked(path(cfg) + ".lock"):
         before = raw(cfg)
-        items = change(pc.live(before, day_of(now)))
+        items = change(pc.live(before, now))
         if items != before:
             text = json.dumps({"v": VERSION, "items": items}, ensure_ascii=False, indent=1)
             fs.atomic_write(path(cfg), (text + "\n").encode("utf-8"), 0o600)

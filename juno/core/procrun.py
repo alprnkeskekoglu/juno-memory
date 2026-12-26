@@ -61,7 +61,7 @@ def step_parts(step: str, raw: str) -> set[str]:
     shapes = wanted(step)
     if not shapes:
         return {" ".join(raw.split())}
-    return {" ".join(t) for t in cmdseq.parts(raw) if cmdseq.part_shape(t) in shapes}
+    return {" ".join(t) for t in cmdseq.parts(raw) if cmdseq.forms(t) & shapes}
 
 
 def runs_step(step: str, raw: str, text: str) -> bool:

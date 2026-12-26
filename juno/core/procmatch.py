@@ -175,7 +175,7 @@ def located(tokens: list[str], shape: str) -> Step:
 def step_tokens(step: str) -> list[tuple[list[str], str]]:
     """The tokens and the shape of each command a step runs: its backticked ones, or else the
     first command in its prose (a script, an interpreter, or the word after `run` that is no
-    prose word), with a prose word after it dropped."""
+    prose word), up to the next prose word."""
     codes = CODE_RE.findall(step)
     if codes:
         return [(t, s) for code in codes for t in cmdseq.parts(code) if (s := cmdseq.part_shape(t))]
@@ -186,9 +186,8 @@ def step_tokens(step: str) -> list[tuple[list[str], str]]:
         lead = i > 0 and tokens[i - 1].casefold() in LEAD_WORDS
         if not (lead or SCRIPT_RE.match(token) or cmdseq.INTERPRETER_RE.match(token)):
             continue
-        rest = tokens[i:]
-        if len(rest) > 1 and rest[1].casefold() in PROSE:
-            rest = rest[:1]
+        prose = (n for n, t in enumerate(tokens[i:]) if n and t.casefold() in PROSE)
+        rest = ["<>" if t == PLACEHOLDER else t for t in tokens[i : i + next(prose, len(tokens))]]
         found = cmdseq.part_shape(rest)
         if found:
             return [(rest, found)]
