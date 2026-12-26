@@ -100,7 +100,7 @@ class TurkishSearch(SandboxCase):
 
     def test_a_daki_form_finds_the_note_with_the_noun(self) -> None:
         self.write("notes/depo.md", "# Depo\n\nyedek kutular depo rafinda\n")
-        for query in ("depodaki anahtar nerede", "depodaki kutu"):
+        for query in ("depodaki", "depodaki kutu", "depodaki anahtar"):
             self.assertIn("notes/depo.md", self.paths(self.search(query))[:5], query)
 
     def test_stem_is_announced_in_text(self) -> None:
@@ -158,6 +158,10 @@ class MultiPresetSearch(TurkishSearch):
     """The default preset: inflected Turkish queries still find their notes."""
 
     PRESET = "multi"
+
+    def test_a_question_with_a_daki_form_finds_the_note(self) -> None:
+        self.write("notes/depo.md", "# Depo\n\nyedek kutular depo rafinda\n")
+        self.assertEqual(self.paths(self.search("depodaki anahtar nerede")), ["notes/depo.md"])
 
     def test_inflected_queries_find_the_stem_through_the_fallback(self) -> None:
         for query, rel in [

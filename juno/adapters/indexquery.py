@@ -10,7 +10,6 @@ from juno.core import search as core
 OVERFETCH_MAX = 200
 MATCH = "passages MATCH ?"
 NOT_STUB = "passages.heading NOT LIKE ?"
-TITLES = "{title heading} : "
 
 
 def glossary_wording(query: str, preset: str, english: dict[str, list[str]]) -> str:
@@ -80,7 +79,7 @@ def asking_only(
                 continue
             for size in range(1, len(words) + 1):
                 part = [*words[-size:], beside] if side == 1 else [beside, *words[:size]]
-                if not has_term(conn, f'{TITLES}"{" ".join(part)}"', where, params):
+                if not has_term(conn, f'{coverage.TITLES}"{" ".join(part)}"', where, params):
                     break
                 at = range(len(words) - size, len(words)) if side == 1 else range(size)
                 kept.update(at)

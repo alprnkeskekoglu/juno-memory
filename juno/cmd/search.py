@@ -31,6 +31,7 @@ def render(
     unmatched: list[str] | None = None,
     english: dict[str, list[str]] | None = None,
     synonyms: dict[str, list[str]] | None = None,
+    weak: int = 0,
 ) -> str:
     lines = []
     for word, terms in (english or {}).items():
@@ -55,6 +56,9 @@ def render(
         lines.append("unmatched: " + ", ".join(unmatched))
     if not hits:
         lines.append("no results")
+        if weak:
+            notes = "1 note holds" if weak == 1 else f"{weak} notes hold"
+            lines.append(f"({notes} only a few of these words; ask with fewer words to see more)")
     return "\n".join(lines)
 
 
@@ -110,7 +114,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         since=args.since,
         until=args.until,
     )
-    hits, corrections, stems, english, synonyms, unmatched, empty = found
+    hits, corrections, stems, english, synonyms, unmatched, empty, weak = found
     if args.json:
         queries = args.query[0] if len(args.query) == 1 else args.query
         data: dict[str, Any] = {"query": queries, "results": hits, "index": stats}
@@ -124,9 +128,11 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
             data["synonyms"] = synonyms
         if unmatched and hits:
             data["unmatched"] = unmatched
+        if weak:
+            data["weak"] = weak
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
     else:
-        text = render(hits, corrections, stems, unmatched, english, synonyms)
+        text = render(hits, corrections, stems, unmatched, english, synonyms, weak)
         if hits and empty and len(args.query) > 1:
             text += "\nno results for: " + ", ".join(f'"{q}"' for q in empty)
         print(text)

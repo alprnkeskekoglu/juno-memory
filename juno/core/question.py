@@ -66,7 +66,9 @@ FUNCTION_EN = frozenset(
     "a an the and or of to in on at by for from with as is are was were be been being am"
     " do does did done doing has have had having i we you he she it they me us him them my our"
     " your their his her its this that these those there here than then if so can could will"
-    " would shall should may might must about any some".split()
+    " would shall should may might must about any some use uses used using get gets got need"
+    " needs want wants know please also just only still again ever already more most very much"
+    " many".split()
 )
 # What follows an apostrophe: an English clitic, or a Turkish chain of plural, possessive, case and
 # `-ki` endings on a name (`Task'ta`, `cluster'larını`, `depo'daki`). Folded letters.

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 from juno import config
-from juno.adapters import coverage, glossaryio, index, indexquery
+from juno.adapters import coverage, glossaryio, indexquery
 from juno.core import coverage as plan
 from juno.core import search as core
 
@@ -18,6 +18,7 @@ class Answer(NamedTuple):
     synonyms: dict[str, list[str]]  # typed term: user glossary words added
     unmatched: list[str]  # with one wording: its words that no result holds
     empty: list[str]  # typed wordings that found nothing themselves
+    weak: int = 0  # hits held back: they hold too few of the words asked (coverage.answers)
 
 
 def ask(
@@ -37,6 +38,7 @@ def ask(
     per_query: list[list[dict[str, Any]]] = []
     asked: list[plan.Unit] = []
     kept: dict[str, frozenset[int]] = {}
+    weak = 0
     preset = cfg.get_str("language", "preset")
     common: dict[str, Any] = {
         "repo": repo,
@@ -68,8 +70,6 @@ def ask(
             **common,
         )
         wordings = [found]
-        if not found:
-            out.empty.append(query)
         if extra and extra not in queries:
             wordings.append(indexquery.search(db, extra, units=units, **common))
         if more and more not in queries:
@@ -77,8 +77,16 @@ def ask(
         for shown, added in ((out.english, english), (out.synonyms, synonyms)):
             for word, words in added.items():
                 shown.setdefault(word, words)
+        units = plan.with_found(units, out.corrections, out.stems)
+        shared = [h for hits in wordings for h in hits]
+        with coverage.reading(db, common["keys_weight"], kept) as reader:
+            if shared and not reader.answers(units, shared, query, preset):
+                weak += len({(h["relpath"], h["heading"]) for h in shared})
+                wordings = []
+        if not found or not wordings:
+            out.empty.append(query)
         per_query += wordings
-        asked += plan.with_found(units, out.corrections, out.stems)
+        asked += units
     if out.english:
         translated = tuple(
             core.fold_text(w, preset).casefold() for k in out.english for w in k.split()
@@ -89,10 +97,6 @@ def ask(
         unmatched = [t for t in unmatched if t.casefold() not in covered]
     hits = core.merge(per_query, limit)
     if len(queries) == 1:
-        conn = index.open_readonly(db)
-        try:
-            reader = coverage.Reader(conn, common["keys_weight"], kept)
+        with coverage.reading(db, common["keys_weight"], kept) as reader:
             hits = reader.ranked_hits(asked, hits)
-        finally:
-            conn.close()
-    return out._replace(hits=hits, unmatched=unmatched)
+    return out._replace(hits=hits, unmatched=unmatched, weak=weak)
