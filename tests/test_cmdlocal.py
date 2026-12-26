@@ -17,7 +17,8 @@ class Allowed(unittest.TestCase):
             "ruff check .", "ruff format --check .", "python3 -m unittest tests.test_a",
             "python3 -m pytest -q", ".venv/bin/ruff check .", "node_modules/.bin/eslint src",
             "make lint", "make lint test", "./.venv/bin/pytest -q", "npm run build", "npm test", "cargo test",
-            "find . -name '*.py'", 'grep -rn "a b" src', "test -f page.html", "mypy --strict juno",
+            "find . -name '*.py'", 'grep -rn "a b" src', "test -f page.html", "mypy --strict juno", "make -s -j4 lint", "python3 -m json.tool a.json", "git log --oneline -5",
+            "pytest --tb=short -q tests", "openssl dgst -sha256 a", "go test ./...", "prettier --check src",
         ):  # fmt: skip
             self.assertTrue(scripted(code), code)
 
@@ -38,7 +39,12 @@ class Allowed(unittest.TestCase):
             "cargo publish", "git commit -m x", "git clean -fd", "git branch -D x", "ffprobe https://a.example/b",
             "xargs rm", "npm run build -- --publish", "npm test -- x", "pytest --pastebin=all",
             "python3 -m pytest --pastebin=all", "git diff --outp=x", "tsc -w", "mypy --install-types", "identify a",
-            "make lint --eval=x", "make lint --ev=x", "cargo test --config a", "tail -5f log", "eval x", "source x", "unknown-tool a", "ruff clean", "openssl enc a", "jest --force",
+            "make lint --eval=x", "make lint --ev=x", "cargo test --config a", "tail -5f log", "just --justfile=x.just lint", "just --shell=prog lint",
+            "just --working-directory=../o lint", "make '-Elint:;x' lint", "go vet -vettool=x",
+            "python3 -m json.tool a b", "go build -o x", "openssl dgst -out x y", "prettier --plugin=x a",
+            "eslint --rulesdir x a", "eslint -c x a", "pytest -p x", "pytest -o addopts=x", "mypy --config-file x",
+            "pylint --init-hook=x a", "pylint --load-plugins=x a", "jest --globalSetup=x", "flake8 --output-file=x",
+            "cargo test --target-dir x", "go build -overlay x", "git diff --no-index a b", "git log --unknown", "eval x", "source x", "unknown-tool a", "ruff clean", "openssl enc a", "jest --force",
         ):  # fmt: skip
             self.assertFalse(scripted(code), code)
 

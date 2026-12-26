@@ -96,6 +96,8 @@ def run_rows(
             continue
         last = procscript.said(output, failed)
         ran = [procscript.typed(f) for f in script.span.commands]
+        if last.command > len(ran):  # not what this script can say
+            last = procscript.Said(False, procscript.NO_ANSWER)
         stop = len(ran) if last.ok else last.command
         out += [(c, c, not last.ok and n == stop) for n, c in enumerate(ran[:stop], 1)]
         at += [t] * stop

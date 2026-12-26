@@ -1,7 +1,7 @@
 """The script for a procedure's fixed steps (#133): which steps qualify, and its text.
 
-A step can be scripted when it is one backticked command that needs no shell and is known to stay
-on this machine (`core/cmdlocal.py`), with no word around it that asks for a decision. At least
+A step can be scripted when it is one backticked command that needs no shell and is known to look,
+check or build (`core/cmdlocal.py`), with no word around it that asks for a decision. At least
 `LEAST` such steps in a row, each run in the same way in the last `RUNS` clean runs, make the
 procedure scriptable. "The same way" is the step's own command with any value for its
 `<placeholders>`; a run stores only a hash of that command (`fixed` in its row).
@@ -103,7 +103,7 @@ def held(step: str) -> str:
     if around & HELD:
         return f"it asks for a decision ({', '.join(sorted(around & HELD))})"
     if not cmdlocal.allowed([sample(t) for t in found.tokens]):
-        return "its command is not known to stay on this machine"
+        return "its command is not known to only look, check or build"
     return ""
 
 
@@ -329,6 +329,8 @@ REASON_RE = re.compile(
     r"|command (?P<number>\d{1,2}) (?:could not start|exited with -?\d{1,4})"
 )
 
+NO_ANSWER = "no answer"
+
 
 class Said(NamedTuple):
     ok: bool
@@ -344,7 +346,7 @@ def said(output: str, failed: bool) -> Said:
     found = re.search(r'^\{"ok": false, "reason": "([^"\\]*)"', output, re.M)
     match = REASON_RE.fullmatch(found.group(1)) if found else None
     if match is None:
-        return Said(False, "no answer")
+        return Said(False, NO_ANSWER)
     return Said(False, match.group(), int(match["number"] or 0))
 
 

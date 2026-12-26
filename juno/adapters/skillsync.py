@@ -58,10 +58,13 @@ def load(cfg: config.Config) -> dict[str, Any]:
 
 
 def drift(data: Mapping[str, Any]) -> dict[str, float]:
-    """slug -> when its script was last found changed in the skill folder and put back."""
+    """slug -> when its script was last found changed in the skill folder and put back, for
+    `DRIFT_DAYS`."""
+    now = time.time()
     found = data.get("script_drift")
     pairs = found.items() if isinstance(found, dict) else ()
-    return {str(s): float(t) for s, t in pairs if isinstance(t, (int, float))}
+    fresh = (int, float)
+    return {str(s): t for s, t in pairs if isinstance(t, fresh) and now - t < DRIFT_DAYS * 86400}
 
 
 def save(cfg: config.Config, data: dict[str, Any]) -> None:
@@ -324,8 +327,7 @@ def reconcile(cfg: config.Config) -> Report:
         del owned[slug]
         report.removed.append(slug)
     data["sig"] = signature(cfg, owned)
-    fresh = {s: t for s, t in drift(data).items() if time.time() - t < DRIFT_DAYS * 86400}
-    data["script_drift"] = fresh | {s: round(time.time(), 3) for s in report.scripts}
+    data["script_drift"] = drift(data) | {s: round(time.time(), 3) for s in report.scripts}
     data["skipped"] = report.skipped
     save(cfg, data)
     return report

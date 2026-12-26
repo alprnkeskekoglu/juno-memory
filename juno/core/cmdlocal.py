@@ -1,12 +1,14 @@
 """Which commands a script may run without anybody looking at each one (#133).
 
-An allow rule, not a list of dangerous words: only a command known to read, check or build on this
-machine, with the same result when it runs again, passes. Everything else, known to be harmful or
+An allow rule, not a list of dangerous words: only a program known to look, check or build passes,
+and one that builds or checks only with options known here, since many of them load code or write
+where they are told to (`--plugin`, `--init-hook`, `-o`). Everything else, known to be harmful or
 just unknown (`python tool.py` may upload anything), stays a step of the skill text, where the
 user's permission prompt and the model's judgment meet it.
 
-Two things rest on a convention and not on knowledge: a runner's target (`make lint`) is trusted
-by its name, and a project's test run may do whatever its tests do. The user reads the draft.
+Three things rest on trust: a runner's target (`make lint`) is taken by its name, a project's
+tests and tool settings may do what they like, and a build may fetch its dependencies. A formatter
+rewrites files, as it does by hand. The user reads the draft.
 """
 
 import re
@@ -15,48 +17,51 @@ from collections.abc import Sequence
 
 from juno.core import cmdflags, cmdseq
 
-ANY = frozenset({"*"})  # every use of it, but for the flags in DENIED
+# Programs that only look, with any option but these: they run a program, write or never end.
+LOOK: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        "cat cksum cmp diff du ffprobe grep head jq ls md5 md5sum mediainfo sha1sum sha256sum "
+        "sha512sum shasum stat test wc".split(),
+        (),
+    ),
+    "file": ("-C", "--compile"),
+    "find": ("-delete", "-exec", "-ok", "-fprint", "-fls"),
+    "rg": ("--pre", "--hostname-bin"),
+    "tail": ("-f", "-F", "--follow", "--retry"),
+}
 TARGETS = frozenset(
     "build check compile fmt format lint test tests typecheck type-check types unit".split()
 )
-# program -> the first words after it that are allowed
-LOCAL: dict[str, frozenset[str]] = {
-    **dict.fromkeys(
-        "cat cmp diff du file grep head jq ls md5 md5sum cksum rg sha1sum sha256sum sha512sum "
-        "shasum stat tail test wc ffprobe mediainfo "
-        "black eslint flake8 jest mypy pylint pyright pytest shellcheck stylelint tsc "
-        "vitest".split(),
-        ANY,
-    ),
-    "cargo": frozenset({"build", "check", "clippy", "fmt", "test"}),
-    "find": ANY,
-    "git": frozenset(
-        {"blame", "describe", "diff", "log", "ls-files", "rev-parse", "show", "status"}
-    ),
-    "go": frozenset({"build", "fmt", "test", "vet"}),
-    "openssl": frozenset({"dgst"}),
-    "prettier": ANY,
-    "ruff": frozenset({"check", "format"}),
-    **dict.fromkeys(("make", "gmake", "just"), TARGETS),
-    **dict.fromkeys(("npm", "pnpm", "yarn", "bun"), frozenset({"test"})),
-}
+MAKES = frozenset({"make", "gmake", "just"})
 RUNS = frozenset({"npm", "pnpm", "yarn", "bun"})  # `npm run <target>`
-MODULES = frozenset({"compileall", "json.tool", "mypy", "pytest", "ruff", "unittest"})
-# Flags that make an allowed program run another one, or write where it is told to.
-DENIED = {
-    "cargo": ("--config",),
-    "jest": ("--watch",),
-    "mypy": ("--install-types", "--python-executable"),
-    "pytest": ("--pastebin",),  # uploads
-    "tsc": ("-w", "--watch"),
-    "vitest": ("--watch",),
-    "find": ("-delete", "-exec", "-ok", "-fprint", "-fls"),
-    "git": ("--output", "--ext-diff", "--textconv", "-O", "--open-files-in-pager"),
-    "rg": ("--pre", "--hostname-bin"),
-    "go": ("-exec", "--exec", "-toolexec", "--toolexec"),
-    "tail": ("-f", "-F", "--follow"),  # never ends
-    "file": ("-C", "--compile"),
-    "make": ("-C", "-f", "-I", "--include-dir", "--directory", "--file", "--makefile", "--eval"),
+# Programs that check or build: the first words after them that are allowed, () for any.
+TOOLS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        "black compileall eslint flake8 jest json.tool mypy prettier pylint pyright pytest "
+        "shellcheck stylelint tsc unittest vitest".split(),
+        (),
+    ),
+    "cargo": ("build", "check", "clippy", "fmt", "test"),
+    "git": ("blame", "describe", "diff", "log", "ls-files", "rev-parse", "show", "status"),
+    "go": ("build", "fmt", "test", "vet"),
+    "openssl": ("dgst",),
+    "ruff": ("check", "format"),
+}
+MODULES = frozenset("compileall json.tool mypy pytest ruff unittest".split())  # `python -m`
+COMMON = frozenset(
+    "-- -k -q -s -v -vv -x --all --all-features --all-targets --check --color --diff --durations "
+    "--fix --frozen --line-length --locked --maxfail --no-cache --no-color --noEmit --offline "
+    "--output-format --quiet --release --silent --strict --tb --verbose --workspace --write".split()
+)
+OPTIONS: dict[str, frozenset[str]] = {  # instead of COMMON
+    "git": frozenset(
+        "-- -b -n -p -q -s -w --abbrev --abbrev-ref --all --always --cached --check --color "
+        "--dirty --exit-code --format --name-only --name-status --no-color --numstat --oneline "
+        "--porcelain --quiet --short --shortstat --show-toplevel --since --staged --stat "
+        "--tags --until".split()
+    ),
+    "go": frozenset("-count -race -short -v".split()),
+    "openssl": frozenset("-hex -md5 -r -sha1 -sha256 -sha384 -sha512".split()),
 }
 FOLDERS = (".venv/bin/", "venv/bin/", "node_modules/.bin/")  # where a project keeps its tools
 REMOTE_RE = re.compile(r"://|^[\w.-]+@[\w.-]+:|^/dev/(?:tcp|udp)/")
@@ -78,24 +83,24 @@ def allowed(argv: Sequence[str]) -> bool:
     rest = list(argv[1:])
     if cmdflags.of(argv).force or any(REMOTE_RE.search(a) for a in rest):
         return False
+    if name in LOOK:
+        return not any(has_flag(a, flag) for a in rest for flag in LOOK[name])
+    if name in MAKES:  # bare targets only: `-E`, `--justfile` and `SHELL=x` run anything
+        targets = [a for a in rest if not re.fullmatch(r"-[ks]|-j\d*", a)]
+        return bool(targets) and set(targets) <= TARGETS
+    if name in RUNS:  # nothing after the target: `-- --publish` goes on to the project's script
+        return rest == ["test"] or (len(rest) == 2 and rest[0] == "run" and rest[1] in TARGETS)
     if re.fullmatch(r"python[\d.]*", name):
         if len(rest) < 2 or rest[0] != "-m" or rest[1] not in MODULES:
             return False
         name, rest = rest[1], rest[2:]
-        if name not in LOCAL:
-            return True
-    denied = DENIED.get("make" if name in ("gmake", "just") else name, ())
-    if any(has_flag(a, flag) for a in rest for flag in denied):
+    if name not in TOOLS or (TOOLS[name] and rest[:1] not in [[w] for w in TOOLS[name]]):
         return False
-    words = LOCAL.get(name)
-    if words is None or words is ANY:
-        return words is ANY
-    if name in RUNS:  # nothing after the target: `-- --publish` goes on to the project's script
-        return rest == ["test"] or (len(rest) == 2 and rest[0] == "run" and rest[1] in TARGETS)
-    if words is TARGETS:  # every target it is given, not only the first
-        targets = [a for a in rest if not a.startswith("-") and not cmdseq.ENV_RE.match(a)]
-        return bool(targets) and set(targets) <= TARGETS and plain(rest)
-    return rest[:1] != [] and rest[0] in words
+    known = OPTIONS.get(name, COMMON)
+    options = [a.partition("=")[0] for a in rest if a.startswith("-")]
+    if any(o not in known and not re.fullmatch(r"-\d+", o) for o in options):
+        return False
+    return name != "json.tool" or len(rest) - len(options) == 1  # it writes to a second file
 
 
 def has_flag(arg: str, flag: str) -> bool:
@@ -104,11 +109,6 @@ def has_flag(arg: str, flag: str) -> bool:
         return arg[:1] == "-" and arg[:2] != "--" and flag[1] in arg[1:]
     short = arg.partition("=")[0]
     return arg.startswith(flag) or (len(short) > 2 and short[:2] == "--" and flag.startswith(short))
-
-
-def plain(args: Sequence[str]) -> bool:
-    """No `VAR=x`, which can turn a harmless target into any command."""
-    return not any(cmdseq.ENV_RE.match(a) for a in args)
 
 
 SHELL = frozenset("|&;<>$`*?[]{}()\\\n\r!#")

@@ -105,15 +105,15 @@ class Draft(Case):
     def test_why_there_is_no_draft(self) -> None:
         out = self.refused("procedures", "script", "page")
         self.assertIn("0 of 3 clean runs are recorded", out)
-        self.assertIn("step 6: its command is not known to stay on this machine", out)
+        self.assertIn("step 6: its command is not known to only look, check or build", out)
         self.refused("procedures", "script", "nothing")
         self.refused("procedures", "script", "../page")
 
     def test_a_secret_is_refused_by_its_line(self) -> None:
         token = "ghp_" + "a1B2" * 9
-        steps = [*STEPS[:3], f"Check it: `ruff check --config {token} <page file>`", *STEPS[4:]]
+        steps = [*STEPS[:3], f"Check it: `ruff check {token} <page file>`", *STEPS[4:]]
         self.put("procedures/page.md", proc(steps))
-        ran = [*RAN[:2], f"ruff check --config {token} {{0}}", *RAN[3:]]
+        ran = [*RAN[:2], f"ruff check {token} {{0}}", *RAN[3:]]
         for name in ("a", "b", "c"):
             self.segment(f"seg-{name}", *(c.format(name) for c in ran))
         out = self.refused("procedures", "script", "page")
@@ -217,9 +217,10 @@ class Sync(Case):
         self.write(self.path, "import sys\n")
         self.assertIn("scripts/page.py was changed", self.ok("procedures", "sync"))
         self.assertIsNone(skillsync.maybe_reconcile(self.cfg))
-        with mock.patch("time.time", return_value=time.time() + 8 * 86400):
-            skillsync.reconcile(self.cfg)
-        self.assertEqual(self.details(), [])
+        data = skillsync.load(self.cfg)
+        data["script_drift"]["page"] -= 8 * 86400
+        skillsync.save(self.cfg, data)
+        self.assertEqual(self.details(), [])  # without another sync
 
     def test_a_vault_script_that_does_not_match_is_not_exported(self) -> None:
         for text, sha in (("import os\n", ""), ("import os\n", skillfmt.sha("import os\n"))):
@@ -277,6 +278,32 @@ class Sync(Case):
         self.assertTrue(os.path.exists(user))
         self.assertEqual(self.details(), [])
         self.refused("procedures", "script", "page")
+
+    def test_no_other_doctor_check_sees_the_file(self) -> None:
+        def bad() -> list[tuple[str, str]]:
+            checks = json.loads(self.juno("doctor", "--json", *self.sb.install_args())[1])["checks"]
+            return [(c["name"], c["status"]) for c in checks if c["status"] != "OK"]
+
+        after = bad()
+        self.script("--remove", "--evidence", WORDS)
+        self.assertEqual(after, bad())
+
+    def test_export_off_takes_the_exported_copy(self) -> None:
+        self.set_config("[skills]\nexport = false\n")
+        skillsync.reconcile(self.cfg)
+        self.assertFalse(os.path.exists(self.path))
+        self.assertTrue(self.in_vault())
+        self.assertEqual(self.details(), [])
+
+    def test_two_procedures_with_the_same_steps_have_their_own_copy(self) -> None:
+        self.put("procedures/twin.md", self.get("procedures/page.md"))
+        self.put("procedures/twin.py", self.get("procedures/page.py"))
+        skillsync.reconcile(self.cfg)
+        twin = self.path.replace("page", "twin")
+        self.assertEqual(store.read_text(twin), self.good)
+        self.ok("procedures", "archive", "page", "--evidence", WORDS)
+        self.assertFalse(os.path.exists(self.path))
+        self.assertEqual(store.read_text(twin), self.good)
 
     def test_uninstall_takes_the_exported_copy_only(self) -> None:
         uninstall.remove_skills(self.cfg, False)
@@ -371,6 +398,16 @@ class Runs(Case):
         self.call("s-4", '{"ok": true, "output": []}')
         self.assertNotIn("page", procrunio.reviewing(self.cfg))
 
+    def test_a_number_the_script_does_not_have_is_no_answer(self) -> None:
+        self.accepted()
+        self.call("s-1", self.failed("command 9 exited with 1", 9), True, RAN[0], RAN[-1])
+        row = procrunio.load(self.cfg)["page"][-1]
+        self.assertNotIn(procscript.fixed_marks([STEPS[3]], [("shasum -a 256 x", False)])[0],
+                         row.get(procrun.FIXED, []))  # fmt: skip
+        self.assertEqual(
+            procrunio.script_runs(procrunio.read(self.cfg))["page"][-1]["reason"], "no answer"
+        )
+
     def test_reading_the_script_is_no_run_of_it(self) -> None:
         folder = "juno-page"
         for raw, runs in (
@@ -393,6 +430,24 @@ class SessionEnd(CardCase):
         ran = [("make lint", False), (call, False)]
         _, sections = learnio.apply(self.cfg(), self.seg(), raw, "-", [], commands=ran)
         self.assertEqual(sections["procedures"], "dropped:own_script")
+
+    def test_a_card_run_that_rewrites_the_procedure_keeps_the_script_field(self) -> None:
+        sha = "a" * 64
+        steps = ["Run `make lint` first", "Run `python3 tool.py export`"]
+        old = procfmt.procedure_text("Publish the page", "2026-12-09", "abcd1234", steps,
+                                     ["publish-page"], [], "session", "test", script=sha)  # fmt: skip
+        path = os.path.join(self.cfg().vault, "procedures", "page.md")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(old)
+        self.dirty()
+        new = [*steps, "Check it: `ruff check .`"]
+        raw = json.dumps({"procedures": [{"slug": "page", "title": "Publish the page",
+                                          "steps": new, "triggers": ["publish-page"]}]})  # fmt: skip
+        ran = [("make lint", False), ("python3 tool.py export", False), ("ruff check .", False)]
+        learnio.apply(self.cfg(), self.seg(), raw, "-", [], commands=ran)
+        text = store.read_text(path)
+        self.assertIn("ruff check", text)
+        self.assertIn(f"script: {sha}", text)
 
     def test_the_transcript_gives_the_output(self) -> None:
         seen = []
