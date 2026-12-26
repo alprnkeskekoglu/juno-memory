@@ -18,6 +18,7 @@ from juno.adapters.vaultview import CountingVault, DiskVault
 from juno.core import (
     candidates,
     itemblock,
+    mdscan,
     overflow,
     overflowkeys,
     triggerprop,
@@ -67,7 +68,7 @@ def over_budget(view: DiskVault, caps: Caps) -> dict[str, str]:
         text = view.readable(rel)
         if text is None or view.hidden(rel, text):
             continue
-        if len(vaultfmt.section(text, overflow.SECTION)) > caps.pack_chars:
+        if len(mdscan.shown(vaultfmt.section(text, overflow.SECTION))) > caps.pack_chars:
             found[match.group(1)] = rel
     return found
 

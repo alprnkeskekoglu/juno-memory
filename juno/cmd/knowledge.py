@@ -173,9 +173,16 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         lines: list[str] = []
         for number, was in zip(numbers, args.was, strict=True):
             _, lines, _ = fix.locate(cfg, f"{profile}:{number}", was, forget=True)
-        spans = dict(overflow.gotchas_spans(lines))  # each bullet with all its lines
+        spans = {a: b for a, b, _ in overflow.gotchas_spans(lines)}  # each bullet with its lines
+        above = {a: text for a, _, text in overflow.gotchas_spans(lines) if text}
         for number in numbers:
-            if number - 1 not in spans or consolidate.section_of(lines, number - 1) != "## Gotchas":
+            if number - 1 in above:
+                raise Refused(
+                    f'line {number} of {profile} stands under "{above[number - 1]}" and would lose '
+                    "that; it stays (a line that says both can go in with `juno knowledge add`)",
+                    CONFLICT,
+                )
+            if number - 1 not in spans:
                 raise Refused(
                     f"line {number} of {profile} is not a bullet under ## Gotchas", FORMAT
                 )

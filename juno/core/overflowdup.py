@@ -11,7 +11,7 @@ import difflib
 import re
 from collections.abc import Sequence
 
-from juno.core import fold, itemblock, knowblock, knowunits, writegate
+from juno.core import fold, itemblock, knowblock, writegate
 from juno.core.overflowgroup import Known
 from juno.core.overflowkeys import text_of
 
@@ -47,14 +47,15 @@ class Lines:
         self.parts: dict[str, str] = {}
         self.texts: list[tuple[str, str]] = []
         for known in files:
-            mask = knowunits.fences(known.lines)
-            for i, first in enumerate(known.lines):
-                if not first.startswith("- ") or mask[i]:
-                    continue
-                line = "\n".join(known.lines[i : itemblock.span(known.lines, i)[1]])
+            found = itemblock.Items(known.lines)
+            alone = set(itemblock.free(found))
+            for i in found.bullets():
+                line = "\n".join(known.lines[i : found.span(i)[1]])
                 text = plain(line, preset)
                 self.texts.append((known.file, text))
-                if shows(known, line, preset):
+                if i not in alone:  # "Never do this:" above it may say the opposite
+                    self.parts.setdefault(text, known.file)
+                elif shows(known, line, preset):
                     self.same.setdefault(text, known.file)
                 for part in says(line, preset) - {text}:
                     self.parts.setdefault(part, known.file)

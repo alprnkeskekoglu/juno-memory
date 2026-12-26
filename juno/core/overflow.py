@@ -9,14 +9,14 @@ its own triggers matches. A line the repo's knowledge already holds is not copie
 (core/overflowdup.py): it goes from the profile to the archive.
 
 A "line" here is a `- ` item with all that belongs to it (core/itemblock.py), as one string; one
-under a heading or label inside the section stays, since it would lose that."""
+under a heading, label or sentence inside the section stays, since it would lose that."""
 
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from juno.core import itemblock, knowunits, overflowdup, overflowgroup, packfit, vaultfmt
+from juno.core import itemblock, mdscan, overflowdup, overflowgroup, packfit, vaultfmt
 from juno.core.overflowgroup import GROW, HAND, NEW, Group, Known
 from juno.core.packs import Caps
 from juno.core.view import VaultView
@@ -43,7 +43,7 @@ class Plan:
 
 
 def bounds(lines: list[str]) -> tuple[int, int]:
-    """[start, end) of the lines under `## Gotchas` (fenced lines are not headings)."""
+    """[start, end) of the lines under `## Gotchas` (fenced or commented lines are no headings)."""
     mask = vaultfmt.fence_mask(lines)
     start = next((i for i, x in enumerate(lines) if not mask[i] and HEADING_RE.fullmatch(x)), None)
     if start is None:
@@ -53,35 +53,32 @@ def bounds(lines: list[str]) -> tuple[int, int]:
     return start + 1, end
 
 
-def gotchas_spans(lines: list[str]) -> list[tuple[int, int]]:
-    """[start, end) of each `- ` item under `## Gotchas`, with all its lines (core/itemblock.py)."""
+def gotchas_spans(lines: list[str]) -> list[tuple[int, int, str]]:
+    """[start, end) of each live `- ` item under `## Gotchas`, with all its lines
+    (core/itemblock.py), and the text inside the section it stands under: a heading, a label or
+    any sentence above its list ("" for none). "- run `x`" says the opposite without "Never:"."""
     start, end = bounds(lines)
-    part = lines[start:end]
-    mask = knowunits.fences(part)
-    found: list[tuple[int, int]] = []
-    for i, line in enumerate(part):
-        if line.startswith("- ") and not mask[i]:
-            found.append((start + i, start + itemblock.span(part, i)[1]))
+    part = itemblock.Items(lines[start:end])
+    found: list[tuple[int, int, str]] = []
+    last = 0
+    for i in part.bullets():
+        if i < last:
+            continue  # it belongs to the item before
+        last = part.span(i)[1]
+        above = part.above(i)
+        found.append((start + i, start + last, above[-1].lines[-1].strip() if above else ""))
     return found
 
 
 def items_of(text: str) -> list[str]:
     lines = text.split("\n")
-    return ["\n".join(lines[a:b]) for a, b in gotchas_spans(lines)]
+    return ["\n".join(lines[a:b]) for a, b, _ in gotchas_spans(lines)]
 
 
 def under(text: str) -> dict[str, str]:
-    """Item -> the heading, label or "..:" line inside the section it stands under."""
+    """Item -> the text inside the section it stands under."""
     lines = text.split("\n")
-    first, end = bounds(lines)
-    units = knowunits.read(lines[first:end])
-    parents = {first + u.rows[0]: units[u.parent] for u in units if u.parent >= 0}
-    found: dict[str, str] = {}
-    for a, b in gotchas_spans(lines):
-        above = parents.get(a)
-        if above and (above.kind == "head" or above.lines[-1].endswith(":")):
-            found["\n".join(lines[a:b])] = above.lines[-1]
-    return found
+    return {"\n".join(lines[a:b]): above for a, b, above in gotchas_spans(lines) if above}
 
 
 def without_lines(text: str, moved: Collection[str]) -> tuple[str, list[str]]:
@@ -89,7 +86,7 @@ def without_lines(text: str, moved: Collection[str]) -> tuple[str, list[str]]:
     lines = text.split("\n")
     want = list(moved)
     drop: set[int] = set()
-    for a, b in gotchas_spans(lines):
+    for a, b, _ in gotchas_spans(lines):
         if (item := "\n".join(lines[a:b])) in want:
             want.remove(item)
             drop.update(range(a, b))
@@ -145,7 +142,7 @@ def plan(
     text = view.read(rel)
     if not text or view.hidden(rel, text):
         return None
-    size = len(vaultfmt.section(text, SECTION))
+    size = len(mdscan.shown(vaultfmt.section(text, SECTION)))
     if size <= caps.pack_chars:
         return None
     order = items_of(text)

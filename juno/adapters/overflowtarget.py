@@ -9,8 +9,10 @@ from juno.adapters import gate, knowledgetriggers, triggervet
 from juno.adapters.vaultview import DiskVault
 from juno.core import (
     candidates,
+    itemblock,
     knowunits,
     linkline,
+    mdscan,
     movedates,
     overflow,
     overflowdup,
@@ -55,7 +57,7 @@ def known_files(view: DiskVault, repo: str, preset: str) -> list[Known]:
             Known(
                 rel,
                 topics.field_list(fields.get("triggers"), preset),
-                knowunits.without_comments(body.splitlines()),
+                knowunits.without_comments(mdscan.rows(body)),
                 len(text),
                 auto=bool(made),
                 # A `summary:` is shown in place of the lines: one added there would never be seen.
@@ -144,7 +146,10 @@ def body_of(cfg: config.Config, repo: str, profile: list[str], g: Group, src: st
         text = f"{head}\n# {repo}-{g.topic}\n\n" + "\n".join(g.lines) + "\n"
         return knowledgetriggers.with_triggers(text, vetted(cfg, g.triggers))
     old, tail = linkline.detach(gate.read(cfg, g.file))
-    text = writegate.join([*old.rstrip("\n").splitlines(), *g.lines])
+    lines = mdscan.rows(old)
+    for item in g.lines:  # under no heading or lead-in of the file but its own
+        itemblock.insert(lines, mdscan.rows(item))
+    text = writegate.join(lines)
     fields, _ = vaultfmt.parse_frontmatter(text)
     for name, value in movedates.absorbed(fields, profile, g.lines, src, today).items():
         text = writegate.with_field(text, name, value) if value else without_field(text, name)
@@ -157,7 +162,7 @@ def body_of(cfg: config.Config, repo: str, profile: list[str], g: Group, src: st
 
 
 def without_field(text: str, name: str) -> str:
-    lines = text.splitlines()
+    lines = mdscan.rows(text)
     end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), 0)
     return writegate.join(
         [x for i, x in enumerate(lines) if not (i < end and x.startswith(name + ":"))]
