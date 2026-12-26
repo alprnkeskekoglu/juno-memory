@@ -135,8 +135,9 @@ class Move(Base):
     def test_evidence_is_required_and_anchored(self) -> None:
         argv = ["knowledge", "move", f"{REL}:6", "--topic", "flags", "--triggers", "flag-one"]
         argv += ["--was", "Gotcha 03 alpha03"]
-        with contextlib.redirect_stderr(io.StringIO()), contextlib.suppress(SystemExit):
-            self.assertNotEqual(self.juno(*argv)[0], 0)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            self.juno(*argv)
+        self.assertEqual(stop.exception.code, 2)
         self.assertEqual(self.juno(*argv, "--evidence", "nobody said this at all")[0], 2)
 
     def test_existing_knowledge_file_is_not_overwritten(self) -> None:

@@ -294,6 +294,10 @@ def commit(
         follow_evidence(cfg, seg, wid, verb, rel, old, new_text, evidence, extra)
     if rel.startswith("procedures/"):
         sync_skills(cfg)
+    if rel == "pitfalls.md":
+        from juno.adapters import guardio  # late: pitfalls only
+
+        guardio.follow(cfg, old, new_text)
     return Result(wid, rel, True)
 
 

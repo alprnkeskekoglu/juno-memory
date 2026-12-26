@@ -1,9 +1,9 @@
 import argparse
 
 from juno import config
-from juno.adapters import forgotten, gate, guardio
+from juno.adapters import forgotten, gate
 from juno.cmd import fix, forget, gateio, write
-from juno.core import consolidate, emptyfile, topics, writegate
+from juno.core import consolidate, emptyfile, writegate
 from juno.core.errors import LENGTH, USAGE, Refused
 
 
@@ -56,8 +56,6 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         hidden = forgotten.private(original)
         forgotten.keep(cfg, seg, "merge-archive", kept, evidence, res.id, hidden=hidden)
         note = forget.left_note(cfg, rel)
-    if rel == topics.PITFALLS_FILE:
-        guardio.after_write(cfg)
     code = gateio.report(res, f"{len(numbers)} lines merged into one in")
     if note:
         print(note)
