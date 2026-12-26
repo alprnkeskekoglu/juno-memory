@@ -38,12 +38,29 @@ def load_rows(path: str) -> dict[str, dict[str, Any]]:
             and isinstance(row.get("h"), str)
             and isinstance(row.get("facts"), list)
         ):
-            found[row["h"]] = {**row, "facts": [f for f in row["facts"] if isinstance(f, str)]}
+            row["facts"] = [f for f in row["facts"] if isinstance(f, str)]
+            if "said" in row:
+                row["said"] = said_of(row["said"])
+            found[row["h"]] = row
     return found
 
 
+def said_of(value: object) -> dict[str, list[str]]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        lang: [k for k in keys if isinstance(k, str)]
+        for lang, keys in value.items()
+        if isinstance(keys, list)
+    }
+
+
 def load(path: str) -> dict[str, list[str]]:
-    return {h: row["facts"] for h, row in load_rows(path).items()}
+    """What the index holds per passage: its facts and their keys in other languages."""
+    return {
+        h: row["facts"] + [k for keys in row.get("said", {}).values() for k in keys]
+        for h, row in load_rows(path).items()
+    }
 
 
 def row(
@@ -55,6 +72,7 @@ def row(
     why: str = "",
     dropped: int = 0,
     retried: bool = False,
+    said: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {
         "h": h,
@@ -70,6 +88,8 @@ def row(
         out["dropped"] = dropped
     if retried:
         out["retried"] = True
+    if said:
+        out["said"] = said
     return out
 
 

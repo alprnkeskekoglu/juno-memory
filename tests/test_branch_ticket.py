@@ -4,20 +4,29 @@ import contextlib
 import io
 import json
 import os
+import re
 import time
 import unittest
 from typing import Any
 
 from juno import cli
-from juno.adapters import ledgerio
-from juno.core import doctor_tickets, ledger, routing, sessionkey, ticketwork, toolrec
+from juno.adapters import fs, ledgerio
+from juno.core import doctor_tickets, ledger, routing, sessionkey, shellwork, ticketwork, toolrec
 from juno.core.detect import Tickets
 from juno.core.ledger import Segment
+from tests.support import slack, timing
 from tests.support.cardcase import CardCase, card
 from tests.support.hooks import SID, git
 
 STAY = "ABC-123"
 WORK = "ABC-456"
+
+
+def open_text(path: str) -> str:
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
 RULES = ledger.Rules(tickets=Tickets(("ABC",)))
 
 
@@ -57,6 +66,10 @@ class BranchCase(CardCase):
     def start(self, cwd: str, source: str = "startup") -> str:
         payload = self.payload("SessionStart", cwd=cwd, source=source)
         return self.context(self.hook("session_start", payload))
+
+    def last(self) -> dict[str, Any]:
+        """The ledger row of the last tool call."""
+        return [e for e in self.ledger() if e["ev"] == "tool"][-1]
 
     def packs(self) -> set[str]:
         return {e["key"] for e in self.ledger() if e["ev"] == "pack"}
@@ -149,6 +162,69 @@ class EdgeCases(BranchCase):
         tree = self.worktree()
         self.bash(f"git -C {tree} commit -m x", cwd=self.main)
         self.assertEqual((self.target()["key"], self.target()["tickets"]), (WORK, [WORK]))
+
+    def test_a_commit_behind_shell_syntax_or_a_wrapper_counts(self) -> None:
+        for command in (
+            "if ! git diff --cached --quiet; then git commit -m x; fi",
+            "timeout 60 git push",
+            'cd "$(git rev-parse --show-toplevel)" && git commit -m x',
+            "bash -c 'git commit -m x'",
+        ):
+            with self.subTest(command):
+                self.bash(command, cwd=self.main)
+                self.assertEqual(self.last()["commits"], [["alpha", STAY]])
+        self.assertEqual(self.target()["key"], STAY)
+
+    def test_the_branch_of_a_commit_is_the_one_before_the_command_switched(self) -> None:
+        tree = self.worktree()
+        git(self.main, "branch", "main")
+        for repo, key in ((self.main, STAY), (tree, WORK)):  # a worktree has its own reflog
+            other = "main" if repo == self.main else "spare"
+            git(repo, "checkout", "-q", *([] if other == "main" else ["-b"]), other)
+            self.bash(f"git commit -m x && git push && git checkout {other}", cwd=repo)
+            self.assertEqual(self.last()["commits"], [["alpha", key]])
+            git(repo, "checkout", "-q", f"feature/{key}")
+            self.bash(f"git push; git checkout {other}", cwd=repo)  # refused: no entry for it
+            self.assertEqual(self.last()["commits"], [["alpha", key]])
+
+    def test_a_switch_to_another_ticket_never_lends_its_ticket_to_the_commit(self) -> None:
+        git(self.main, "checkout", "-q", "-b", f"feature/{WORK}")
+        log = os.path.join(self.main, ".git", "logs", "HEAD")
+        for text in ("", None):  # an entry far older than the command, then no reflog at all
+            if text is None:
+                os.unlink(log)
+            else:
+                raw = open_text(log)
+                fs.atomic_write(log, re.sub(r"> \d+ ", "> 1000000000 ", raw).encode())
+            self.bash(f"git push && git checkout feature/{WORK}", cwd=self.main)
+            self.assertEqual(self.last()["commits"], [["alpha", None]])
+
+    def test_changing_files_through_bash_is_work_on_the_ticket_but_no_edit(self) -> None:
+        for command in (
+            "sed -i '' s/a/b/ a.py",
+            "cat > b.py <<'EOF'\nx\nEOF",
+            f"echo x >> {self.main}/notes.txt",
+            "git mv a.py b.py",
+        ):
+            with self.subTest(command):
+                self.bash(command, cwd=self.main)
+                self.assertEqual(self.last().get("changes"), [["alpha", STAY]])
+        self.assertIn(f"ticket:{STAY}", self.packs())
+        self.assertEqual((self.target()["key"], self.target()["tickets"]), (STAY, [STAY]))
+        self.assertEqual((self.seg().edit_total, self.seg().worked), (0, False))
+
+    def test_output_kept_outside_the_checkout_leaves_the_call_a_visit(self) -> None:
+        for command in (
+            f"git -C {self.main} log > {self.sb.root}/x",
+            "git log > /dev/null 2>&1",
+            "echo 'a > b.py'",
+            "cat <<'EOF'\nx > b.py\nEOF",
+            f"cp a.py {self.sb.root}/copy.py",
+        ):
+            with self.subTest(command):
+                self.bash(command, cwd=self.main)
+                self.assertNotIn("changes", self.last())
+        self.assertEqual(self.target()["tickets"], [])
 
     def test_showing_a_pull_request_url_is_not_work(self) -> None:
         shown = {"stdout": "https://github.com/acme/alpha/pull/7"}
@@ -283,9 +359,102 @@ class CommitDirs(unittest.TestCase):
             "cd $WT; cd /a; git commit": ["/a"],
             "cd $WT; cd sub; git commit": [],
             "cat <<'EOF' > x\ngit commit\nEOF": [],
+            "if git diff --quiet; then echo no; else git commit -m x; fi": ["/w"],
+            "git add -A && { git commit -m x; }": ["/w"],
+            "for i in 1 2; do git push && break; done": ["/w"],
+            "for r in a b; do git -C /w/$r push; done": [],
+            "timeout 60 git push": ["/w"],
+            "timeout -k 5 60 git push": ["/w"],
+            "! git push": ["/w"],
+            "bash -c 'git commit -m x'": ["/w"],
+            "bash -o pipefail -lc 'cd /a && git commit -m \"x y\"'; git push": ["/a", "/w"],
+            'cd "$(git rev-parse --show-toplevel)" && git commit -m x': ["/w"],
+            "cd $(git -C /a rev-parse --show-toplevel) && git push": ["/a"],
+            'REPO=/a; cd "$REPO" && git commit -m x': ["/a"],
+            "(cd /a && git commit -m x) && git push": ["/a", "/w"],
+            "pushd /a && git commit -m x; popd; git push": ["/a", "/w"],
+            "env X=1 git commit": ["/w"],
+            "env -u X git commit": ["/w"],
+            "GIT_EDITOR=true git commit": ["/w"],
+            "sudo -u me git push": ["/w"],
+            "command git push; command -v git push": ["/w"],
+            "nohup git push &": ["/w"],
+            "time git push": ["/w"],
+            "retry 3 git push": ["/w"],
+            "su me -c 'git push'": ["/w"],
+            "out=$(git push 2>&1); echo $out": ["/w"],
+            "git --git-dir=/a/.git --work-tree=/a commit -m x": ["/a"],
+            "git commit -m \"$(cat <<'EOF'\nfix: don't (a)\n\nEOF\n)\" && cd /a && git push": [
+                "/w",
+                "/a",
+            ],
+            "git add . \\\n && git commit -m x": ["/w"],
+            "git push  # then git -C /a push": ["/w"],
+            "git commit -m 'open": ["/w"],
+            "cd /a && git commit -m 'open": [],
+            "echo git push": [],
+            "ssh host git push": [],
+            "ssh host 'git push'": [],
+            "git push --dry-run": [],
         }
         for command, want in cases.items():
             self.assertEqual(toolrec.commit_dirs(command, "/w", "/h"), want, command)
+
+    def test_the_files_a_command_changes(self) -> None:
+        cases: dict[str, list[str]] = {
+            "sed -i '' 's/a/b/' x.py": ["/w/x.py"],
+            "sed -i.bak -e 's/a/b/' x.py /a/y.py": ["/w/x.py", "/a/y.py"],
+            "sed -n '1,5p' x.py": [],
+            "perl -pi -e 's/a/b/' x.py": ["/w/x.py"],
+            "perl -ne 'print' x.py": [],
+            "make | tee -a log.txt": ["/w/log.txt"],
+            "echo x > a.txt 2>&1": ["/w/a.txt"],
+            "make &> out.txt; make 2>err.txt": ["/w/out.txt", "/w/err.txt"],
+            "cd /a && echo x >> b": ["/a/b"],
+            "echo x > $OUT": [],
+            "echo x >/dev/null": [],
+            "echo '> a.txt' \"> b\"": [],
+            "python3 - <<'EOF'\nx > 3\nEOF": [],
+            "[[ a > b ]] && (( 2 > 1 ))": [],
+            "mv a.py /a/b.py": ["/w/a.py", "/a/b.py"],
+            "cp /a/x.py y.py": ["/w/y.py"],
+            "cp -t /a x.py": ["/a"],
+            "rm -rf build": ["/w/build"],
+            "git -C /a mv x y": ["/a"],
+            "git rm x": ["/w"],
+            "git apply --check p.diff": [],
+            "git apply p.diff": ["/w"],
+            "git diff > /tmp/x": ["/tmp/x"],
+            "grep -rl a /a | xargs sed -i '' 's/a/b/'": ["/a"],
+            "git ls-files | xargs sed -i 's/a/b/'": ["/w"],
+            "find /a -name '*.py' -exec sed -i 's/a/b/' {} +": ["/a"],
+            "find src -name '*.pyc' -delete": ["/w/src"],
+            "for f in a b; do sed -i 's/a/b/' $f; done": [],
+        }
+        for command, want in cases.items():
+            found = shellwork.events(command, "/w", "/h")
+            self.assertEqual([e.path for e in found if e.kind == "write"], want, command)
+
+    def test_which_checkout_calls_switch_the_branch(self) -> None:
+        cases = {
+            "git checkout main": ["main"],
+            "git checkout -b new origin/main": ["new"],
+            "git switch -c new": ["new"],
+            "git switch -": ["-"],
+            "git checkout -- a.py": [],
+            "git checkout main a.py": [],
+        }
+        for command, want in cases.items():
+            found = shellwork.events(command, "/w", "/h")
+            self.assertEqual([e.target for e in found], want, command)
+
+    @timing
+    def test_a_long_command_is_read_quickly(self) -> None:
+        body = 'it\'s a "line" $(with) `marks` > and more\n' * 5000
+        start = time.perf_counter()
+        found = shellwork.events(f"cat > a <<'EOF'\n{body}EOF\ngit commit -m x", "/w", "/h")
+        self.assertEqual([e.kind for e in found], ["write", "commit"])
+        self.assertLess(time.perf_counter() - start, slack(1.0))
 
 
 if __name__ == "__main__":

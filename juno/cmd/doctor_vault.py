@@ -25,7 +25,7 @@ from juno.adapters import (
     writelog,
 )
 from juno.adapters import status as status_io
-from juno.adapters.vaultview import DiskVault, scan_metas
+from juno.adapters.vaultview import CountingVault, DiskVault, scan_metas
 from juno.cmd import backlog as backlog_cmd
 from juno.cmd import doctor_fires, doctor_health, doctor_skills, snapshot
 from juno.core import backlog as bl
@@ -42,6 +42,7 @@ from juno.core import (
     doctor_learning,
     doctor_links,
     doctor_pinned,
+    doctor_pitfalls,
     doctor_profiles,
     doctor_ruledup,
     doctor_runs,
@@ -79,22 +80,6 @@ PROBE = {
 }
 PROBE_RUNS = 5
 BACKLOG_STALE_DAYS = 60
-
-
-class CountingVault(DiskVault):
-    """A DiskVault that lists the files it could not read instead of raising or reading
-    them as empty without a word."""
-
-    def __init__(self, cfg: config.Config) -> None:
-        super().__init__(cfg)
-        self.unreadable: set[str] = set()
-
-    def read(self, rel: str) -> str:
-        try:
-            return super().read(rel)
-        except OSError, UnicodeDecodeError:
-            self.unreadable.add(rel)
-            return ""
 
 
 def markdown_files(vault: str, unreadable: list[str] | None = None) -> dict[str, str]:
@@ -365,10 +350,8 @@ def content_checks(
         {name: text for name, (text, _) in knowledge.items()}, cfg.get_str("language", "preset")
     )
     out += doctor_fires.fire_checks(cfg, view)
-    known = dupack.read(cfg, topics.PITFALLS_FILE)
-    out += dv.pitfall_checks(
-        view.read(topics.PITFALLS_FILE), cfg.get_str("language", "preset"), known
-    )
+    preset, known = cfg.get_str("language", "preset"), dupack.read(cfg, topics.PITFALLS_FILE)
+    out += doctor_pitfalls.checks(view.read(topics.PITFALLS_FILE), preset, known)
     out += doctor_glossary.checks(glossaryio.load(cfg))
     pending_threads = len(queues.pending(cfg, queues.THREADS))
     out += dv.thread_checks(
@@ -467,6 +450,7 @@ def runs_checks(cfg: config.Config) -> list[Check]:
         + dv.learning_checks(rows, pending, now, writes)
         + doctor_learning.drop_checks(rows, now)
         + doctor_skills.skill_checks(cfg)
+        + doctor_skills.archive_checks(cfg, rows, now)
         + review_checks(cfg)
         + literal_id_checks(cfg)
         + dv.staged_checks(held, now)
@@ -474,12 +458,12 @@ def runs_checks(cfg: config.Config) -> list[Check]:
 
 
 def review_checks(cfg: config.Config) -> list[Check]:
-    from juno.adapters import proccurator, procrunio
+    from juno.adapters import proccurator, procpool, procrunio
 
     missing = procrunio.meta(cfg).get("missing") or {}
     return [
         *doctor_learning.review_checks(sorted(procrunio.reviewing(cfg))),
-        *doctor_learning.propose_checks(proccurator.current(cfg).propose),
+        *doctor_learning.propose_checks(proccurator.current(cfg).propose, procpool.pool(cfg)),
         *doctor_learning.missing_checks({str(k): list(v) for k, v in missing.items()}),
     ]
 

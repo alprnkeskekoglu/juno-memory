@@ -1,7 +1,8 @@
 import shutil
 
+from juno import config
 from tests.e2e.test_phase2_cards import EDIT, CardE2E
-from tests.support import e2e
+from tests.support import e2e, procflows
 
 WRAPPER = """#!{python}
 import json, os, subprocess, sys
@@ -31,6 +32,15 @@ class ProcedureExtractedAndTriggered(CardE2E):
             JUNO_CARD_CLAUDE=self.script("wrap-claude", WRAPPER),
             WRAP_CLAUDE=shutil.which("claude") or "claude",
         )
+        # the wrapper's flow ran on two earlier days: this session writes it (#131)
+        flow = {
+            "slug": "write-out-file",
+            "title": "Write and verify out.txt",
+            "steps": ["Write the text hello into out.txt", "Check that out.txt exists in the repo"],
+            "triggers": ["proc-marker"],
+            "repos": ["alpha"],
+        }
+        procflows.seen_before(config.load(dict(self.sb.env)), flow)
         repo = self.repo()
         self.go(EDIT.format(repo=repo), cwd=repo)
         (row,) = self.wait_runs(1)

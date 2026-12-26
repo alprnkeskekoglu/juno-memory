@@ -61,7 +61,7 @@ def step_parts(step: str, raw: str) -> set[str]:
     shapes = wanted(step)
     if not shapes:
         return {" ".join(raw.split())}
-    return {" ".join(t) for t in cmdseq.parts(raw) if cmdseq.part_shape(t) in shapes}
+    return {" ".join(t) for t in cmdseq.parts(raw) if cmdseq.forms(t) & shapes}
 
 
 def runs_step(step: str, raw: str, text: str) -> bool:
@@ -128,19 +128,27 @@ def repairs(steps: Sequence[str], commands: Sequence[Run]) -> list[tuple[int, st
     return out
 
 
-def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
-    """Add or replace this segment's run, newest last, at most KEEP. Past KEEP the oldest
-    `irrelevant` row goes first, then the oldest `unused` and `led` one (even the new one), then
-    the oldest of the rest: a trigger nobody followed never pushes out a run that says something
-    (#72)."""
+def joined(runs: Sequence[dict[str, Any]], row: dict[str, Any]) -> dict[str, Any]:
+    """This segment's one row: what an earlier card of it found stays when `row` says less."""
     old = next((r for r in runs if r.get("sid") == row["sid"]), None)
     if old and (
         (old.get("outcome") in JUDGED and row["outcome"] in ("unused", LED))
         or (old.get("outcome") == LED and row["outcome"] == "unused")
         or row["outcome"] == IRRELEVANT
     ):
-        row = {**old, **({"t": row["t"]} if "t" in row else {})}
-    out = [*(r for r in runs if r.get("sid") != row["sid"]), row]
+        return {**old, **({"t": row["t"]} if "t" in row else {})}
+    return row
+
+
+def merge(runs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Add or replace this segment's run, newest last, at most KEEP. Past KEEP the oldest
+    `irrelevant` row goes first, then the oldest `unused` and `led` one (even the new one), then
+    the oldest of the rest: a trigger nobody followed never pushes out a run that says something
+    (#72). What a dropped row says is not lost: a clean run it lapses is marked, and `led` runs
+    are kept apart (`procrunio.led_rows`)."""
+    row = joined(runs, row)
+    before = [r for r in runs if r.get("sid") != row["sid"]]
+    out = [*({**r, "lapsed": True} if lapses(r, row) else r for r in before), row]
     while len(out) > KEEP:
         spots = [i for kind in NOISE for i, r in enumerate(out) if r.get("outcome") == kind]
         del out[spots[0] if spots else 0]
@@ -169,9 +177,15 @@ def earned(runs: Sequence[Mapping[str, Any]], sha: str) -> bool:
 def lapsed(ok: Mapping[str, Any], later: Sequence[Mapping[str, Any]]) -> bool:
     """A clean run from before runs named their source (`src`, #130) counts until the next run
     that has one and says something: who led the old one is unknown."""
-    if "src" in ok:
-        return False
-    return any("src" in r and r.get("outcome") in (*JUDGED, LED) for r in later)
+    return "src" not in ok and (ok.get("lapsed") is True or any(speaks(r) for r in later))
+
+
+def speaks(row: Mapping[str, Any]) -> bool:
+    return "src" in row and row.get("outcome") in (*JUDGED, LED)
+
+
+def lapses(old: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    return old.get("outcome") == "ok" and "src" not in old and speaks(row)
 
 
 def checks_of(body: str) -> list[str]:

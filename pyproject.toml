@@ -24,6 +24,7 @@ ignore = ["SIM905"]
 "juno/cli.py" = ["E402", "UP036"]
 "juno/config.py" = ["RUF001"]
 "juno/core/fold.py" = ["RUF001"]
+"juno/core/question.py" = ["RUF002", "RUF003"]
 "juno/core/greeting.py" = ["RUF001", "E501"]
 "juno/core/selfmodel.py" = ["RUF001"]
 "juno/core/voicecues.py" = ["RUF001"]
@@ -87,6 +88,7 @@ files = ["juno"]
   "juno.cmd.job",
   "juno.cmd.privacy",
   "juno.cmd.link",
+  "juno.cmd.guard",
 ]
 "tests.test_launcher" = [
   "juno.cli",

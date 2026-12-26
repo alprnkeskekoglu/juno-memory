@@ -57,6 +57,7 @@ VERBS: dict[str, tuple[str, str]] = {
     "procedure": ("procedure", "save a step sequence that worked"),
     "procedures": ("procedures", "list, pin, unpin, archive, restore, merges and sync procedures"),
     "pitfall": ("pitfall", "record a recurring mistake"),
+    "guard": ("guard", "list, replay, accept and turn off pitfall guards"),
     "idea": ("idea", "save or update an idea"),
     "capture": ("capture", "put a loose item in the inbox"),
     "glossary": ("glossary", "add, remove or list your synonym groups for search and recall"),

@@ -116,7 +116,10 @@ def handle_prompt(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any]
     synthetic = prompts.is_synthetic(prompt)
     if command:
         turn = seg.turns + (not synthetic)  # a typed one is part of the turn recorded below
-        ledgerio.record(cfg, seg, {"ev": "skill", "name": command, "by": "user", "turn": turn})
+        call = {"ev": "skill", "name": command, "by": "user", "turn": turn}
+        if prompts.expanded_command(prompt):  # Claude Code knows it; a typed `/word` may be prose
+            call["known"] = True
+        ledgerio.record(cfg, seg, call)
     if synthetic:
         status.update(cfg, seg)
         head = "\n\n".join(t for t in (pins, drift) if t)

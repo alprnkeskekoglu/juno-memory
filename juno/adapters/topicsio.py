@@ -286,7 +286,10 @@ def for_text(
     preset = preset_of(cfg)
     view = view or DiskVault(cfg)
     judge = topicgate.judge(view)
-    hits = topics.matches(index(cfg), text, preset, execs, paths, judge, judge_text)
+    entries = index(cfg)
+    if hook == "PreToolUse":  # one with an error pattern comes with the failure (#126)
+        entries = [e for e in entries if len(e) <= 5 or not e[5]]
+    hits = topics.matches(entries, text, preset, execs, paths, judge, judge_text)
     hits = in_scope(cfg, view, hits, cwd, paths, known) if hits else hits
     if not hits:
         return ""

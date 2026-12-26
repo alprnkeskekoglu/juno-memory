@@ -1,9 +1,9 @@
 import argparse
 
 from juno import config
-from juno.adapters import forgotten, gate
+from juno.adapters import forgotten, gate, guardio
 from juno.cmd import fix, forget, gateio, write
-from juno.core import consolidate, emptyfile, writegate
+from juno.core import consolidate, emptyfile, topics, writegate
 from juno.core.errors import LENGTH, USAGE, Refused
 
 
@@ -38,6 +38,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         original = gate.read(cfg, rel)
         bullet = lines[first].startswith("- ") and not text.startswith("- ")
         lines[first] = ("- " if bullet else "") + text
+        fix.check_patterns(rel, lines[first])
         for n in sorted(numbers, reverse=True):
             if n - 1 != first:
                 del lines[n - 1]
@@ -51,6 +52,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             kept[-1] = emptyfile.archive_line(gone[-1], "forgotten", day, rel, res.id, original)
         forgotten.keep(cfg, seg, "merge-archive", kept, evidence, res.id)
         note = forget.left_note(cfg, rel)
+    if rel == topics.PITFALLS_FILE:
+        guardio.after_write(cfg)
     code = gateio.report(res, f"{len(numbers)} lines merged into one in")
     if note:
         print(note)

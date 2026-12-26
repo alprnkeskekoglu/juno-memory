@@ -3,7 +3,16 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from juno.core import fold, knowblock, linekey, pitfallfmt, procblock, trigshape, vaultfmt
+from juno.core import (
+    fold,
+    knowblock,
+    linekey,
+    patterns,
+    pitfallfmt,
+    procblock,
+    trigshape,
+    vaultfmt,
+)
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
 from juno.core.knowblock import SUMMARY_LINES as SUMMARY_LINES
@@ -205,7 +214,9 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
     for relpath, text in files:
         if relpath == PITFALLS_FILE:
             for found in pitfall_lines(text, preset):
-                if found["triggers"] or found["error"] or found["guard"]:
+                # A pattern that may not run counts as absent; `juno doctor` names it.
+                error, guard = patterns.usable(found["error"]), patterns.usable(found["guard"])
+                if found["triggers"] or error or guard:
                     entries.append(
                         [
                             pitfall_name(found["text"], preset),
@@ -213,8 +224,8 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
                             found["triggers"],
                             found["text"],
                             found["evidence"],
-                            found["error"],
-                            found["guard"],
+                            error,
+                            guard,
                         ]
                     )
             continue
@@ -492,7 +503,11 @@ def general_block(
     text = view.read(PITFALLS_FILE)
     if not text or view.hidden(PITFALLS_FILE, text):
         return ""
-    found = [f for f in pitfall_lines(text, preset) if not f["triggers"]]
+    found = [
+        f
+        for f in pitfall_lines(text, preset)
+        if not f["triggers"] and not patterns.usable(f["error"])
+    ]
     ranked = sorted(enumerate(found), key=lambda p: (p[1]["date"], p[0]), reverse=True)
     head = f"[Pitfalls · {PITFALLS_FILE}]"
     lines: list[str] = []

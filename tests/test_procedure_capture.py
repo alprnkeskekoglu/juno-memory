@@ -3,6 +3,7 @@ import unittest
 
 from juno.adapters import learnio
 from juno.core import extract
+from tests.support import procflows
 from tests.support.cardcase import CardCase, card, with_extract
 from tests.support.write import WriteCase
 
@@ -33,6 +34,7 @@ def flow(steps: list[str], **over: object) -> dict[str, object]:
 class Capture(CardCase):
     def learn(self, item: object) -> tuple[dict[str, object], dict[str, str]]:
         self.dirty()
+        procflows.seen_before(self.cfg(), item)
         raw = json.dumps({"procedures": [item]})
         return learnio.apply(self.cfg(), self.seg(), raw, DIGEST, [])
 
@@ -89,6 +91,7 @@ class RunIds(CardCase):
     ) -> dict[str, str]:
         self.dirty()
         item = flow(steps, slug="nightly-run", title="Build, ship and promote a release")
+        procflows.seen_before(self.cfg(), item)
         raw = json.dumps({"procedures": [item]})
         return learnio.apply(self.cfg(), self.seg(), raw, digest, [], commands=commands)[1]
 

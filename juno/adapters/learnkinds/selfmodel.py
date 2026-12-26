@@ -1,8 +1,8 @@
 from typing import Any
 
-from juno.adapters import gate, selfio, store
+from juno.adapters import dupack, gate, selfcount, selfio, store
 from juno.adapters.learnkinds.base import STATE_TAIL, Ctx, status_of, today
-from juno.core import dupcand, selfmodel
+from juno.core import dupcand, privacy, selfguard, selfmodel
 from juno.core.errors import Refused
 from juno.core.redact import redact
 from juno.core.textchecks import as_list, text_field
@@ -75,11 +75,11 @@ def write(ctx: Ctx, found: dict[str, str]) -> str | None:
         return "private"
     old = gate.read(cfg, rel)
     line = selfmodel.vault_line(found, today())
-    preset = cfg.get_str("language", "preset")
     if found.get("supersedes"):
+        preset = cfg.get_str("language", "preset")
         old = selfmodel.supersede_text(old, found["supersedes"], preset, today()) or old
     base = f"# {found['file'].capitalize()}\n\n"
-    new, status = selfmodel.record(old, line, preset, today(), base)
+    new, status = selfcount.record(cfg, ctx.seg.sid, rel, old, line, today(), base)
     if status == "same":
         return "duplicate"
     gate.commit(
@@ -101,8 +101,9 @@ def with_support(ctx: Ctx, item: object) -> object | None:
 def repeated(ctx: Ctx, item: object, shown: dict[str, tuple[str, str]]) -> tuple[object, str]:
     """An item that names the shown line it repeats (`same_as`) becomes that line, so `record`
     bumps it, and what became of the claim: `merged`, `unknown` (an id that was not shown),
-    `reversed` (the item also supersedes that line) or `unrelated` (nothing in common,
-    `dupcand.related_self`). A refused claim is a new line."""
+    `reversed` (the item also supersedes that line), `distinct` (the user said they differ) or
+    `unrelated` (nothing in common or opposite words, `dupcand.related_self`). A refused claim is
+    a new line."""
     key = dupcand.clean_id(text_field(item.get("same_as"))) if isinstance(item, dict) else ""
     if not key or not isinstance(item, dict):
         return item, ""
@@ -112,9 +113,22 @@ def repeated(ctx: Ctx, item: object, shown: dict[str, tuple[str, str]]) -> tuple
     if named_line(shown, text_field(item.get("supersedes"))) == text:
         return item, "reversed"
     preset = ctx.cfg.get_str("language", "preset")
-    if not dupcand.related_self(text, text_field(item.get("text")), preset):
+    new = text_field(item.get("text"))
+    if dupcand.pair_key(text, new) in dupack.read(ctx.cfg, f"self/{name}.md"):
+        return item, "distinct"
+    if not dupcand.related_self(text, new, preset):
         return item, "unrelated"
     return {**item, "file": name, "text": text, "supports": ""}, "merged"
+
+
+def joined(item: object, found: dict[str, str]) -> dict[str, str]:
+    """What a claim of the model left out of the vault, for the run row: the line kept, the new
+    text and quote. A text the privacy checks refuse is named by its problem only."""
+    text = text_field(item.get("text")) if isinstance(item, dict) else ""
+    problem = selfguard.content_problem(text, found["quote"])
+    if problem or privacy.scan(text) or redact(text) != text:
+        text = f"({problem or 'private'})"
+    return {"into": found["text"], "text": text, "quote": found["quote"]}
 
 
 def named_line(shown: dict[str, tuple[str, str]], value: str) -> str:
@@ -132,6 +146,7 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
     written: list[str] = []
     reasons: dict[str, int] = {}
     claims: dict[str, int] = {}
+    merged: list[dict[str, str]] = []
     shown = shown_ids(ctx)
     for item in items[: selfmodel.CONSIDERED]:
         if len(written) >= selfmodel.PER_RUN:
@@ -154,7 +169,11 @@ def apply(ctx: Ctx, data: dict[str, Any], sections: dict[str, str]) -> None:
             reasons[failure] = reasons.get(failure, 0) + 1
         else:
             written.append(found["file"])
+        if claim == "merged" and failure in (None, "duplicate"):
+            merged.append(joined(item, found))
     ctx.result[KEY] = {"written": written, "dropped": reasons}
     if claims:
         ctx.result[KEY]["same_as"] = claims
+    if merged:
+        ctx.result[KEY]["merged"] = merged
     sections[KEY] = status_of(len(items), len(written), reasons)

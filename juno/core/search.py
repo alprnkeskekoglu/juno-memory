@@ -255,11 +255,17 @@ class Terms(NamedTuple):
     phrases: list[list[str]]  # dotted names and URL hosts, word by word
 
 
-def query_terms(query: object, preset: str = "none", drop: Collection[str] = ()) -> Terms:
+def query_terms(
+    query: object,
+    preset: str = "none",
+    drop: Collection[str] = (),
+    skip: Collection[int] = (),
+) -> Terms:
     """The words of a query (#1235). A dotted name (`config.toml`, `v1.2.3`, `foo.bar.baz`)
     gives its words and one phrase of them; a URL gives `url_terms`, kept out of the word modes
     so a pasted link never matches on one of its words. A plain word whose `fold.fold` form is in
-    `drop` (folded cue words and stopwords) is left out."""
+    `drop` (folded cue words and stopwords) is left out, and so is one that starts at an offset
+    in `skip` (the words that only ask, `question.runs`)."""
     terms = Terms([], [], [], [])
     if not isinstance(query, str):
         return terms
@@ -269,7 +275,8 @@ def query_terms(query: object, preset: str = "none", drop: Collection[str] = ())
             words, phrase = url_terms(piece)
             terms.urls.extend(words)
         else:
-            if not match.group("dotted") and drop and fold.fold(piece, preset) in drop:
+            plain = not match.group("dotted")
+            if plain and (match.start() in skip or (drop and fold.fold(piece, preset) in drop)):
                 continue
             words = TOKEN_RE.findall(piece)
             phrase = phrase_of(words)
@@ -367,7 +374,8 @@ def pick(
         else:
             rest.append(cand)
     chosen += rest[: limit - len(out) - len(chosen)]
-    chosen.sort(key=lambda c: -c[4])
+    place = {id(c): n for n, c in enumerate(cands)}
+    chosen.sort(key=lambda c: place[id(c)])
     if raws is not None:
         raws += [c[2] for c in chosen]
     out += [

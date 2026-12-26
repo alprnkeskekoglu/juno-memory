@@ -1,24 +1,26 @@
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import Any
 
-from juno.adapters import index
-from juno.core import glossary, trstem, userglossary
+from juno.adapters import coverage, index
+from juno.core import coverage as covercore
+from juno.core import fold, glossary, question, trstem, userglossary
 from juno.core import search as core
 
 OVERFETCH_MAX = 200
 MATCH = "passages MATCH ?"
 NOT_STUB = "passages.heading NOT LIKE ?"
-NO_KEYS = "{title heading body} : "
 
 
 def glossary_wording(query: str, preset: str, english: dict[str, list[str]]) -> str:
     """The glossary's English words for a Turkish wording, as one more wording ("" when there
     are none beyond the words already typed). Each Turkish word and its added words go into
-    `english` (#93)."""
+    `english` (#93). Asking words are not translated: `neden` would add "why cause reason"."""
+    if fold.stem_preset(query, preset) != "tr":
+        return ""
     typed = {t.casefold() for t in core.query_tokens(query, preset)}
     terms: list[str] = []
-    for word, found in glossary.for_search(query, preset).items():
+    for word, found in glossary.for_search(question.topic(query, preset), "tr").items():
         added = [t for t in found if t not in typed]
         if added:
             english.setdefault(word, added)
@@ -57,6 +59,32 @@ def has_term(conn: sqlite3.Connection, term: str, where: list[str], params: list
         f"{core.STRIDE} WHERE {' AND '.join(where)} LIMIT 1"
     )
     return conn.execute(sql, [term, *params]).fetchone() is not None
+
+
+def asking_only(
+    conn: sqlite3.Connection, query: object, where: list[str], params: list[Any], preset: str
+) -> set[int]:
+    """Offsets of the words of a wording that are not searched: endings after an apostrophe
+    (`question.tails`) and words that only ask (`question.runs`), without those that are part of
+    a title: beside its topic word an asking word can be the name of a note."""
+    if not isinstance(query, str):
+        return set()
+    out = question.tails(query, preset)
+    for run in question.runs(query, preset):
+        words = [t.word for t in run.tokens]
+        kept: set[int] = set()
+        for side in (1, -1):
+            beside = run.right if side == 1 else run.left
+            if not beside.isalnum():
+                continue
+            for size in range(1, len(words) + 1):
+                part = [*words[-size:], beside] if side == 1 else [beside, *words[:size]]
+                if not has_term(conn, f'{coverage.TITLES}"{" ".join(part)}"', where, params):
+                    break
+                at = range(len(words) - size, len(words)) if side == 1 else range(size)
+                kept.update(at)
+        out |= {t.start for n, t in enumerate(run.tokens) if n not in kept}
+    return out
 
 
 def close_matches(
@@ -137,7 +165,7 @@ def unmatched_terms(
     missing = []
     for tok in dict.fromkeys(tokens):
         match = core.any_of(groups[tok])
-        match = match if keys_weight > 0 else f"{NO_KEYS}({match})"
+        match = match if keys_weight > 0 else f"{coverage.NO_KEYS}({match})"
         found = (
             rowids
             and conn.execute(
@@ -222,11 +250,14 @@ def search(
     unmatched: list[str] | None = None,
     any_term: bool = False,
     drop: Collection[str] = (),
+    units: Sequence[covercore.Unit] = (),
+    kept: dict[str, frozenset[int]] | None = None,
 ) -> list[dict[str, Any]]:
     """`drop`: folded words left out of the plain words of the query (recall's cue words and
-    stopwords); never the words of a dotted name or a URL."""
-    terms = core.query_terms(query, preset, drop)
-    tokens = terms.words
+    stopwords); never the words of a dotted name or a URL. `units`: what the user asked about
+    (`core/coverage.plan`); the word modes rank by the rare units a passage holds.
+    `kept` is shared by the searches of one question (`coverage.Reader`)."""
+    terms = core.query_terms(query, preset)
     wanted = core.query_ticket_files(query) if ticket_files else []
     if not isinstance(limit, int) or limit <= 0 or not (terms.tokens or wanted):
         return []
@@ -237,6 +268,9 @@ def search(
         dclauses, dparams = day_filters(since, until, "passages")
         where = [MATCH, *filters[:2], NOT_STUB, *filters[2:], *dclauses]
         params: list[Any] = [core.STUB_LIKE, *fparams, *dparams]
+        asking = asking_only(conn, query, where, params, preset)
+        terms = core.query_terms(query, preset, drop, asking)
+        tokens = terms.words
         out = ticket_hits(conn, wanted, filters, fparams, preset, (since, until))
         seen = {h["relpath"] for h in out}
         ticket_keys = [h.pop("key") for h in out]
@@ -248,7 +282,7 @@ def search(
                 unmatched += unmatched_terms(conn, terms.tokens, groups, out, raws, keys_weight)
             return out
         sql = (
-            "SELECT f.relpath, passages.heading, passages.raw, "
+            "SELECT passages.rowid, f.relpath, passages.heading, passages.raw, "
             f"bm25(passages, {', '.join(map(str, core.bm25_weights(keys_weight)))}) AS s, "
             "passages.day, passages.sup "
             f"FROM passages JOIN files f ON f.id = passages.rowid / {core.STRIDE} "
@@ -266,7 +300,7 @@ def search(
         found_stems: dict[str, list[str]] = {}
 
         def run(match: str) -> list[Any]:
-            query_match = match if keys_weight > 0 else f"{NO_KEYS}({match})"
+            query_match = match if keys_weight > 0 else f"{coverage.NO_KEYS}({match})"
             return conn.execute(
                 sql, [query_match, *params, min(limit * 10, OVERFETCH_MAX)]
             ).fetchall()
@@ -274,7 +308,7 @@ def search(
         for match in exact:  # a dotted name or URL host as typed ranks first (#1235)
             rows = rows or run(match)
         if rows:  # its hits lead; the word modes below fill the places left
-            cands = core.dedupe(rows, seen, ticket_keys)
+            cands = core.dedupe([r[1:] for r in rows], seen, ticket_keys)
             out = core.pick(out, cands, limit, cap, shown, preset, raws)
             ticket_keys += [c[3] for c in cands]
         modes = core.match_modes(tokens, fixes) if tokens else []
@@ -290,7 +324,9 @@ def search(
         for match in modes if found_stems else modes[1:]:
             rows = rows or (run(match) if room else [])
         shown = shown + [w for ws in found_stems.values() for w in ws]
-        cands = core.dedupe(rows, seen, ticket_keys)
+        known = covercore.with_found(units, fixes, found_stems)
+        rows = coverage.Reader(conn, keys_weight, kept).ranked(known, rows)
+        cands = core.dedupe([r[1:] for r in rows], seen, ticket_keys)
         found = core.pick(out, cands, limit, cap, shown, preset, raws)
         flagged = (
             {r[0] for r in conn.execute("SELECT relpath FROM files WHERE archive = 1")}

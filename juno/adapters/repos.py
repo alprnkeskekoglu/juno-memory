@@ -218,9 +218,10 @@ def current_branch(worktree: str) -> str | None:
     return head[len("ref: refs/heads/") :] if head.startswith("ref: refs/heads/") else None
 
 
-def repo_ticket(cfg: config.Config, worktree: str) -> str | None:
+def repo_ticket(cfg: config.Config, worktree: str, branch: str | None = None) -> str | None:
+    """The ticket of `branch`, by default the one checked out, else of the folder name."""
     tickets = tickets_from(cfg)
-    ticket = tickets.branch_ticket(current_branch(worktree))
+    ticket = tickets.branch_ticket(branch or current_branch(worktree))
     return ticket or tickets.split_dirname(os.path.basename(worktree.rstrip(os.sep)))[1]
 
 

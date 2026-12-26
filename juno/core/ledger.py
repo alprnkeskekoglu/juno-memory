@@ -9,7 +9,7 @@ from juno.core import fold, prompts, sessionkey
 from juno.core.detect import Tickets
 
 MAX_LINE_BYTES = 4000
-SHRINKABLE = ("repos", "edits", "commits", "tickets", "cmd_tickets", "keys")
+SHRINKABLE = ("repos", "edits", "commits", "changes", "tickets", "cmd_tickets", "keys")
 SIGNALS = ("write", "rule", "staged", "cue")
 NOT_DECISIONS = ("card", "undo")
 COMPACT_TURNS = 2
@@ -35,6 +35,7 @@ class SkillCall(NamedTuple):
     t: float
     turn: int
     agent: bool = False  # called inside a subagent
+    typed: bool = False  # `/name` as the user typed it: a skill only when one has that name
 
 
 def time_of(rec: Record) -> float:
@@ -94,6 +95,7 @@ class Segment:
         self.rules = rules or Rules()
         self.turns = self.tools = self.since_turns = self.since_tools = 0
         self.fails = 0
+        self.fail_keys: Counter[str] = Counter()  # error key (core/errorkey): times seen
         self.edits: Counter[str] = Counter()
         self.ticket_edits: Counter[str] = Counter()
         self.commit_tickets: Counter[str] = Counter()  # commits and pushes in a checkout on it
@@ -254,6 +256,8 @@ class Segment:
 
     def on_fail(self, rec: Record) -> None:
         self.fails += 1
+        if isinstance(rec.get("err"), str):
+            self.fail_keys[rec["err"]] += 1
 
     @property
     def prompts(self) -> dict[str, str]:
@@ -333,6 +337,8 @@ class Segment:
             self.edits[repo] += 1
         for repo, ticket in self.commit_rows(rec):
             self.work(repo, ticket, main, self.commit_tickets)
+        for repo, ticket in rec.get("changes") or []:  # files changed through Bash: they attribute
+            self.work(repo, ticket, main, self.ticket_edits)  # the ticket, and count no edit
         if not rec.get("agent"):
             self.on_keys(rec)
         if rec.get("boundary"):
@@ -436,7 +442,11 @@ class Segment:
         name, turn = str(rec.get("name") or "")[:80], rec.get("turn")
         if name:
             at = turn if isinstance(turn, int) else self.turns
-            self.skills.append(SkillCall(name, time_of(rec), at, rec.get("agent") is True))
+            agent, typed = (
+                rec.get("agent") is True,
+                rec.get("by") == "user" and not rec.get("known"),
+            )
+            self.skills.append(SkillCall(name, time_of(rec), at, agent, typed))
 
     def on_learn_cmd(self, rec: Record) -> None:
         self.learn_pid = str(rec.get("pid") or "-")[:40]

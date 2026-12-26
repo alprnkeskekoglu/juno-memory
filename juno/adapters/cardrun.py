@@ -15,6 +15,7 @@ from juno.adapters import (
     cmdseqio,
     evidenceio,
     fs,
+    guardpropose,
     handoffcompact,
     hubsio,
     indexsync,
@@ -27,12 +28,14 @@ from juno.adapters import (
     skillsync,
     store,
     threadwatch,
+    transcriptscan,
 )
 from juno.core import (
     cardfmt,
     digest,
     extract,
     glossarylearn,
+    ownruns,
     privacy,
     routing,
     selfmodel,
@@ -117,14 +120,17 @@ def build(
 
 def build_with_commands(
     cfg: config.Config, seg: Segment, targets: list[routing.Target], transcript: object
-) -> tuple[str, list[tuple[str, bool]], list[glossarylearn.Search]]:
+) -> tuple[str, list[tuple[str, bool]], list[glossarylearn.Search], list[tuple[str, str]]]:
     """The digest, every main-chain Bash command of the segment with whether it failed
-    (procedures are grounded on what ran, not on the clipped digest) and the vault searches
-    with what they found (the glossary kind's search retries)."""
+    (procedures are grounded on what ran, not on the clipped digest), the vault searches with
+    what they found (the glossary kind's search retries), and each failed command as typed with
+    its output, subagents included (guards)."""
     lines = transcript_lines(transcript, seg.carded_offset)
     home = os.path.expanduser("~")
     facts = digest.facts_from_lines(lines, home)
     commands = [(e.text, e.failed) for e in facts.events if e.kind == "bash"]
+    failures = [(e.raw or e.text, e.output) for e in facts.events if e.kind == "bash" and e.failed]
+    failures += transcriptscan.subagent_failures(cfg, transcript)
     searches = glossarylearn.searches(
         [(e.kind, e.raw or e.text, e.output) for e in facts.events if e.kind in ("user", "bash")],
         cfg.vault,
@@ -147,14 +153,20 @@ def build_with_commands(
         repeated = ""
     try:
         runs = [(e.raw or e.text, e.text, e.failed) for e in facts.events if e.kind == "bash"]
-        broke = procrunio.track(cfg, seg, runs, [e.t for e in facts.events if e.kind == "bash"])
+        times = [e.t for e in facts.events if e.kind == "bash"]
+        broke = procrunio.track(cfg, seg, runs, times, facts.slash)
         if seg.procs_fired or seg.procs_used:
             skillsync.maybe_reconcile(cfg)  # a clean run earns, two failures take it back
     except OSError as exc:
         store.log_error(cfg, "procrun", exc)
         broke = ""
-    extra = "\n\n".join(t for t in (repeated, broke) if t)
-    return (text + "\n\n" + extra if extra else text), commands, searches
+    try:
+        known = guardpropose.hint(cfg, seg, failures) if learnio.enabled(cfg) else ""
+    except Exception as exc:
+        store.log_error(cfg, "guard-hint", exc)
+        known = ""
+    extra = "\n\n".join(t for t in (repeated, broke, known) if t)
+    return (text + "\n\n" + extra if extra else text), commands, searches, failures
 
 
 def assistant_turns(
@@ -282,7 +294,9 @@ def make_card(
     naming = not seg.card_files and [t["path"] for t in targets] == ["handoffs/misc.md"]
     stamp = routing.local_stamp()
     extracting = learnio.enabled(cfg)
-    text, commands, searches = build_with_commands(cfg, seg, targets, job.get("transcript"))
+    text, commands, searches, failures = build_with_commands(
+        cfg, seg, targets, job.get("transcript")
+    )
     turns = assistant_turns(cfg, job.get("transcript"), seg.carded_offset) if extracting else None
     prompt = prompt_for(cfg, seg, targets, text, stamp, naming, extracting, turns)
     budget = cardfmt.number(job.get("max_budget_usd"), 0.0)
@@ -319,8 +333,14 @@ def make_card(
             turns=turns,
             commands=commands,
             searches=searches,
+            ran=ownruns.runs(transcript_lines(job.get("transcript"), seg.carded_offset), sid),
+            failures=failures,
         )
         out.update(result)
+        try:
+            out["guard_candidates"] = guardpropose.propose(cfg, seg, failures)
+        except Exception as exc:
+            store.log_error(cfg, "card-learn.guards", exc)
         sections.update(extracted)
     try:
         evidenceio.settle(cfg, seg)

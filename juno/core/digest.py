@@ -56,6 +56,7 @@ class Facts:
     raw: dict[str, str] = field(default_factory=dict)
     called: dict[str, float] = field(default_factory=dict)
     calls: list[tuple[int, str]] = field(default_factory=list)
+    slash: set[str] = field(default_factory=set)  # slash commands Claude Code expanded
 
 
 def clip(text: str, limit: int) -> str:
@@ -147,13 +148,15 @@ def typed_event(facts: Facts, entry: dict[str, Any], content: object) -> None:
     if entry.get("type") != "user" or entry.get("isMeta"):
         return
     text = content if isinstance(content, str) else text_of(content) if content else ""
+    if name := prompts.expanded_command(text):
+        facts.slash.add(name)
     typed = " ".join(prompts.user_text(text).split()) if text.strip() else ""
     if typed:
         facts.events.append(Event("user", typed[:EVENT_CHARS]))
 
 
 def facts_from_lines(lines: list[str], home: str) -> Facts:
-    facts = Facts()
+    facts, stamp = Facts(), 0.0
     for line in lines:
         try:
             entry = json.loads(line)
@@ -161,11 +164,11 @@ def facts_from_lines(lines: list[str], home: str) -> Facts:
             continue
         if not isinstance(entry, dict) or entry.get("isSidechain"):
             continue
+        stamp = entry_time(entry) or stamp  # one without a time came after the one before it
         message = entry.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         typed_event(facts, entry, content)
         if isinstance(content, list):
-            stamp = entry_time(entry) if entry.get("type") == "assistant" else 0.0
             for item in content:
                 if isinstance(item, dict):
                     entry_item(facts, entry.get("type"), item, home, stamp)

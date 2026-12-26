@@ -90,6 +90,14 @@ class DiskVault:
     def read(self, rel: str) -> str:
         return store.read_text(self.path(rel))
 
+    def readable(self, rel: str) -> str | None:
+        """The text, or None for a file that cannot be read: it may hold anything, so a caller
+        passes over it (`juno doctor` names it)."""
+        try:
+            return store.read_text(self.path(rel))
+        except OSError, UnicodeDecodeError:
+            return None
+
     def exists(self, rel: str) -> bool:
         return os.path.exists(self.path(rel))
 
@@ -139,3 +147,19 @@ class DiskVault:
         from juno.adapters import linksio
 
         return linksio.linked_paths(self.cfg, kind, key, self.retired, exclude)
+
+
+class CountingVault(DiskVault):
+    """A DiskVault that lists the files it could not read instead of raising or reading
+    them as empty without a word."""
+
+    def __init__(self, cfg: config.Config) -> None:
+        super().__init__(cfg)
+        self.unreadable: set[str] = set()
+
+    def read(self, rel: str) -> str:
+        try:
+            return super().read(rel)
+        except OSError, UnicodeDecodeError:
+            self.unreadable.add(rel)
+            return ""

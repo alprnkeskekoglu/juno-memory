@@ -93,6 +93,7 @@ class SessionEnd(CardCase):
 
     def setUp(self) -> None:
         super().setUp()
+        judgements.ASKED.clear()  # another module's prompt for the same session id
         self.write(
             "pitfalls.md", "# Pitfalls\n\n" + PITFALL.format("Push needs a remote", "--force")
         )

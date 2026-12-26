@@ -27,7 +27,8 @@ def settled_days(cfg: config.Config) -> dict[str, str]:
 
 
 def profile_fields(vault: str, fields: vaultfmt.Fields, name: str) -> vaultfmt.Fields:
-    """The front matter of the profile the file came from; {} when it is gone."""
+    """The front matter of the profile the file came from; {} when it is gone. Raises OSError for
+    one that cannot be read."""
     repos = stale.file_repos("knowledge", fields, name)
     raw = fs.read_bytes(os.path.join(vault, "projects", f"{repos[0]}.md")) if repos else None
     return vaultfmt.parse_frontmatter((raw or b"").decode("utf-8-sig", "replace"))[0]
@@ -55,13 +56,16 @@ def plan(cfg: config.Config, vault: str) -> list[tuple[str, str]]:
             continue
         try:
             text = (fs.read_bytes(path) or b"").decode("utf-8")
-        except UnicodeDecodeError:
+        except OSError, UnicodeDecodeError:
             continue  # `juno doctor` names it; nothing here can keep its bytes
         fields, _ = vaultfmt.parse_frontmatter(text)
         verified, ids = movedates.day_of(fields, "verified"), movedates.auto_ids(fields)
         if not verified or not ids:
             continue
-        profile = profile_fields(vault, fields, name)
+        try:
+            profile = profile_fields(vault, fields, name)
+        except OSError:
+            continue  # the profile may have the date
         had = movedates.day_of(profile, "verified")
         # A profile checked after the move did not give the file its date; the move day did.
         if had and not (had > verified and verified == made_day(records, rel)):

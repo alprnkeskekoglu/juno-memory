@@ -63,9 +63,18 @@ class Near(unittest.TestCase):
 
     def test_find_by_text_or_evidence(self) -> None:
         lines = ["# Pitfalls", "", line(REAL_OTHERS[0]), line(ZSH_A, evidence=ZSH_ERR)]
-        self.assertEqual(pitfalldup.find(lines, ZSH_B, "other ev"), 3)
-        self.assertEqual(pitfalldup.find(lines, "something else entirely new", ZSH_ERR), 3)
-        self.assertIsNone(pitfalldup.find(lines, "something else entirely new", "other ev"))
+        self.assertEqual(dupcand.find(lines, ZSH_B, [], "other ev"), 3)
+        reworded = "An unquoted separator is expanded to a command path"
+        self.assertFalse(pitfalldup.near_text(ZSH_A, reworded))
+        self.assertEqual(dupcand.find(lines, reworded, [], ZSH_ERR), 3)
+        self.assertIsNone(dupcand.find(lines, reworded, [], "other ev"))
+
+    def test_the_same_evidence_does_not_join_lessons_with_nothing_in_common(self) -> None:
+        other = "Run the deploy script with elevated rights"
+        self.assertIsNone(dupcand.find([line(ZSH_A, evidence=ZSH_ERR)], other, [], ZSH_ERR))
+        said = "this is the first typed prompt"  # one prompt, or one result, can prove two lessons
+        rows = [line("Name the namespace of a pod", "pods", said)]
+        self.assertIsNone(dupcand.find(rows, "Print the pod after the start", ["pods"], said))
 
 
 class Merge(unittest.TestCase):
