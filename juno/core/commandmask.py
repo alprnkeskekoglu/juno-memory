@@ -36,6 +36,7 @@ URL_RE = re.compile(r"://[^\s/:@\"']*:((?!\d+/)[^\s\"'<>]*|[^\s/\"'<>]*)@")
 PASSWORD_ARG = (
     (re.compile(r"\b(?:mysql\w*|mariadb[\w-]*)(?=\s)"), re.compile(r"(?<=[\s\"'])-p(?=\S)")),
     (re.compile(r"\bsshpass(?=\s)"), re.compile(r"(?<=[\s\"'])-p\s*(?=\S)")),
+    (re.compile(r"\b(?:docker|podman)\s+login(?=\s)"), re.compile(r"(?<=[\s\"'])-p\s*(?=\S)")),
     (re.compile(r"\bredis-cli(?=\s)"), re.compile(r"(?<=\s)-a\s+(?=\S)")),
 )
 CURL_RE = re.compile(r"\bcurl(?=\s)")
@@ -62,12 +63,18 @@ def mask(command: str) -> str:
 class _Command:
     def __init__(self, text: str) -> None:
         self.text = text
-        self.inside = quote_states(text)
+        self.inside, self.quote_ends = quote_states(text)
+        self.paren_ends = paren_ends(text)
 
     def spans(self) -> Iterator[Span]:
         for rule in (ASSIGN_RE, FLAG_RE):
+            hidden = 0
             for found in rule.finditer(self.text):
-                yield from self.hide(found.end(), self.argument_end(found.start(), found.end()))
+                if found.end() < hidden:
+                    continue  # part of the value before
+                for span in self.hide(found.end(), self.argument_end(found.start(), found.end())):
+                    hidden = span[1]
+                    yield span
         for found in JSON_RE.finditer(self.text):
             yield from self.hide(found.end(), self.json_end(found.end()))
         for found in HEADER_RE.finditer(self.text):
@@ -113,12 +120,7 @@ class _Command:
             return self.text.find("`", at + 1) + 1
         if not self.text.startswith("$(", at):
             return 0
-        depth = 0
-        for pos in range(at + 1, len(self.text)):
-            depth += (self.text[pos] == "(") - (self.text[pos] == ")")
-            if depth == 0:
-                return pos + 1
-        return 0
+        return self.paren_ends.get(at + 1, 0)
 
     def argument_end(self, start: int, value: int) -> int:
         """The end of a value. An argument quoted from its first character on (`-e 'PASS=a b'`)
@@ -148,10 +150,7 @@ class _Command:
 
     def quote_end(self, at: int) -> int:
         """Where the quote around `at` closes."""
-        quote = self.inside[at] if at < len(self.text) else ""
-        while at < len(self.text) and not self.closes(at, quote):
-            at += 1
-        return at
+        return self.quote_ends[at] if at < len(self.text) else at
 
     def closes(self, at: int, quote: str) -> bool:
         return self.text[at] == quote and (quote == "'" or not escaped(self.text, at))
@@ -223,9 +222,11 @@ def closing(text: str, at: int) -> int:
     return end + 1 if end >= 0 else len(text)
 
 
-def quote_states(text: str) -> list[str]:
-    """For each character the quote it stands in; a closing quote still counts as inside."""
+def quote_states(text: str) -> tuple[list[str], list[int]]:
+    """For each character the quote it stands in (a closing quote still counts as inside), and
+    where that quote closes."""
     states: list[str] = []
+    ends: list[int] = []
     quote = ""
     at = 0
     while at < len(text):
@@ -235,9 +236,23 @@ def quote_states(text: str) -> list[str]:
             at += 2
             continue
         states.append(quote)
-        if char == quote:
+        if quote and char == quote:
+            ends += [at] * (len(states) - len(ends))
             quote = ""
         elif not quote and char in "'\"":
+            ends += [at] * (len(states) - len(ends))
             quote = char
         at += 1
-    return states
+    return states, ends + [len(text)] * (len(text) - len(ends))
+
+
+def paren_ends(text: str) -> dict[int, int]:
+    """For each `(` the position after its `)`; one that never closes is left out."""
+    ends: dict[int, int] = {}
+    waiting: list[int] = []
+    for found in re.finditer(r"[()]", text):
+        if found[0] == "(":
+            waiting.append(found.start())
+        elif waiting:
+            ends[waiting.pop()] = found.end()
+    return ends

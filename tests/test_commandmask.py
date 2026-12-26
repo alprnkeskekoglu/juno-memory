@@ -51,6 +51,7 @@ HIDDEN = {
     f"sshpass -p {S} ssh h": "sshpass -p [masked] ssh h",
     f"sshpass -p'{S}' ssh h": "sshpass -p[masked] ssh h",
     f'ssh h "mysql -p{S} db"': 'ssh h "mysql -p[masked] db"',
+    f"docker login -u me -p {S} host": "docker login -u me -p [masked] host",
     f"redis-cli -a {S} get x": "redis-cli -a [masked] get x",
     # curl, headers, URLs
     f"curl -u me:{S} https://h": "curl -u me:[masked] https://h",
@@ -140,12 +141,13 @@ class Mask(unittest.TestCase):
 
     @timing
     def test_long_odd_input_stays_fast(self) -> None:
-        for piece in ("pass", "PASS=", "PASS='", "://a:", "--a_b-", "mysql -p", "curl -u a:", "$(",
-                      "Cookie: ", '"token"', "x-key"):  # fmt: skip
-            text = (piece * patterns.SCAN_CHARS)[: patterns.SCAN_CHARS]
+        for piece in ("pass", "PASS=", "PASS='", '"PASS=', "PASS=$(", "PASS=`", "PASS=${", "://a:",
+                      "--a_b-", "--token $(", "mysql -p", "curl -u a:", "$(", "'Cookie: ",
+                      "Cookie: ", '"token"', '"token":[', "x-key"):  # fmt: skip
+            text = ('"' + piece * patterns.SCAN_CHARS)[: patterns.SCAN_CHARS]
             started = time.perf_counter()
             mask(text)
-            self.assertLess(time.perf_counter() - started, slack(3.0), piece)
+            self.assertLess(time.perf_counter() - started, slack(1.5), piece)
 
 
 if __name__ == "__main__":
