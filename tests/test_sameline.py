@@ -57,6 +57,8 @@ TURKISH = (
 )
 # Not one word, but as easy to take for one fact.
 WHOLE = (
+    ("On a mac write sed -i '' first", "On a mac write sed -i first"),
+    ("End the flags with -- before the prompt", "End the flags before the prompt"),
     ("The primary writes to the replica", "The replica writes to the primary"),
     ("Copy it from the draft folder into the live folder", "Copy it from the live folder into the draft folder"),
     ("Never run the batch at night", "Run the batch at night"),

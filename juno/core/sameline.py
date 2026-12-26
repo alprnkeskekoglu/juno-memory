@@ -20,9 +20,7 @@ from juno.core import fold
 OPEN = "\"'`([{\u201c\u2018\u00ab"
 CLOSE = "\"'`)]}\u201d\u2019\u00bb.,;:!?"
 STOPS = frozenset(",;:.!?)")
-ALONE_RE = re.compile(
-    r"^[-\u2013\u2014\u00b7,;:!?\"'`()\[\]{}\u201c\u201d\u2018\u2019\u00ab\u00bb]+$"
-)
+ALONE_RE = re.compile("^[\u2013\u2014\u00b7,;:.]+$")  # `''`, `--` and `!` are part of a command
 NOT = "not"
 BE = frozenset("is are am be been being".split())
 IGNORED = frozenset(
