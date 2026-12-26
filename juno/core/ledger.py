@@ -123,6 +123,7 @@ class Segment:
         self.pref_seen: list[Record] = []
         self.asks: dict[str, bool] = {}
         self.answers: dict[tuple[str, int], str] = {}
+        self.answer_t: dict[tuple[str, int], float] = {}
         self.quoted: dict[str, str] = {}  # what this process quoted from a source, by its id
         self.title: str | None = None
         self.last_msg = ""
@@ -317,6 +318,7 @@ class Segment:
             return
         key = (tid, int(rec.get("k", 0)))
         self.answers[key] = self.answers.get(key, "") + str(rec.get("text") or "")
+        self.answer_t[key] = time_of(rec)
 
     def quote_sources(self) -> list[tuple[str, str]]:
         answers = [
