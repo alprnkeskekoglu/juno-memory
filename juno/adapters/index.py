@@ -306,11 +306,17 @@ def apply_retirement(conn: sqlite3.Connection) -> retire.Resolution:
 
 
 def build_locked(
-    vault: str, db: str, t0: float, preset: str, keys_file: str | None = None
+    vault: str,
+    db: str,
+    t0: float,
+    preset: str,
+    keys_file: str | None = None,
+    said: bool = False,
 ) -> dict[str, Any]:
     conn = connect_build(db)
     keys_sig = keysio.signature(keys_file) if keys_file else "none"
-    keymap = keysio.load(keys_file) if keys_file else {}
+    keys_sig += "+said" if said else ""
+    keymap = keysio.load(keys_file, said) if keys_file else {}
     scanned = reindexed = deleted = errors = 0
     unreadable: list[str] = []
     changed = False
@@ -415,6 +421,7 @@ def build_index(
     preset: str = "none",
     keys_file: str | None = None,
     lock_seconds: float = LOCK_SECONDS,
+    said: bool = False,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     if not os.path.isdir(vault):
@@ -423,7 +430,7 @@ def build_index(
     old_umask = os.umask(0o077)
     try:
         with fs.locked(db + ".lock", lock_seconds):
-            result = build_locked(vault, db, t0, preset, keys_file)
+            result = build_locked(vault, db, t0, preset, keys_file, said)
     finally:
         os.umask(old_umask)
     if state_dir is not None:
@@ -466,4 +473,5 @@ def sync(cfg: config.Config, lock_seconds: float = LOCK_SECONDS) -> tuple[str, d
     db = db_path(cfg)
     preset = cfg.get_str("language", "preset")
     keys = keysio.keys_path(cfg.state)
-    return db, build_index(cfg.vault, db, cfg.state, preset, keys, lock_seconds)
+    said = keysio.said_counts(cfg)
+    return db, build_index(cfg.vault, db, cfg.state, preset, keys, lock_seconds, said)

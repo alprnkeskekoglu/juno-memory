@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
+from juno import config
 from juno.adapters import fs
 
 FILE = "keys.jsonl"
@@ -55,10 +56,17 @@ def said_of(value: object) -> dict[str, list[str]]:
     }
 
 
-def load(path: str) -> dict[str, list[str]]:
-    """What the index holds per passage: its facts and their keys in other languages."""
+def said_counts(cfg: config.Config) -> bool:
+    """Whether keys in another language are searched: only once the user gave the keys a weight.
+    They are short and many notes share them; recall matches on the facts without one."""
+    return ("keys", "weight") in cfg.explicit and cfg.get_float("keys", "weight") > 0
+
+
+def load(path: str, said: bool = False) -> dict[str, list[str]]:
+    """What the index holds per passage: its facts and, with `said` (`said_counts`), their keys in
+    other languages."""
     return {
-        h: row["facts"] + [k for keys in row.get("said", {}).values() for k in keys]
+        h: row["facts"] + [k for keys in row.get("said", {}).values() for k in keys if said]
         for h, row in load_rows(path).items()
     }
 
@@ -73,6 +81,7 @@ def row(
     dropped: int = 0,
     retried: bool = False,
     said: dict[str, list[str]] | None = None,
+    spoken: str = "",
 ) -> dict[str, Any]:
     out: dict[str, Any] = {
         "h": h,
@@ -90,6 +99,8 @@ def row(
         out["retried"] = True
     if said:
         out["said"] = said
+    if spoken:
+        out["spoken"] = spoken
     return out
 
 

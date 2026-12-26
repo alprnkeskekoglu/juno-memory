@@ -24,6 +24,9 @@ class Spoken(HookCase):
     def test_a_set_language_wins_and_multi_reads_the_prompts(self) -> None:
         for setting, preset, texts, want in (
             ("tr", "none", ["fix it"], "tr"),
+            ("tr", "none", ["fix the rounding of the refunds in the export"], ""),
+            ("auto", "tr", ["fix the rounding", "and run the tests for that"], ""),
+            ("auto", "tr", ["fix the rounding", "and run the tests", "bunu da düzelt"], "tr"),
             ("auto", "tr", [], "tr"),
             ("off", "tr", [], "tr"),
             ("auto", "multi", [], ""),
@@ -78,6 +81,17 @@ class CardKeys(CardCase):
         (stored,) = self.rows()
         self.assertEqual(stored["facts"], FACTS)
         self.assertNotIn("said", stored)
+
+    def test_an_english_conversation_gets_none_under_a_turkish_setting_either(self) -> None:
+        self.set_config('[language]\npreset = "tr"\nreply = "tr"\n')
+        self.assertEqual(self.cfg().get_str("language", "preset"), "tr")
+        self.dirty("please fix the rounding of the refunds and then run the tests for that")
+        self.run_card(with_extract(card(), {"keys": SAID}))
+        self.assertIn('- "keys": 2-5 strings', self.calls[0]["prompt"])
+        (stored,) = self.rows()
+        self.assertEqual((stored["facts"], stored["spoken"]), (FACTS, "en"))
+        self.assertNotIn("said", stored)
+        self.assertEqual(keysbackfill.status(self.cfg(), "tr")["unsaid"], 0)
 
     def test_plain_strings_still_store_the_facts_and_leave_the_rest_to_the_batch(self) -> None:
         self.dirty(TURKISH)
@@ -164,6 +178,35 @@ class BatchKeys(HookCase):
         self.assertEqual(self.rows()[0]["said"], {"tr": []})
         self.assertEqual(self.fill()["calls"], 0)
 
+    def test_an_unreadable_answer_is_paid_once_and_asked_again_only_on_request(self) -> None:
+        self.passages(2)
+        self.fill(lang="")
+
+        def garbage(cfg: config.Config, prompt: str, budget: float, **kw: Any) -> tuple[str, float]:
+            return "no json at all", 0.02
+
+        out = keysbackfill.backfill(self.cfg, None, 2.0, garbage, "tr")
+        self.assertEqual((out["said"], out["said_none"], out["calls"]), (0, 2, 1))
+        self.assertEqual(self.fill()["calls"], 0)
+        again = keysbackfill.backfill(self.cfg, None, 2.0, self.call, "tr", retry_said=True)
+        self.assertEqual((again["said"], again["calls"]), (2, 1))
+        again = keysbackfill.backfill(self.cfg, None, 2.0, self.call, "tr", retry_said=True)
+        self.assertEqual(again["calls"], 0)
+
+    def test_the_estimate_shows_the_calls_of_both_languages_and_the_cap(self) -> None:
+        self.passages(21)
+        out = self.sb.cli("keys", "backfill", "--dry-run")[1]
+        self.assertIn("21 of 21 passages pending in 2 calls", out)
+        self.assertIn("21 without Turkish keys in 2 more", out)
+        self.assertIn("stops at $2.00 for all of it (--max-usd)", out)
+        self.assertIn("only with [keys] weight set above 0", out)
+        data = json.loads(self.sb.cli("keys", "backfill", "--dry-run", "--json")[1])
+        self.assertEqual((data["batches"], data["language_batches"]), (4, 2))
+        self.set_config("[keys]\nweight = 1.0\n")
+        out = self.sb.cli("keys", "backfill", "--dry-run")[1]
+        self.assertIn("without Turkish keys", out)
+        self.assertNotIn("weight", out)
+
     def test_the_verb_takes_the_language_from_the_config_or_the_option(self) -> None:
         self.passages(1)
         self.fill(lang="")
@@ -179,6 +222,10 @@ class BatchKeys(HookCase):
         self.passages(1)
         self.fill()
         db, _ = index.sync(self.cfg)
+        # Not in the index before the user weighs the keys: recall matches on the facts anyway.
+        self.assertEqual(indexquery.search(db, "faturası", keys_weight=2.0, preset="tr"), [])
+        self.set_config("[keys]\nweight = 2.0\n")
+        db, _ = index.sync(config.load(dict(self.env)))
         found = indexquery.search(db, "faturası", keys_weight=2.0, preset="tr")
         self.assertEqual([h["relpath"] for h in found], ["notes/item00.md"])
         self.assertNotIn("faturas", found[0]["snippet"])
