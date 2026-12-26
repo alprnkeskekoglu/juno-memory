@@ -3,9 +3,11 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from juno.core import fold, procblock, trigshape, vaultfmt
+from juno.core import fold, pitfallfmt, procblock, trigshape, vaultfmt
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
+from juno.core.knowblock import SUMMARY_LINES as SUMMARY_LINES
+from juno.core.knowblock import knowledge_block as knowledge_block
 from juno.core.procblock import PROCEDURE_BLOCK_CHARS as PROCEDURE_BLOCK_CHARS
 from juno.core.procblock import STEP_RE as STEP_RE
 from juno.core.procblock import procedure_block as procedure_block
@@ -26,7 +28,6 @@ REPO_DIR = "repos"
 MAX_TRIGGERS = 20
 TRIGGER_CHARS = (2, 60)
 SCAN_CHARS = 20000
-SUMMARY_LINES = 2
 PATH_KEYS = ("file_path", "path", "notebook_path")
 PATTERN_KEYS = {"Glob": "pattern", "Grep": "glob"}
 PITFALL_LINE_CHARS = 800
@@ -166,18 +167,22 @@ def field_list(value: str | list[str] | None, preset: str) -> list[str]:
 
 
 def pitfall_line(line: str, preset: str = "none") -> dict[str, Any] | None:
-    parts = line[2:].rstrip().split(" · ")
-    if len(parts) != 4 or not parts[1].startswith("triggers:") or not parts[0].strip():
+    parts = pitfallfmt.parse(line)
+    if parts is None:
         return None
-    raw = parts[1][len("triggers:") :].strip()
-    triggers = [] if raw == "-" else split_triggers(raw, preset)
-    if raw != "-" and (not triggers or any(trigger_problem(t) for t in triggers)):
+    raw = parts.triggers
+    triggers = [] if raw == pitfallfmt.NO_TRIGGERS else split_triggers(raw, preset)
+    if raw != pitfallfmt.NO_TRIGGERS and (
+        not triggers or any(trigger_problem(t) for t in triggers)
+    ):
         return None
     return {
-        "text": parts[0].strip(),
+        "text": parts.text,
         "triggers": triggers[:MAX_TRIGGERS],
-        "date": parts[3].strip(),
-        "evidence": parts[2].strip(),
+        "date": parts.date,
+        "evidence": parts.evidence,
+        "guard": parts.guard,
+        "error": parts.error,
     }
 
 
@@ -200,7 +205,7 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
     for relpath, text in files:
         if relpath == PITFALLS_FILE:
             for found in pitfall_lines(text, preset):
-                if found["triggers"]:
+                if found["triggers"] or found["error"] or found["guard"]:
                     entries.append(
                         [
                             pitfall_name(found["text"], preset),
@@ -208,6 +213,8 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
                             found["triggers"],
                             found["text"],
                             found["evidence"],
+                            found["error"],
+                            found["guard"],
                         ]
                     )
             continue
@@ -242,7 +249,7 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
         found_name = KNOWLEDGE_RE.match(name)
         if triggers and found_name:
             entries.append([KNOWLEDGE_PREFIX + found_name.group(1), relpath, triggers])
-    return [e for e in entries if e[2]]
+    return [e for e in entries if e[2] or len(e) > 3]
 
 
 def pattern(trigger: str) -> re.Pattern[str]:
@@ -481,27 +488,6 @@ def topic_block(view: VaultView, name: str, relpath: str) -> str:
     return "\n".join([head] + ["- " + neutralize(t) for t in texts])
 
 
-def knowledge_block(view: VaultView, relpath: str) -> str:
-    text = view.read(relpath)
-    if view.hidden(relpath, text):
-        return ""
-    fields, body = vaultfmt.parse_frontmatter(text)
-    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
-    title = str(fields.get("title") or "").strip()
-    if not title:
-        title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), "")
-    title = title or relpath.rsplit("/", 1)[-1][:-3]
-    summary = fields.get("summary")
-    if isinstance(summary, str) and summary.strip():
-        picked = [summary]
-    else:
-        picked = [ln for ln in lines if not ln.startswith("#") and not ln.startswith("Links:")][
-            :SUMMARY_LINES
-        ]
-    head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
-    return "\n".join([head] + [neutralize(short(p)) for p in picked])
-
-
 def pitfall_block(view: VaultView, text: str) -> str:
     if view.hidden(PITFALLS_FILE):
         return ""
@@ -535,8 +521,12 @@ def render(
     again: frozenset[str] = frozenset(),
     review: frozenset[str] = frozenset(),
     skills: Mapping[str, str] | None = None,
+    found: Mapping[str, list[str]] | None = None,
+    marks: Mapping[str, Any] | None = None,
 ) -> str:
-    """`skills`: procedure slug -> the model-invocable skill that holds its current steps."""
+    """`skills`: procedure slug -> the model-invocable skill that holds its current steps.
+    `found`: item name -> the triggers that matched; `marks`: item name -> a suffix its text
+    carries (`adapters/itemgate`)."""
     rules: list[str] = []
     notes: list[str] = []
     pitfalls = 0
@@ -555,7 +545,9 @@ def render(
         elif len(hit) > 3:
             block = pitfall_block(view, hit[3])
         else:
-            block = knowledge_block(view, relpath)
+            block = knowledge_block(view, relpath, (found or {}).get(name, ()))
+        if block and (marks or {}).get(name):
+            block += f" ({(marks or {})[name]})"
         label = RULES_LABEL if is_topic else CONTEXT_LABEL
         extra = len(block) + 1 + (len(label) + 2 if not (rules if is_topic else notes) else 0)
         if not block or used + extra > budget:

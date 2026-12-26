@@ -8,7 +8,7 @@ their evidence quotes the same error message.
 import difflib
 import re
 
-from juno.core import fold, topics, writegate
+from juno.core import fold, pitfallfmt, topics, writegate
 
 WORD_RE = re.compile(r"[\w.=-]+")
 MIN_WORD = 4
@@ -47,10 +47,9 @@ def same_error(a: str, b: str, preset: str = "none") -> bool:
 def split(line: str) -> tuple[str, list[str], str] | None:
     """(text, triggers, evidence) of a pitfall line, or None when it is malformed."""
     found = topics.pitfall_line(line)
-    parts = line[2:].rstrip().split(" · ")
     if found is None:
         return None
-    return found["text"], found["triggers"], parts[2].rsplit("; segment ", 1)[0]
+    return found["text"], found["triggers"], found["evidence"].rsplit("; segment ", 1)[0]
 
 
 def matches(line: str, text: str, evidence: str, preset: str = "none") -> bool:
@@ -75,10 +74,13 @@ def merge(
     sid8: str,
     today: str,
     preset: str = "none",
+    guard: str = "",
+    error: str = "",
 ) -> str:
-    """Update `old` with a new sighting: longer text (and its evidence) wins, triggers unite."""
-    have = split(old)
-    if have is None:
+    """Update `old` with a new sighting: longer text (and its evidence) wins, triggers unite, and
+    the line keeps the guard and error pattern it has (the new ones fill an empty place)."""
+    have, kept = split(old), pitfallfmt.parse(old)
+    if have is None or kept is None:
         return old
     old_text, old_triggers, old_evidence = have
     keep_old = len(old_text.rstrip(".")) >= len(text.rstrip("."))
@@ -87,7 +89,16 @@ def merge(
     for trigger in [*old_triggers, *triggers]:
         seen.setdefault(fold.fold(trigger, preset), trigger)
     shown = ", ".join(list(seen.values())[: topics.MAX_TRIGGERS]) or "-"
-    row = f"- {chosen_text} · triggers: {shown} · {chosen_ev}; segment {sid8} · {today}"
+    row = pitfallfmt.render(
+        pitfallfmt.Fields(
+            chosen_text,
+            shown,
+            f"{chosen_ev}; segment {sid8}",
+            today,
+            kept.guard or guard,
+            kept.error or error,
+        )
+    )
     return row if len(row) <= topics.PITFALL_LINE_CHARS else old
 
 

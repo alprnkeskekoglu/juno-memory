@@ -63,6 +63,8 @@ class Matching(unittest.TestCase):
                 "triggers": ["aa", "bb"],
                 "date": "2026-01-01",
                 "evidence": "ev; segment x",
+                "guard": "",
+                "error": "",
             },
         )
         general = topics.pitfall_line("- general · triggers: - · ev · 2026-01-01")

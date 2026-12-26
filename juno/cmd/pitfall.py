@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate, triggervet
 from juno.cmd import gateio, write
-from juno.core import pitfalldup, topics, writegate
+from juno.core import pitfalldup, pitfallfmt, topics, writegate
 from juno.core.errors import FORMAT, Refused
 
 REL = "pitfalls.md"
@@ -29,7 +29,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     vetted = triggervet.vet(cfg, found) if found else triggervet.Vetted([])
     found = vetted.kept
     shown = ", ".join(found[: topics.MAX_TRIGGERS]) or "-"
-    line = f"- {text} · triggers: {shown} · {evidence}; segment {seg.seg8} · {write.today()}"
+    line = pitfallfmt.render(
+        pitfallfmt.Fields(text, shown, f"{evidence}; segment {seg.seg8}", write.today())
+    )
     with write.locked(cfg):
         current = gate.read(cfg, REL)
         rows = current.splitlines()

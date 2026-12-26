@@ -320,7 +320,8 @@ def pitfall_checks(text: str, preset: str) -> list[Check]:
         (
             "WARN",
             "pitfalls",
-            f"pitfalls.md:{n} is malformed (expected '- text · triggers: a, b · evidence · date')",
+            f"pitfalls.md:{n} is malformed (expected '- text · triggers: a, b · evidence · date', "
+            "with optional `guard: <regex>` and `error: <regex>` fields after the triggers)",
         )
         for n in bad
     ]

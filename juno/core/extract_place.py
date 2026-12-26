@@ -3,7 +3,16 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from juno.core import autolinks, fold, pitfalldup, privacy, threadscan, topics, vaultfmt
+from juno.core import (
+    autolinks,
+    fold,
+    pitfalldup,
+    pitfallfmt,
+    privacy,
+    threadscan,
+    topics,
+    vaultfmt,
+)
 from juno.core.extract import (
     FACTS_CONSIDERED,
     FACTS_PER_FILE,
@@ -257,7 +266,11 @@ def apply_pitfalls(
             continue
         trig = ", ".join(value["triggers"]) or "-"
         lines.append(
-            f"- {value['text']} · triggers: {trig} · {value['evidence']}; segment {sid8} · {today}"
+            pitfallfmt.render(
+                pitfallfmt.Fields(
+                    value["text"], trig, f"{value['evidence']}; segment {sid8}", today
+                )
+            )
         )
         known.add(key)
         written.append({"text": value["text"][:160], "triggers": value["triggers"]})

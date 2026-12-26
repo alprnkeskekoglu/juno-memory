@@ -5,12 +5,12 @@ from collections.abc import Collection
 from typing import Any
 
 from juno import config
-from juno.adapters import firesio, fs, ledgerio, procrunio, store
+from juno.adapters import firesio, fs, itemgate, ledgerio, procrunio, store
 from juno.adapters.vaultview import DiskVault
 from juno.core import sessionkey, skillfmt, topicgate, topics, trigshape, vaultfmt
 
 INDEX_FILE = "triggers.json"
-INDEX_VERSION = 3
+INDEX_VERSION = 4
 
 
 def preset_of(cfg: config.Config) -> str:
@@ -275,10 +275,12 @@ def for_text(
     haystack = topics.search_text(text, preset)
     views = topics.path_views(paths, preset)
     found = {h[0]: fired_by(h, haystack, views, execs) for h in hits}
+    hits = itemgate.screen(cfg, sid, agent, hits, found, hook)
     review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
     return topics.render(
         view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd), budget, 0, again,
         review or frozenset(), invocable_skills(cfg, view, hits, agent, review or frozenset()),
+        found, itemgate.marks(cfg, hits),
     )  # fmt: skip
 
 
