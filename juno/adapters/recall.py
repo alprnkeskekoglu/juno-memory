@@ -48,14 +48,14 @@ def block(cfg: config.Config, typed: str, budget: int) -> str:
     import sqlite3  # late: only a recall prompt pays for sqlite and the search module
 
     from juno.adapters import glossaryio, index, indexquery
-    from juno.core import userglossary
+    from juno.core import question, userglossary
 
     db = index.db_path(cfg)
     if not os.path.isfile(db):
         return ""
     query = typed.removeprefix("/juno").strip()[:400]
-    english = glossary.english_terms(query)
     preset = cfg.get_str("language", "preset")
+    english = glossary.english_terms(question.topic(query, preset))
     found = userglossary.expand(glossaryio.load(cfg), query, preset, english)
     query = " ".join([query, *english, *(t for terms in found.values() for t in terms)])
     try:

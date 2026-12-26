@@ -3,22 +3,25 @@ from collections.abc import Collection
 from typing import Any
 
 from juno.adapters import index
-from juno.core import glossary, trstem, userglossary
+from juno.core import fold, glossary, question, trstem, userglossary
 from juno.core import search as core
 
 OVERFETCH_MAX = 200
 MATCH = "passages MATCH ?"
 NOT_STUB = "passages.heading NOT LIKE ?"
 NO_KEYS = "{title heading body} : "
+TITLES = "{title heading} : "
 
 
 def glossary_wording(query: str, preset: str, english: dict[str, list[str]]) -> str:
     """The glossary's English words for a Turkish wording, as one more wording ("" when there
     are none beyond the words already typed). Each Turkish word and its added words go into
-    `english` (#93)."""
+    `english` (#93). Asking words are not translated: `neden` would add "why cause reason"."""
+    if fold.stem_preset(query, preset) != "tr":
+        return ""
     typed = {t.casefold() for t in core.query_tokens(query, preset)}
     terms: list[str] = []
-    for word, found in glossary.for_search(query, preset).items():
+    for word, found in glossary.for_search(question.topic(query, preset), "tr").items():
         added = [t for t in found if t not in typed]
         if added:
             english.setdefault(word, added)
@@ -57,6 +60,29 @@ def has_term(conn: sqlite3.Connection, term: str, where: list[str], params: list
         f"{core.STRIDE} WHERE {' AND '.join(where)} LIMIT 1"
     )
     return conn.execute(sql, [term, *params]).fetchone() is not None
+
+
+def asking_only(
+    conn: sqlite3.Connection, query: object, where: list[str], params: list[Any], preset: str
+) -> set[int]:
+    """Offsets of the words of a wording that only ask (`question.runs`), without those that are
+    part of a title: beside its topic word an asking word can be the name of a note."""
+    out: set[int] = set()
+    for run in question.runs(query, preset) if isinstance(query, str) else []:
+        words = [t.word for t in run.tokens]
+        kept: set[int] = set()
+        for side in (1, -1):
+            beside = run.right if side == 1 else run.left
+            if not beside.isalnum():
+                continue
+            for size in range(1, len(words) + 1):
+                part = [*words[-size:], beside] if side == 1 else [beside, *words[:size]]
+                if not has_term(conn, f'{TITLES}"{" ".join(part)}"', where, params):
+                    break
+                at = range(len(words) - size, len(words)) if side == 1 else range(size)
+                kept.update(at)
+        out |= {t.start for n, t in enumerate(run.tokens) if n not in kept}
+    return out
 
 
 def close_matches(
@@ -225,8 +251,7 @@ def search(
 ) -> list[dict[str, Any]]:
     """`drop`: folded words left out of the plain words of the query (recall's cue words and
     stopwords); never the words of a dotted name or a URL."""
-    terms = core.query_terms(query, preset, drop)
-    tokens = terms.words
+    terms = core.query_terms(query, preset)
     wanted = core.query_ticket_files(query) if ticket_files else []
     if not isinstance(limit, int) or limit <= 0 or not (terms.tokens or wanted):
         return []
@@ -237,6 +262,9 @@ def search(
         dclauses, dparams = day_filters(since, until, "passages")
         where = [MATCH, *filters[:2], NOT_STUB, *filters[2:], *dclauses]
         params: list[Any] = [core.STUB_LIKE, *fparams, *dparams]
+        asking = asking_only(conn, query, where, params, preset)
+        terms = core.query_terms(query, preset, drop, asking)
+        tokens = terms.words
         out = ticket_hits(conn, wanted, filters, fparams, preset, (since, until))
         seen = {h["relpath"] for h in out}
         ticket_keys = [h.pop("key") for h in out]
