@@ -121,7 +121,10 @@ def plan(rows: Sequence[Row], at: int, raw: str) -> str:
     if raw and left + 1 < len(later) and later[left + 1].get("verb") != "undo":
         # Its lines would go into another file of that name, under lines they never belonged to.
         raise Conflict("left the vault and was made anew since", first_id(later[left + 1]))
-    places = undotrace.Trace(rows).places(at, len(rows))
+    trace = undotrace.Trace(rows)
+    if parent := trace.parent(at, later, mdscan.rows(current)):
+        raise Conflict("belongs to lines that a later write took", first_id(parent))
+    places = trace.places(at, len(rows))
     again = later[0] if row.get("created") and later else None
     if stop := again or undotrace.blocker(mine, places, later):
         raise Conflict("has a later write on the same lines", first_id(stop))

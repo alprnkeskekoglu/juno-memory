@@ -10,7 +10,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from juno.core import writegate
+from juno.core import itemblock, writegate
+from juno.core.knowunits import BULLET_RE
 from juno.core.writegate import Hunk
 
 Row = Mapping[str, Any]
@@ -84,6 +85,20 @@ class Trace:
                     at += h.start - place.at
         return Place(at, hit)
 
+    def parent(self, row: int, later: Sequence[Row], now: Sequence[str]) -> Row | None:
+        """The later write that stands and took away what the lines of `row` belonged to: without
+        it "  but never on the replica" would come back under another bullet. `now`: the lines of
+        the file; a blank one may stand between the two."""
+        last = [now[p.at - 1 : p.at] == [""] for p in self.places(row, len(self.rows))]
+        for by in (self.index[x.get("id")] for x in later if x.get("verb") != "undo"):
+            for mine, place, gap in zip(self.hunks[row], self.places(row, by), last, strict=True):
+                first = next((x for x in mine.old if x.strip()), "")
+                for h in self.hunks[by] if first and not mine.new else []:
+                    inside = h.start < place.at <= h.start + len(h.old) + gap and not h.new
+                    if inside and governs(next((x for x in h.old if x.strip()), first), first):
+                        return self.rows[by]
+        return None
+
     def offset(self, row: int, n: int, undone: int, h: Hunk) -> int:
         """How many of the lines an undo puts back into this gap stood above our lines."""
         cut = next((k for k, x in enumerate(self.hunks[undone]) if x.old == h.new), None)
@@ -96,6 +111,12 @@ class Trace:
             gap = self.places(undone, row)[cut].at
             above = len(h.new) if gap <= mine.start else 0
         return min(max(above, 0), len(h.new))
+
+
+def governs(above: str, line: str) -> bool:
+    """Whether `line`, somewhere below `above`, can be a part of what that begins."""
+    bullet = BULLET_RE.match(above.strip()) and BULLET_RE.match(line.strip())
+    return itemblock.width(above) < itemblock.width(line) + (not bullet)
 
 
 def blocker(mine: Sequence[Hunk], places: Sequence[Place], later: Sequence[Row]) -> Row | None:
