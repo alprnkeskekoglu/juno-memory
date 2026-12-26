@@ -215,13 +215,22 @@ def set_field(text: str, name: str, value: str) -> str:
 
 
 def without_fields(text: str, *names: str) -> str:
-    """The text without the one-line front matter keys in `names`."""
+    """The text without the front matter keys in `names` and the list lines under them."""
     lines = text.splitlines()
     if not lines or lines[0].rstrip() != "---":
         return text
     end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), 0)
-    heads = tuple(name + ":" for name in names)
-    return join([x for i, x in enumerate(lines) if not (0 < i < end and x.startswith(heads))])
+    heads = tuple(name.casefold() + ":" for name in names)
+    out, gone = lines[:1], False
+    for line in lines[1:end]:
+        gone = line.casefold().startswith(heads) or (gone and under_key(line))
+        out += [] if gone else [line]
+    return join([*out, *lines[end:]]) if end else text
+
+
+def under_key(line: str) -> bool:
+    """A front matter line that belongs to the key above it."""
+    return line[:1] in (" ", "\t") or line.startswith("- ")
 
 
 def with_field(text: str, name: str, value: str) -> str:
@@ -238,7 +247,7 @@ def with_field(text: str, name: str, value: str) -> str:
     for i in range(1, end):
         if lines[i].startswith(name + ":"):
             stop = i + 1
-            while stop < end and (lines[stop][:1] in (" ", "\t") or lines[stop].startswith("- ")):
+            while stop < end and under_key(lines[stop]):
                 stop += 1
             lines[i:stop] = [f"{name}: {value}"]
             return join(lines)

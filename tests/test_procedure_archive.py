@@ -134,6 +134,51 @@ class CardRun(CardCase):
         self.assertIn("6. Report cost: `board.py usage <task>`", text)  # this run skipped it
         self.assertIn("- Compose reads the stored verdict", text)
 
+    OTHER_WAY = (
+        "Board review with the new CLI", "Run `reviewctl login`",
+        "Run `reviewctl next` and read the item", "Run `reviewctl submit <item>`",
+        "Confirm in the board that the card moved",
+    )  # fmt: skip
+
+    def test_a_covering_file_that_works_another_way_keeps_its_text(self) -> None:
+        self.archive("old-flow", LOOP, "obsolete", covered_by="b")
+        for extra in ({"pinned": "true"}, {}):
+            live = procflows.text(list(self.OTHER_WAY), when="A submission waits", **extra)
+            self.write("procedures/b.md", live)
+            result, status = self.propose(procflows.NEW_ONE)
+            self.assertEqual(status, "dropped:archived_copy")
+            row = {"slug": "new-flow", "archived": "old-flow", "reason": "obsolete"}
+            self.assertEqual(result["archived_copy"], {**row, "covered_by": "b"})
+            self.assertEqual(self.read("procedures/b.md"), live)
+
+    def test_it_gains_only_the_pitfalls_it_does_not_have(self) -> None:
+        self.archive("old-flow", LOOP, "obsolete", covered_by="b")
+        live = procflows.text(list(self.OTHER_WAY), pinned="true")
+        self.write("procedures/b.md", live)
+        lesson = "Compose reads the stored verdict"
+        result, status = self.propose(procflows.NEW_ONE, pitfalls=[lesson])
+        self.assertEqual((status, result["archived_covered"]["covered_by"]), ("ok", "b"))  # type: ignore[index]
+        text = self.read("procedures/b.md")
+        self.assertEqual(text, f"{live}\n## Pitfalls\n\n- {lesson}\n")
+        self.assertEqual(
+            self.propose(procflows.NEW_ONE, pitfalls=[lesson])[1], "dropped:archived_copy"
+        )
+        self.assertEqual(self.read("procedures/b.md"), text)
+        fields, body = vaultfmt.parse_frontmatter(text)
+        self.assertEqual(len(procpool.proc_of(fields, body).texts), len(self.OTHER_WAY))
+
+    def test_pitfalls_are_added_in_their_own_section(self) -> None:
+        body = "---\ntitle: x\n---\n\n## Steps\n\n1. a\n"
+        checks = "\n## Verification\n\n- c\n"
+        self.assertEqual(
+            procfmt.with_pitfalls(body + checks, ["p"]),
+            f"{body}\n## Pitfalls\n\n- p\n{checks}",
+        )
+        self.assertEqual(
+            procfmt.with_pitfalls(f"{body}\n## Pitfalls\n\n- p\n{checks}", ["q"]),
+            f"{body}\n## Pitfalls\n\n- p\n- q\n{checks}",
+        )
+
     def test_covered_by_something_that_is_not_live_falls_back_to_the_reason(self) -> None:
         self.archive("old-flow", LOOP, covered_by="acme:board")
         result, status = self.propose(procflows.NEW_ONE)
@@ -238,7 +283,7 @@ class Decide(unittest.TestCase):
              "Run `make c`"],
         )  # fmt: skip
         self.assertEqual(len(procarchive.merged(live, new, 4)), 4)
-        self.assertEqual(procarchive.merged(live, ["Run `npm x`"], 12), ["Run `npm x`"])
+        self.assertIsNone(procarchive.merged(live, ["Run `npm x`"], 12))
 
     def test_the_curator_calls_a_failing_one_other(self) -> None:
         self.assertEqual(procarchive.curator_reason("no use in 90 days"), "idle")
@@ -280,6 +325,41 @@ class Verbs(Base):
         self.assertEqual([self.fields(s)["archived_reason"] for s in "ab"], ["other", "other"])
         self.archive("a", "--covered-by", "acme:board")  # keeps the reason it has
         self.assertEqual(self.fields("a")["archived_reason"], "other")
+
+    def test_the_reason_printed_is_the_one_stored(self) -> None:
+        for had, want in (("idle", "copy"), ("other", "other"), ("obsolete", "obsolete")):
+            self.put(
+                "procedures/a.md", procflows.text(LOOP, status="archived", archived_reason=had)
+            )
+            self.assertIn(f"reason {want}:", self.archive("a"))
+            self.assertEqual(self.fields("a")["archived_reason"], want)
+
+    def test_fields_written_by_hand_are_read_and_removed_whole(self) -> None:
+        clean = procflows.text(LOOP, status="active")
+        for line in ("[b]", "\n  - b", "\n- b", "procedures/b.md", '"[[b]]"', "b"):
+            text = procflows.text(LOOP, status="archived").replace(
+                "---\n\n",
+                f"covered_by: {line}\narchived_reason: [other]\n---\n\n".replace(": \n", ":\n"),
+                1,
+            )
+            self.put("procedures/a.md", text)
+            got = procpool.archived(self.cfg)["a"]
+            self.assertEqual((got.covered_by, got.reason), ("b", "other"), line)
+            self.archive("a", "--covered-by", "acme:board")
+            self.assertEqual(procpool.archived(self.cfg)["a"].covered_by, "acme:board")
+            self.assertNotIn("- b", self.get("procedures/a.md"))
+            self.put("procedures/a.md", text)
+            self.ok("procedures", "restore", "a", "--evidence", QUOTE)
+            self.assertEqual(self.get("procedures/a.md"), clean)
+
+    def test_a_file_of_any_name_can_be_given_a_reason(self) -> None:
+        for slug in ("my_flow", "My flow"):
+            self.put(f"procedures/{slug}.md", procflows.text(LOOP, status="archived"))
+            self.assertEqual(procpool.unexplained(self.cfg), [slug])
+            self.archive(slug, "--reason", "copy")
+            self.assertEqual(procpool.unexplained(self.cfg), [])
+        for bad in ("../core", "gone", ""):
+            self.refused("procedures", "archive", bad, "--evidence", QUOTE)
 
     def test_cover_is_checked(self) -> None:
         self.put("procedures/a.md", procflows.text(LOOP))

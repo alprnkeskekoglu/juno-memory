@@ -23,6 +23,11 @@ from juno.core.errors import CONFLICT, FORMAT, MISSING, Refused
 FIELDS = {"pin": ("pinned", "true"), "unpin": ("pinned", "false")}
 FIELDS |= {"archive": ("status", "archived"), "restore": ("status", "active")}
 SKILL_RE = re.compile(r"^[A-Za-z0-9][\w.:-]{0,99}$")
+MEANS = {
+    "copy": "the session end will not write this flow again (`--reason other` lets it)",
+    "obsolete": "the session end will not write this flow again (`--reason other` lets it)",
+    "other": "the session end may write this flow again (`--reason copy` stops it)",
+}
 OUTCOMES = ("ok", "failed", "repaired", "unused")
 
 
@@ -129,15 +134,13 @@ def show(cfg: config.Config, args: argparse.Namespace) -> int:
 def change(cfg: config.Config, args: argparse.Namespace) -> int:
     seg = write.guard(cfg)
     evidence = gate.anchor(cfg, seg, args.evidence, user_only=True)
+    known = {slug for slug, _, _ in procpool.files(cfg)}
     texts: dict[str, str] = {}
     for slug in args.slug:
-        if not slug.replace("-", "").isalnum():
-            raise Refused("give a procedure slug: juno procedures list shows them", FORMAT)
+        if slug not in known:  # a file may have any name, one that is not there may not
+            raise Refused(f"no procedures/{slug[:80]}.md: juno procedures list shows them", MISSING)
         rel = f"procedures/{slug}.md"
-        text = store.read_text(gate.vault_file(cfg, rel))
-        if not text:
-            raise Refused(f"{rel} does not exist", MISSING)
-        texts[rel] = text
+        texts[rel] = store.read_text(gate.vault_file(cfg, rel))
     archiving = args.action == "archive"
     fields = archive_fields(cfg, args) if archiving else {}
     name, value = FIELDS[args.action]
@@ -146,15 +149,15 @@ def change(cfg: config.Config, args: argparse.Namespace) -> int:
         if args.action == "restore":
             new = writegate.without_fields(new, procfmt.REASON, procfmt.COVERED_BY)
         for key, given in reasons(text, fields).items() if archiving else ():
-            new = writegate.set_field(new, key, given)
+            new = writegate.with_field(new, key, given)
         with write.locked(cfg):
             res = gate.commit(cfg, seg, "procedure", rel, new, evidence)
         gateio.report(res, f"{args.action}: ")
         if args.action == "restore":  # a fresh signal: not archived again tomorrow
             proccurator.touch(cfg, args.slug[0])
-    if archiving and "" in fields.values():
-        print("Juno: reason copy: the session end will not write this flow again "
-              "(`--reason other` lets it)")  # fmt: skip
+        if archiving and not args.reason:
+            reason = procfmt.archived_reason(vaultfmt.parse_frontmatter(new)[0])
+            print(f"Juno: reason {reason}: {MEANS[reason]}")
     return 0
 
 
@@ -176,9 +179,11 @@ def archive_fields(cfg: config.Config, args: argparse.Namespace) -> dict[str, st
 
 
 def reasons(text: str, fields: dict[str, str]) -> dict[str, str]:
-    """`copy` when no reason is given, but never over the one an archived file already has."""
+    """`copy` when no reason is given, but never over one the user gave an archived file. `idle` is
+    the curator's own guess, and a user who archives the file knows better."""
     had = vaultfmt.parse_frontmatter(text)[0]
-    kept = vaultfmt.is_archived(had) and bool(had.get(procfmt.REASON))
+    said = procfmt.one_name(had.get(procfmt.REASON)).casefold()
+    kept = vaultfmt.is_archived(had) and said in procfmt.CHOSEN_REASONS
     given = fields[procfmt.REASON] or ("" if kept else "copy")
     return {k: v for k, v in {**fields, procfmt.REASON: given}.items() if v}
 
