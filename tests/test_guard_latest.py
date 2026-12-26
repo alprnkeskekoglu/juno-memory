@@ -13,8 +13,11 @@ class Latest(ReplayCase, GuardCase):
     def setUp(self) -> None:
         super().setUp()
         self.log(*self.failed(6))
-        self.id = self.name.removeprefix("pitfall-")
-        self.yes, self.no = f"{self.id} \u00b7 Accept the guard", f"{self.id} \u00b7 Not now"
+        self.guard_id = self.name.removeprefix("pitfall-")
+        self.yes, self.no = (
+            f"{self.guard_id} \u00b7 Accept the guard",
+            f"{self.guard_id} \u00b7 Not now",
+        )
         self.count = 0
 
     def types(self, text: str) -> None:
@@ -65,10 +68,10 @@ class Latest(ReplayCase, GuardCase):
         self.assertFalse(self.accepted())
 
     def test_an_answer_that_is_only_a_paste(self) -> None:
-        self.types(f"accept {self.id}")
+        self.types(f"accept {self.guard_id}")
         self.asks({"Push too?": "[Pasted text #1 +3 lines]"})
         self.assertTrue(self.accepted())
-        self.types(f"accept {self.id}")
+        self.types(f"accept {self.guard_id}")
         self.asks({"Enable?": "[Pasted text #1 +3 lines]"})
         self.assertFalse(self.accepted())
 
@@ -90,28 +93,28 @@ class Latest(ReplayCase, GuardCase):
         self.assertFalse(self.accepted())
 
     def test_a_prompt_with_a_paste(self) -> None:
-        self.types(f"accept {self.id}")
+        self.types(f"accept {self.guard_id}")
         self.assertTrue(self.accepted())
         for more in (
             "```\nonly if the tests pass\n```", "[Pasted text #1 +3 lines]", "ERROR: not this one",
             "<pasted_content id=1>no</pasted_content>",
         ):  # fmt: skip
-            self.types(f"accept {self.id}\n{more}")
+            self.types(f"accept {self.guard_id}\n{more}")
             self.assertFalse(self.accepted(), more)
 
     def test_a_command_typed_since(self) -> None:
-        self.types(f"accept {self.id}")
+        self.types(f"accept {self.guard_id}")
         self.types("/compact")
         self.assertFalse(self.accepted())
-        self.types(f"accept {self.id}")
+        self.types(f"accept {self.guard_id}")
         self.types("<command-name>/deploy</command-name>")
         self.assertFalse(self.accepted())
-        self.types(f"accept {self.id}")
+        self.types(f"accept {self.guard_id}")
         self.types("<task-notification>done</task-notification>")  # nobody typed it
         self.assertTrue(self.accepted())
 
     def test_off_counts_for_a_guard_that_was_never_active(self) -> None:
-        self.types(f"accept {self.id}")
+        self.types(f"accept {self.guard_id}")
         self.assertEqual(self.juno("guard", "off", self.name)[0], 0)
         self.assertFalse(self.accepted())
         self.assertEqual(guardio.load(self.cfg)[self.name]["status"], "off")
