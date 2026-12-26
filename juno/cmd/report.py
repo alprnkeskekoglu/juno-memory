@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import armsio, overflowio, proccandio, reportio, store
+from juno.adapters import armsio, evidenceio, judgeio, overflowio, proccandio, reportio, store
 from juno.cmd import arm, decay
 from juno.core import isoweek, report, reportfmt
 from juno.core.errors import Refused
@@ -37,6 +37,7 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         label = isoweek.last_week(now) if args.week == "last" else args.week
         isoweek.bounds(label)
         with reportio.locked(cfg):
+            mute_pass(cfg, now)
             skipped: list[str] = []
             files = decay.scan(cfg, skipped)
             raw = reportio.collect(cfg, label, now, described_arms(cfg), files, skipped)
@@ -60,6 +61,19 @@ def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
                 "see `juno rule pending`"
             )
     return 0
+
+
+def mute_pass(cfg: config.Config, now: float) -> None:
+    """The weekly run mutes what sessions did not use, when the user turned that on (#125), and
+    drops the excerpts of lines that left the vault long ago (#129)."""
+    try:
+        judgeio.weekly(cfg, now)
+    except Exception as exc:
+        store.log_error(cfg, "report.judge", exc)
+    try:
+        evidenceio.prune(cfg, now)
+    except Exception as exc:
+        store.log_error(cfg, "report.evidence", exc)
 
 
 def propose_overflow(cfg: config.Config, now: float) -> int:

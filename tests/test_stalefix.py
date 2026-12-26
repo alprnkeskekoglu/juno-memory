@@ -7,10 +7,11 @@ import unittest
 from typing import Any
 
 from juno import config
-from juno.adapters import checks, ledgerio, noticeack
+from juno.adapters import checks, judgeio, ledgerio, noticeack
 from juno.adapters import stalerun as runs
 from juno.cmd import stalefix as cmd
 from juno.cmd import write
+from juno.core import judge
 from juno.core import stalefix as core
 from juno.core.errors import Refused
 from tests.support.stalefix import (
@@ -275,6 +276,21 @@ class Selection(StaleCase):
         self.assertEqual(reasons["knowledge/plain.md"], "no code anchor")
         self.assertEqual(reasons["projects/priv.md"], "private")
         self.assertEqual(calls.prompts, [])
+
+    def test_a_file_a_session_contradicted_is_checked_first_although_it_is_fresh(self) -> None:
+        text = knowledge_text(verified=0).replace("---\n", "---\ntriggers: zebra push\n", 1)
+        self.put("knowledge/hot.md", text)
+        cfg = self.cfg()
+        name = "knowledge-hot"
+        reasons = {s["file"] for s in self.run_job([], cmd.Options(dry=True))[0].row["skipped"]}
+        self.assertIn("knowledge/hot.md", reasons)
+        item = judgeio.items(cfg, [name])[name]
+        judgeio.record(cfg, "s1", [item], {name: judge.CONTRADICTED}, 1.0)
+        _, calls = self.run_job([], cmd.Options(dry=True))
+        self.assertIn("knowledge/hot.md", calls.prompts[0])
+        self.assertEqual(judgeio.contradicted_files(cfg), {"knowledge/hot.md"})
+        self.run_job([])
+        self.assertEqual(judgeio.contradicted_files(cfg), set())
 
     def test_repo_missing_and_limit(self) -> None:
         self.put(

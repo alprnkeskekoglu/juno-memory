@@ -10,8 +10,10 @@ from juno.adapters import (
     asklog,
     cardjob,
     evalio,
+    evidenceio,
     fs,
     healthio,
+    judgeview,
     keysbackfill,
     ledgerio,
     prefsio,
@@ -22,7 +24,7 @@ from juno.adapters import (
     usageio,
     writelog,
 )
-from juno.core import decay, fold, isoweek, prefs, report, shadow, topics
+from juno.core import decay, effectmetrics, fold, isoweek, prefs, report, shadow, topics
 from juno.core import eval as evalcore
 
 REPORTS_DIR = "_generated/reports"
@@ -125,6 +127,7 @@ def arm_view(
                 "status": row.get("status"),
                 "n": outcome.get("n") if isinstance(outcome.get("n"), dict) else None,
                 "min_n": row.get("min_n"),
+                "detail": effectmetrics.lines(outcome, row.get("min_n")),
                 "max_days": row.get("max_days"),
                 "days": int((now - row["started"]) // report.DAY)
                 if running and row.get("started")
@@ -162,6 +165,25 @@ def keys_status(cfg: config.Config) -> dict[str, Any] | None:
         return keysbackfill.status(cfg)
     except OSError:
         return None
+
+
+def judge_view(cfg: config.Config, start: float, end: float) -> dict[str, Any] | None:
+    try:
+        return judgeview.overview(cfg, start, end, inside(cardjob.read_runs(cfg), "t", start, end))
+    except Exception as exc:
+        store.log_error(cfg, "report.judge", exc)
+        return None
+
+
+def doubt_view(cfg: config.Config, now: float) -> dict[str, int] | None:
+    """Doubtful lines (#129), and how often their evidence was opened after an injection."""
+    try:
+        lines = sum(bool(d.get("reasons")) for d in evidenceio.doubts(cfg).values())
+        checked, shown = evidenceio.rate(cfg, now)
+    except Exception as exc:
+        store.log_error(cfg, "report.evidence", exc)
+        return None
+    return {"lines": lines, "checked": checked, "shown": shown} if lines or shown else None
 
 
 def collect(
@@ -208,6 +230,8 @@ def collect(
         "recall": recall,
         "paired": paired,
         "arms": arm_view(cfg, arm_rows, now, start, end),
+        "judge": judge_view(cfg, start, end),
+        "doubts": doubt_view(cfg, now),
         "keys": keys_status(cfg),
         "decay": decay.report(
             decay_files, usageio.read_rows(cfg.state), now, cfg.get_int("decay", "window_days")

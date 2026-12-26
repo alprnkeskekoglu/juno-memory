@@ -39,6 +39,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="archive notes/*.md files that have a frontmatter and no body line",
     )
     parser.add_argument(
+        "--empty",
+        action="store_true",
+        help="archive knowledge and topic or repo rule files that have no content line",
+    )
+    parser.add_argument(
         "--decisions",
         action="store_true",
         help="move decisions/<x>.md into the profile or ticket file that owns it",
@@ -187,6 +192,7 @@ def run(
         say(f"Juno: this Juno knows schemas up to {migrate.CODE_SCHEMA_VERSION}")
         return 2
     cfg = config.load(env)
+    previews = migratesteps.previews_for(cfg) if steps is None else {}
     steps = migratesteps.steps_for(cfg) if steps is None else steps
     if getattr(args, "style", False):
         return init.migrate_output_style(cfg, common.settings_path(args, cfg), args.dry_run)
@@ -203,6 +209,8 @@ def run(
         return migratedecisions.move_decisions(cfg, args.dry_run)
     if getattr(args, "notes", False):
         return migratenotes.archive_bodyless(cfg, args.dry_run)
+    if getattr(args, "empty", False):
+        return migratenotes.archive_empty(cfg, args.dry_run)
     current = vault.schema_version(cfg.vault)
     if current is None:
         say("Juno: juno-brain.toml has no schema_version")
@@ -222,6 +230,8 @@ def run(
     for version in wanted:
         say(f"migrate: schema {version} -> {version + 1}" + (" (dry run)" if args.dry_run else ""))
         if args.dry_run:
+            for line in previews[version](cfg.vault) if version in previews else []:
+                say(f"migrate: {line}")
             continue
         stamp = time.strftime("%Y%m%dT%H%M%S")
         backup = os.path.join(cfg.state, "backups", f"migrate-{stamp}-v{version}")

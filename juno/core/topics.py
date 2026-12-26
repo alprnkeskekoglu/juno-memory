@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from juno.core import fold, pitfallfmt, procblock, trigshape, vaultfmt
+from juno.core import fold, linekey, pitfallfmt, procblock, trigshape, vaultfmt
 from juno.core.bashview import bash_parts
 from juno.core.inject import CONTEXT_LABEL, RULES_LABEL, neutralize
 from juno.core.knowblock import SUMMARY_LINES as SUMMARY_LINES
@@ -13,6 +13,7 @@ from juno.core.procblock import STEP_RE as STEP_RE
 from juno.core.procblock import procedure_block as procedure_block
 from juno.core.procblock import short as short
 from juno.core.procfmt import procedure_text as procedure_text
+from juno.core.trigshape import pattern as pattern
 from juno.core.view import VaultView
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
@@ -59,7 +60,6 @@ GENERIC_TRIGGERS = frozenset(
 )
 
 Entry = list[Any]
-_patterns: dict[str, re.Pattern[str]] = {}
 
 
 def topic_slug(name: str) -> str | None:
@@ -250,15 +250,6 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
         if triggers and found_name:
             entries.append([KNOWLEDGE_PREFIX + found_name.group(1), relpath, triggers])
     return [e for e in entries if e[2] or len(e) > 3]
-
-
-def pattern(trigger: str) -> re.Pattern[str]:
-    compiled = _patterns.get(trigger)
-    if compiled is None:
-        left = r"(?<![^\W_])" if trigger[0].isalnum() else ""
-        right = r"(?![^\W_])" if trigger[-1].isalnum() else ""
-        compiled = _patterns[trigger] = re.compile(left + re.escape(trigger) + right)
-    return compiled
 
 
 def search_text(text: str, preset: str = "none") -> str:
@@ -494,7 +485,10 @@ def pitfall_block(view: VaultView, text: str) -> str:
     return f"[Pitfall · {PITFALLS_FILE}] {neutralize(text)}"
 
 
-def general_block(view: VaultView, preset: str = "none") -> str:
+def general_block(
+    view: VaultView, preset: str = "none", marks: Mapping[str, str] | None = None
+) -> str:
+    """`marks`: line key (`core/linekey`) -> the suffix of a doubtful line."""
     text = view.read(PITFALLS_FILE)
     if not text or view.hidden(PITFALLS_FILE, text):
         return ""
@@ -504,7 +498,8 @@ def general_block(view: VaultView, preset: str = "none") -> str:
     lines: list[str] = []
     used = len(CONTEXT_LABEL) + len(head) + 3
     for _, f in ranked[:GENERAL_LINES]:
-        line = "- " + neutralize(f["text"])
+        mark = marks.get(linekey.key(f["text"])) if marks else ""
+        line = "- " + neutralize(f["text"]) + (f" ({mark})" if mark else "")
         if used + len(line) + 1 > GENERAL_CHARS:
             break
         lines.append(line)
@@ -526,7 +521,7 @@ def render(
 ) -> str:
     """`skills`: procedure slug -> the model-invocable skill that holds its current steps.
     `found`: item name -> the triggers that matched; `marks`: item name -> a suffix its text
-    carries (`adapters/itemgate`)."""
+    carries, or line key -> suffix for a knowledge file (`adapters/itemgate`)."""
     rules: list[str] = []
     notes: list[str] = []
     pitfalls = 0
@@ -545,8 +540,10 @@ def render(
         elif len(hit) > 3:
             block = pitfall_block(view, hit[3])
         else:
-            block = knowledge_block(view, relpath, (found or {}).get(name, ()))
-        if block and (marks or {}).get(name):
+            fired = (found or {}).get(name, ())
+            doubts = (marks or {}).get(name)
+            block = knowledge_block(view, relpath, fired, doubts, budget=budget - used)
+        if block and len(hit) > 3 and (marks or {}).get(name):
             block += f" ({(marks or {})[name]})"
         label = RULES_LABEL if is_topic else CONTEXT_LABEL
         extra = len(block) + 1 + (len(label) + 2 if not (rules if is_topic else notes) else 0)

@@ -313,10 +313,17 @@ class Overflow(Case):
         from juno.adapters import overflowio
         from tests.test_gotchas_fit import profile
 
+        with open(self.sb.config, encoding="utf-8") as handle:
+            self.config = handle.read()
+        self.switch("overflow_apply = true")
         self.write(self.REL, profile())
         self.before = self.read(self.REL)
         self.assertEqual(overflowio.propose(self.cfg(), "session-end"), 1)
         [self.item] = queues.pending(self.cfg(), queues.RULES)
+
+    def switch(self, keys: str) -> None:
+        with open(self.sb.config, "w", encoding="utf-8") as handle:
+            handle.write(f"{self.config}\n[autonomy]\n{keys}\n")
 
     def files(self) -> list[str]:
         return [str(g["file"]) for g in self.item["groups"]]
@@ -359,10 +366,17 @@ class Overflow(Case):
         self.assertEqual(self.writes(), [])
 
     def test_without_the_kind_the_move_waits_for_the_user(self) -> None:
-        self.set_config('[autonomy]\nkinds = ["triggers"]\n')
+        self.switch('overflow_apply = true\nkinds = ["triggers"]')
         self.assertNotIn("Juno settled", self.start())
         self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "pending"})
         self.assertEqual(self.read(self.REL), self.before)
+
+    def test_by_default_the_plan_waits_until_the_user_turns_the_moves_on(self) -> None:
+        self.switch("")
+        self.assertNotIn("Juno settled", self.start())
+        self.assertEqual(self.statuses(queues.RULES), {self.item["id"]: "pending"})
+        self.assertEqual(self.read(self.REL), self.before)
+        self.assertEqual(self.writes(), [])
 
 
 class Imports(Case):

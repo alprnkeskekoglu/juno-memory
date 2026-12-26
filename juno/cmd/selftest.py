@@ -18,7 +18,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     add = sub.add_parser("add", help="save a question and the vault file that should answer it")
     add.add_argument("question")
     where = add.add_mutually_exclusive_group(required=True)
-    where.add_argument("--expect", metavar="PATH", help="vault-relative path of the right note")
+    where.add_argument(
+        "--expect",
+        metavar="PATH",
+        action="append",
+        help="vault-relative path of the right note; repeat it when several notes are right",
+    )
     where.add_argument(
         "--control", action="store_true", help="a question the search should answer with nothing"
     )
@@ -49,6 +54,10 @@ def guard(cfg: config.Config) -> None:
             raise Refused("[nosave] or private is set in this segment", SESSION)
 
 
+def now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+
+
 def emit(args: argparse.Namespace, data: Any, text: str) -> None:
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
@@ -57,7 +66,11 @@ def emit(args: argparse.Namespace, data: Any, text: str) -> None:
 
 
 def describe(row: Mapping[str, Any]) -> str:
-    target = "control (expects no result)" if row["control"] else f"-> {row['expect']}"
+    target = (
+        "control (expects no result)"
+        if row["control"]
+        else f"-> {', '.join(core.expected(row)) or '-'}"
+    )
     extra = f' [sentence: "{row["sentence"]}"]' if row.get("sentence") else ""
     return f"{row['id']}  {row['question']}  {target}{extra}"
 
@@ -71,13 +84,14 @@ def add(cfg: config.Config, args: argparse.Namespace) -> int:
             if args.sentence is not None
             else None
         )
-        expect = None
+        expect: list[str] = []
         if args.control:
             if sentence:
                 raise core.Invalid("--sentence does not go with --control")
         else:
-            expect = core.expect_syntax(args.expect, cfg.vault)
-            selftestio.vault_file(cfg, expect)
+            expect = [core.expect_syntax(raw, cfg.vault) for raw in args.expect]
+            for rel in expect:
+                selftestio.vault_file(cfg, rel)
     except core.Invalid as error:
         raise Refused(str(error), FORMAT) from None
     question = gate.scan_text(cfg, question, "question")
@@ -88,8 +102,7 @@ def add(cfg: config.Config, args: argparse.Namespace) -> int:
             state = selftestio.load(cfg)
             if len(state["questions"]) >= core.MAX_QUESTIONS:
                 raise Refused(f"already {core.MAX_QUESTIONS} questions; remove some first", CAP)
-            when = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
-            row = core.new_row(f"q{state['next']}", question, expect, sentence, when)
+            row = core.new_row(f"q{state['next']}", question, expect, sentence, now())
             state["next"] += 1
             state["questions"].append(row)
             selftestio.save(cfg, state)
@@ -124,7 +137,38 @@ def remove(cfg: config.Config, args: argparse.Namespace) -> int:
 def mark(res: Mapping[str, Any]) -> str:
     if res["control"]:
         return "PASS" if res["passed"] else "FAIL"
-    return f"#{res['rank']}" if res["rank"] else "miss"
+    if res["invalid"]:
+        return "invalid"
+    return place(res["rank"])
+
+
+def place(rank: int | None) -> str:
+    return f"#{rank}" if rank else "miss"
+
+
+def last_run_lines(last: Mapping[str, Any]) -> list[str]:
+    """What changed for the worse since the last run, and what was not compared and why."""
+    lines = []
+    since = f"since the last run ({last['at']})"
+    if last["reason"]:
+        lines.append(f"not compared: {last['reason']}")
+    elif last["regressed"]:
+        lines.append(f"regressed {since}:")
+        for item in last["regressed"]:
+            change = (
+                "PASS -> FAIL"
+                if item["control"]
+                else f"{place(item['rank_before'])} -> {place(item['rank_after'])}"
+            )
+            lines.append(f"  {item['id']}  {change}  {item['question']}")
+    elif last["compared"]:
+        lines.append(f"no regression {since}, {last['compared']} compared")
+    if last["not_compared"]:
+        skipped = ", ".join(f"{q['id']} ({q['why']})" for q in last["not_compared"])
+        lines.append(f"not compared: {skipped}")
+    if not last["stored"]:
+        lines.append(f"this run was not stored: {last['store_error']}")
+    return lines
 
 
 def run_text(report: Mapping[str, Any]) -> str:
@@ -132,7 +176,8 @@ def run_text(report: Mapping[str, Any]) -> str:
     for res in report["results"]:
         extra = f"  sentence: {res['sentence']}" if res["sentence"] else ""
         kind = " (control)" if res["control"] else ""
-        lines.append(f"{res['id']:<5} {mark(res):<5} {res['question']}{kind}{extra}")
+        gone = f"  gone: {', '.join(res['gone'])}" if res["gone"] else ""
+        lines.append(f"{res['id']:<5} {mark(res):<5} {res['question']}{kind}{extra}{gone}")
     s = report["summary"]
     if s["questions"]:
         lines.append(
@@ -140,6 +185,8 @@ def run_text(report: Mapping[str, Any]) -> str:
             f"{s['hit_at_k']}/{s['questions']}  "
             f"(Wilson lower bound {s['wilson_lower_hit_at_k']:.2f})"
         )
+    if s["invalid"]:
+        lines.append(f"invalid: {s['invalid']}, not counted (no expected file is left)")
     if s["sentences"]:
         lines.append(
             f"sentences: found {s['sentence_found']}, cut by budget {s['sentence_cut_by_budget']}, "
@@ -147,7 +194,28 @@ def run_text(report: Mapping[str, Any]) -> str:
         )
     if s["controls"]:
         lines.append(f"controls: passed {s['controls_passed']}/{s['controls']}")
+    if report["last_run"]:
+        lines += last_run_lines(report["last_run"])
     return "\n".join(lines) or "no questions"
+
+
+def against_last(
+    cfg: config.Config,
+    rows: list[dict[str, Any]],
+    results: list[dict[str, Any]],
+    limit: int,
+) -> dict[str, Any]:
+    """The comparison with the stored last run, then this run stored in its place. A subagent and
+    a `[nosave]` or private segment compare but store nothing; a failed save never fails the run."""
+    prints = {row["id"]: core.fingerprint(row) for row in rows}
+    found = core.compare(results, prints, limit, selftestio.load_last(cfg))
+    problem = None
+    try:
+        guard(cfg)
+        selftestio.save_last(cfg, core.last_run(results, prints, limit, now()))
+    except (Refused, OSError) as error:
+        problem = str(error)
+    return {**found, "stored": problem is None, "store_error": problem}
 
 
 def run_all(cfg: config.Config, args: argparse.Namespace) -> int:
@@ -166,12 +234,14 @@ def run_all(cfg: config.Config, args: argparse.Namespace) -> int:
             raise Refused("the index is busy; retry in a moment", BUSY) from None
         for row in rows:
             hits = selftestio.search(cfg, db, row["question"], args.limit)
-            results.append(core.score(row, hits, args.budget))
+            gone = selftestio.gone_files(cfg, core.expected(row))
+            results.append(core.score(row, hits, limit=args.limit, budget=args.budget, gone=gone))
     report = {
         "limit": args.limit,
         "budget": args.budget,
         "results": results,
         "summary": core.summarize(results),
+        "last_run": against_last(cfg, rows, results, args.limit) if rows else None,
     }
     emit(args, report, run_text(report))
     return 0

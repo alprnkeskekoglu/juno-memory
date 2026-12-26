@@ -1,4 +1,6 @@
-"""The rule lines `juno rule change` replaced and `juno rule remove` dropped (upstream #1182).
+"""The rule lines `juno rule change` replaced and `juno rule remove` dropped (upstream #1182),
+the topic trigger lists `juno rule triggers --set` replaced (#123), and the triggers of rule files
+that left with their last rule (#124).
 
 They go to one file, `archive/rules/history.md`. An `archive/` file is never injected
 (`vaultfmt.NEVER_INJECTED_KINDS`), is not a rule file to `juno rule list`, the packs or doctor,
@@ -19,6 +21,17 @@ def line(day: str, what: str, relpath: str, index: int, wid: str, old: str) -> s
     return (
         f"- {day} · {what} rule {index} of {relpath} · write {wid} · was: {old.removeprefix('- ')}"
     )
+
+
+def triggers_line(day: str, relpath: str, wid: str, old: list[str]) -> str:
+    """The trigger list `juno rule triggers --set` replaced (#123)."""
+    return f"- {day} · set triggers of {relpath} · write {wid} · was: {', '.join(old) or 'none'}"
+
+
+def file_line(day: str, relpath: str, wid: str, triggers: list[str]) -> str:
+    """A rule file that left the vault with its last rule (#124), and the triggers it had."""
+    by = f"write {wid} · " if wid else ""
+    return f"- {day} · removed file {relpath} · {by}triggers: {', '.join(triggers) or 'none'}"
 
 
 def appended(text: str, entry: str) -> str:

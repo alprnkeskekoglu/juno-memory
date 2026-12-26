@@ -3,10 +3,10 @@ import os
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate, git, writelog
+from juno.adapters import forgotten, fs, gate, git, judgeio, writelog
 from juno.cmd import gateio, write
-from juno.core import writegate
-from juno.core.errors import CONFLICT, FORMAT, MISSING, USAGE, Refused
+from juno.core import judge, writegate
+from juno.core.errors import BUSY, CONFLICT, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
 
 Record = dict[str, object]
@@ -42,6 +42,10 @@ def net_effects(after: list[Record], rel: str) -> list[Record]:
 
 def plan(cfg: config.Config, records: list[Record], rec: Record) -> tuple[str, str]:
     wid, rel = str(rec["id"]), str(rec["file"])
+    raw = fs.read_bytes(gate.vault_file(cfg, rel))
+    deleted = rec.get("after") == fs.sha256(b"")
+    if deleted and raw:
+        raise refuse(cfg, wid, f"{rel} was written again since; the old text would overwrite it")
     mine = writegate.decode(rec.get("hunks"))
     later = [
         writegate.decode(r.get("hunks"))
@@ -52,6 +56,8 @@ def plan(cfg: config.Config, records: list[Record], rec: Record) -> tuple[str, s
     new = writegate.revert(gate.read(cfg, rel), mine)
     if new is None:
         raise refuse(cfg, wid, f"{rel} no longer holds the written lines")
+    if isinstance(rec.get("before"), str) and fs.sha256(raw or b"") == rec.get("after"):
+        new = str(rec["before"])  # nothing changed since: the exact bytes, not only the lines
     return rel, new
 
 
@@ -68,7 +74,7 @@ def revert(cfg: config.Config, seg: Segment, records: list[Record], found: Recor
             new,
             f"undo {wid}",
             extra={"of": rec["id"]},
-            delete=bool(rec.get("created")) and not new,
+            delete=(bool(rec.get("created")) and not new) or forgotten.header_only(rel, new),
         )
         for rec, (rel, new) in zip(group, plans, strict=True)
     ]
@@ -87,7 +93,21 @@ def run_ids(records: list[Record], rid: str) -> list[str]:
     ]
 
 
+def undo_mutes(cfg: config.Config, rid: str) -> int:
+    """A mute run changed Juno's state, not the vault, so it has no writes to revert."""
+    try:
+        back = judgeio.restore(cfg, rid)
+    except TimeoutError:
+        raise Refused("the judge's state is locked; retry in a moment", BUSY) from None
+    if not back:
+        raise Refused(f"no muted items in run {rid}", MISSING)
+    print(f"Juno: run {rid}: {back} muted items are shown again")
+    return 0
+
+
 def undo_run(cfg: config.Config, args: argparse.Namespace, seg: Segment, rid: str) -> int:
+    if rid.startswith(judge.RUN_PREFIX):
+        return undo_mutes(cfg, rid)
     with write.locked(cfg):
         ids = run_ids(writelog.read(cfg), rid)
         if not ids:

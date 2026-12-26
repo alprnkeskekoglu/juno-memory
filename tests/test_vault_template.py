@@ -65,7 +65,7 @@ class Skeleton(unittest.TestCase):
     def test_schema_file(self) -> None:
         text = read("juno-brain.toml").replace(vault.CREATED_TOKEN, "2026-01-01")
         data = tomllib.loads(text)
-        self.assertEqual(data["schema_version"], 12)
+        self.assertEqual(data["schema_version"], migrate.CODE_SCHEMA_VERSION)
         self.assertIn(vault.CREATED_TOKEN, read("juno-brain.toml"))
 
 

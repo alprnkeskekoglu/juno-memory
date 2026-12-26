@@ -2,12 +2,10 @@ import argparse
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import gate
+from juno.adapters import forgotten, gate
 from juno.cmd import fix, gateio, write
-from juno.core import notebody, writegate
+from juno.core import emptyfile, writegate
 from juno.core.ledger import Segment
-
-ARCHIVE = "archive/decayed/forgotten-{month}.md"
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -27,11 +25,10 @@ def move(
     run_cap: bool = True,
 ) -> gate.Result:
     day = write.today()
-    archive = ARCHIVE.format(month=day[:7])
     original = gate.read(cfg, rel)
     gone = lines.pop(index)
-    # The last body line of a note takes the whole file with it: one write, one undo.
-    empty = rel.startswith("notes/") and notebody.bodyless("\n".join(lines))
+    # The last content line takes the whole file with it: one write, one undo.
+    empty = emptyfile.empty(rel, "\n".join(lines))
     res = gate.commit(
         cfg,
         seg,
@@ -45,20 +42,15 @@ def move(
     )
     kept = f"{gone} · forgotten {day} · from {rel} · {res.id}"
     if empty:
-        kept = notebody.archive_line(gone, "forgotten", day, rel, res.id, original)
-    text = gate.read(cfg, archive) or "# Forgotten lines\n\n"
-    new = writegate.join([*text.splitlines(), kept])
-    gate.commit(
-        cfg,
-        seg,
-        "forget-archive",
-        archive,
-        new,
-        evidence,
-        extra={**(extra or {}), "link": res.id},
-        run_cap=run_cap,
-    )
+        kept = emptyfile.archive_line(gone, "forgotten", day, rel, res.id, original)
+    forgotten.keep(cfg, seg, "forget-archive", [kept], evidence, res.id, extra)
     return res
+
+
+def left_note(cfg: config.Config, rel: str) -> str:
+    """Said after a write that took the file along, so nobody looks for it."""
+    gone = not gate.read(cfg, rel)
+    return f"Juno: {rel} had no other content line and left the vault with it" if gone else ""
 
 
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
@@ -67,7 +59,11 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     with write.locked(cfg):
         rel, lines, index = fix.locate(cfg, args.ref, args.was, forget=True)
         res = move(cfg, seg, rel, lines, index, evidence)
-    return gateio.report(res, "line moved to the archive from")
+        note = left_note(cfg, rel)
+    code = gateio.report(res, "line moved to the archive from")
+    if note:
+        print(note)
+    return code
 
 
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:

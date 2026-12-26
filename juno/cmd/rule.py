@@ -8,7 +8,16 @@ from juno.adapters import fs, gate, knowledgetriggers, ledgerio, queues, staging
 from juno.adapters import status as status_io
 from juno.cmd import rulegate, write
 from juno.cmd.write import Refused
-from juno.core import candidates, fold, nativememory, ruledup, rulepolicy, staged, topics
+from juno.core import (
+    candidates,
+    emptyfile,
+    fold,
+    nativememory,
+    ruledup,
+    rulepolicy,
+    staged,
+    topics,
+)
 from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, LENGTH, MISSING, USAGE
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry, rule_entries, rule_scope, set_pinned
@@ -46,9 +55,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     move.add_argument("--triggers")
     move.add_argument("--quote", required=True)
     move.add_argument("index", type=int)
-    trig = sub.add_parser("triggers", help="add triggers to a topic")
+    trig = sub.add_parser("triggers", help="add triggers to a topic, or set its whole list")
     trig.add_argument("--scope", required=True)
-    trig.add_argument("--add", required=True)
+    change_list = trig.add_mutually_exclusive_group(required=True)
+    change_list.add_argument("--add", help="triggers to add to the list")
+    change_list.add_argument(
+        "--set", help='the whole new list, e.g. "a, b" (a lone value starting with -- needs --set=)'
+    )
     trig.add_argument("--quote", required=True)
     pend = sub.add_parser("pending", help="list pending rule candidates")
     pend.add_argument("--json", action="store_true")
@@ -291,12 +304,17 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
         new = rulepolicy.append_line(dst_text, target.name, entry.line, triggers)
         res = rulegate.commit(cfg, seg, "move", target.relpath, new, quote)
         drop_source(cfg, seg, "move", source, src_text, entry, quote, res.id)
+        left = rulegate.left_file(cfg, source.relpath, src_text, res.id)
+        if left:
+            rulegate.append(cfg, seg, res, left, quote)
     ledgerio.record(cfg, seg, {"ev": "rule_moved", "scope": target.name, "from": source.name})
     print(
         f"Juno: rule moved from {source.relpath} to {target.relpath}{rulegate.note(res)}:\n"
         f"{entry.line}"
         f"{triggers_note(triggers)}"
     )
+    if left:
+        print(f"Juno: {source.relpath} had no rule left and was removed (kept in the rule history)")
     return 0
 
 
@@ -310,37 +328,19 @@ def drop_source(
     quote: str,
     link: str | None = None,
 ) -> gate.Result:
-    """Take the rule line out through the gate; a scoped file left without rules is deleted."""
+    """Take the rule line out through the gate; a scoped file left without content is
+    deleted (a paragraph written by hand keeps it, #124)."""
     left = rulepolicy.remove_line(text, entry.number)
-    gone = scope.name != "global" and not rulepolicy.has_rules(left)
+    gone = scope.name != "global" and emptyfile.rules_empty(left)
     return rulegate.commit(
         cfg, seg, verb, scope.relpath, "" if gone else left, quote, link, delete=gone
     )
 
 
 def do_triggers(cfg: config.Config, args: argparse.Namespace) -> int:
-    seg = write.guard(cfg)
-    scope = rulepolicy.parse_scope(args.scope)
-    if not scope.name.startswith("topic:"):
-        raise Refused("triggers belong to topic:<slug> scopes only", USAGE)
-    args.add = vetted_triggers(cfg, args.add)
-    added_triggers = rulepolicy.clean_triggers(args.add, write.preset(cfg))
-    quote = write.clean_line(cfg, fold.nfc(args.quote), "quote")
-    words = " ".join([*added_triggers, scope.name[len("topic:") :]])
-    write.match_quote(cfg, seg, quote, words)
-    with write.locked(cfg):
-        if not os.path.exists(vault_path(cfg, scope.relpath)):
-            raise Refused(
-                f"{scope.relpath} does not exist; create it with "
-                f"`juno rule add --scope {scope.name} --triggers ...`",
-                MISSING,
-            )
-        text = read(cfg, scope.relpath)
-        triggers = rulepolicy.topic_triggers(scope.name, text, args.add, write.preset(cfg)) or []
-        write_text(cfg, scope.relpath, topics.set_triggers(text, scope.name, triggers))
-    ledgerio.record(cfg, seg, {"ev": "rule_triggers", "scope": scope.name})
-    print(f"Juno: triggers of {scope.relpath}: {', '.join(triggers)}")
-    return 0
+    from juno.cmd import ruletriggers  # late: ruletriggers builds on this module
+
+    return ruletriggers.do(cfg, args)
 
 
 def do_pending(cfg: config.Config, args: argparse.Namespace) -> int:

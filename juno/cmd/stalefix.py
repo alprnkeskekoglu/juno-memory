@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from juno import config
-from juno.adapters import checks, gate, modelcall, stalerun
+from juno.adapters import checks, evidenceio, gate, judgeio, modelcall, stalerun, store
 from juno.adapters import env as envmod
 from juno.adapters import stalefix as adapter
 from juno.cmd import fix, forget, snapshot, write
@@ -227,6 +227,8 @@ def commit_changes(
                 row["fixed" if v.verdict == "WRONG" else "archived"] += 1
         if plan.verify and clean and accepted:
             text = gate.read(cfg, scan.rel)
+            if not text:  # its last fact was archived and the file went with it (#124)
+                return
             new = writegate.set_field(text, "verified", day)
             proof = gate.scan_evidence(
                 cfg,
@@ -278,6 +280,9 @@ def process_file(
         }
         for c in unsure[: max(room_left, 0)]
     ]
+    true = [c.text for c in scan.candidates if c.line in {v.line for v in accepted if ok(v)}]
+    if true and not row["dry"]:
+        settle_true(cfg, true)
     plan = core.plan_file(
         len(scan.candidates),
         accepted,
@@ -317,6 +322,26 @@ def take_snapshot(cfg: config.Config, row: dict[str, Any]) -> None:
         row["snapshot"] = result.get("commit") or result["status"]
     except (snapshot.Failed, Refused) as error:
         row["snapshot"] = f"failed: {error}"[:200]
+
+
+def ok(verdict: core.Verdict) -> bool:
+    return verdict.verdict == "OK"
+
+
+def settle_true(cfg: config.Config, lines: list[str]) -> None:
+    """The repo supports these lines: a doubtful one among them is confirmed (#129)."""
+    try:
+        evidenceio.supported(cfg, lines)
+    except (OSError, TimeoutError) as exc:
+        store.log_error(cfg, "evidence.supported", exc)
+
+
+def settle_flag(cfg: config.Config, rel: str) -> None:
+    """The contradicted file was checked: it leaves the list until a session contradicts it."""
+    try:
+        judgeio.checked(cfg, rel)
+    except (OSError, TimeoutError) as exc:
+        store.log_error(cfg, "judge.checked", exc)
 
 
 def execute(
@@ -373,6 +398,8 @@ def execute(
                 out.notes,
             )
             failures = 0
+            if scan.flagged and not opts.dry:
+                settle_flag(cfg, scan.rel)
         except ModelFailed:
             failures += 1
             if failures >= MAX_FAILURES:

@@ -292,6 +292,8 @@ def build(raw: Raw) -> dict[str, Any]:
         "prefs": prefs_summary(raw.get("prefs")),
         "retrieval": retrieval(raw),
         "arms": raw["arms"] or None,
+        "judge": raw.get("judge"),
+        "doubts": raw.get("doubts"),
         "memory": memory(raw),
         "pipeline": pipeline(raw),
     }

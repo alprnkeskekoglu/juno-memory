@@ -13,6 +13,7 @@ from juno.adapters import (
     cardjob,
     cardwrite,
     cmdseqio,
+    evidenceio,
     fs,
     handoffcompact,
     hubsio,
@@ -310,6 +311,7 @@ def make_card(
         out.update(status="failed", error=str(exc)[:300])
         sections["card"] = f"dropped:{str(exc)[:80]}"
     if extracting:
+        out["prompt_chars"] = len(prompt)
         result, extracted = learnio.apply(
             cfg,
             seg,
@@ -323,6 +325,10 @@ def make_card(
         )
         out.update(result)
         sections.update(extracted)
+    try:
+        evidenceio.settle(cfg, seg)
+    except Exception as exc:
+        store.log_error(cfg, "evidence.settle", exc)
     out["sections"] = sections
     return out
 

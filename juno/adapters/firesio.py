@@ -6,6 +6,7 @@ import json
 import os
 import time
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 from juno import config
@@ -23,7 +24,8 @@ def path(cfg: config.Config) -> str:
     return os.path.join(cfg.state, FIRES_FILE)
 
 
-def rows(cfg: config.Config) -> list[dict[str, Any]]:
+def every_row(cfg: config.Config) -> list[dict[str, Any]]:
+    """The whole log: injected items and those an arm withheld (#127)."""
     found: list[dict[str, Any]] = []
     for line in store.read_text(path(cfg)).splitlines():
         try:
@@ -39,6 +41,11 @@ def rows(cfg: config.Config) -> list[dict[str, Any]]:
     return found
 
 
+def rows(cfg: config.Config) -> list[dict[str, Any]]:
+    """The items that were injected."""
+    return [r for r in every_row(cfg) if not r.get("withheld")]
+
+
 def record(
     cfg: config.Config,
     name: str,
@@ -51,14 +58,17 @@ def record(
     agent_id: str = "",
     cwd: str = "",
     weak: bool = False,
+    withheld: str = "",
 ) -> None:
     """Append one fire, with the hook, the subagent's id and the cwd that caused it; a state dir
-    that cannot be written never fails the hook."""
+    that cannot be written never fails the hook. `withheld`: the arm that kept the item back."""
     stamp = time.time() if now is None else now
     row = {"t": round(stamp, 3), "name": name, "trigger": trigger, "agent": agent, "sid": sid}
     row |= {"hook": hook, "agent_id": agent_id[:64], "cwd": cwd[:300]}
     if weak:
         row["weak"] = True  # a procedure fired on one plain word: no sign of use (#73)
+    if withheld:
+        row["withheld"] = withheld
     data = (json.dumps(row) + "\n").encode()
     with contextlib.suppress(OSError):
         store.state_dir(cfg)
@@ -69,7 +79,7 @@ def record(
         finally:
             os.close(fd)
         if big:
-            keep = [r for r in rows(cfg) if r["t"] >= stamp - DAYS * DAY]
+            keep = [r for r in every_row(cfg) if r["t"] >= stamp - DAYS * DAY]
             text = "".join(json.dumps(r) + "\n" for r in keep)
             fs.atomic_write(path(cfg), text.encode(), 0o600)
 
@@ -83,16 +93,23 @@ def top(
 
 
 def noisy(
-    cfg: config.Config, threshold: int, now: float | None = None, days: int = DAYS
+    cfg: config.Config,
+    threshold: int,
+    now: float | None = None,
+    days: int = DAYS,
+    keep: Callable[[dict[str, Any]], bool] | None = None,
 ) -> list[tuple[str, int, str]]:
     """Names fired more than `threshold` times in the window, with their most frequent trigger
-    ('' for rows written before triggers were logged)."""
+    ('' for rows written before triggers were logged). `keep` drops the rows that no longer speak
+    about the item (`core/firelive.py`); it is asked only about names over the threshold."""
     cutoff = (time.time() if now is None else now) - days * DAY
+    recent = [r for r in rows(cfg) if r["t"] >= cutoff]
+    if keep is not None:
+        every = Counter(r["name"] for r in recent)
+        recent = [r for r in recent if every[r["name"]] > threshold and keep(r)]
     counts: Counter[str] = Counter()
     triggers: dict[str, Counter[str]] = {}
-    for row in rows(cfg):
-        if row["t"] < cutoff:
-            continue
+    for row in recent:
         counts[row["name"]] += 1
         raw = row.get("trigger")
         if isinstance(raw, str):
@@ -100,14 +117,10 @@ def noisy(
     found: list[tuple[str, int, str]] = []
     for name, count in sorted(counts.items(), key=lambda p: (-p[1], p[0])):
         if count > threshold:
-            seen = triggers.get(name)
-            found.append(
-                (
-                    name,
-                    count,
-                    sorted(seen.items(), key=lambda p: (-p[1], p[0]))[0][0] if seen else "",
-                )
-            )
+            seen: Counter[str] = triggers.get(name, Counter())
+            # On a tie the plain word is the one to blame, and to drop.
+            top = min(seen, key=lambda t: (-seen[t], not trigshape.plain(t), t), default="")
+            found.append((name, count, top))
     return found
 
 

@@ -98,4 +98,10 @@ def notice(cfg: config.Config, current: str, now: float | None = None) -> notice
 
 
 def refusal_rows(cfg: config.Config, now: float, days: int = 7) -> list[dict[str, Any]]:
-    return [r for r in refusallog.read(cfg) if 0 <= now - health.stamp(r) <= days * health.DAY]
+    """The refusals of the window, without another vault's and those from before a migration."""
+    ours = refusallog.ours(cfg)
+    return [
+        r
+        for r in refusallog.read(cfg)
+        if 0 <= now - health.stamp(r) <= days * health.DAY and ours(r)
+    ]

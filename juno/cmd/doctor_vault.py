@@ -11,7 +11,7 @@ from juno.adapters import (
     cardjob,
     decisionmoveio,
     dupack,
-    firesio,
+    emptyio,
     glossaryio,
     hubsio,
     learned,
@@ -27,12 +27,13 @@ from juno.adapters import (
 from juno.adapters import status as status_io
 from juno.adapters.vaultview import DiskVault, scan_metas
 from juno.cmd import backlog as backlog_cmd
-from juno.cmd import doctor_health, doctor_skills, snapshot
+from juno.cmd import doctor_fires, doctor_health, doctor_skills, snapshot
 from juno.core import backlog as bl
 from juno.core import (
     candidates,
     consolidate,
     doctor_decisions,
+    doctor_empty,
     doctor_fit,
     doctor_glossary,
     doctor_handoffs,
@@ -272,7 +273,7 @@ def overflow_moves(cfg: config.Config) -> dict[str, doctor_fit.Move]:
         if not candidates.is_overflow(item) or not rel.startswith("projects/"):
             continue
         groups = [g for g in item.get("groups") or [] if isinstance(g, dict)]
-        lines = sum(len(g.get("lines") or []) for g in groups)
+        lines = sum(len(g.get("lines") or []) for g in groups) + len(item.get("drops") or [])
         found[rel[len("projects/") : -len(".md")]] = (str(item["id"]), lines, len(groups))
     return found
 
@@ -343,7 +344,7 @@ def content_checks(
     out = dv.privacy_checks(scanned, prefixes)
     out += [("INFO", "privacy", ack_core.count_line(acks))] if acks else []
     out += dv.privacy_key_checks(files)
-    link_out, unlinked = dv.scan_links(files)
+    link_out, unlinked = dv.scan_links(files, emptyio.left(cfg))
     out += link_out
     out += [doctor_hubs.check(doctor_hubs.counts(files, unlinked, view.retired))]
     out += doctor_hubs.stale_check(hubsio.stale(cfg))
@@ -353,6 +354,7 @@ def content_checks(
     note_texts = {n: view.read(f"notes/{n}") for n in view.names("notes")}
     out += dv.note_checks(note_texts)
     out += notebody.body_checks(note_texts)
+    out += doctor_empty.checks(emptyio.find(cfg))
     knowledge: dict[str, tuple[str, bool]] = {}
     for name in view.names("knowledge"):
         text = view.read(f"knowledge/{name}")
@@ -362,15 +364,7 @@ def content_checks(
     out += doctor_topics.untriggered(
         {name: text for name, (text, _) in knowledge.items()}, cfg.get_str("language", "preset")
     )
-    out += doctor_topics.most_fired(firesio.top(cfg))
-    limit = cfg.get_int("thresholds", "fire_warn_7d")
-    preset = cfg.get_str("language", "preset")
-    loud = doctor_topics.still_noisy(firesio.noisy(cfg, limit), view.read, preset)
-    commands = {
-        n: doctor_topics.narrow_command(n, t, view.read, preset, firesio.weak_triggers(cfg, n))
-        for n, _, t in loud
-    }
-    out += doctor_topics.noisy(loud, limit, commands)
+    out += doctor_fires.fire_checks(cfg, view)
     known = dupack.read(cfg, topics.PITFALLS_FILE)
     out += dv.pitfall_checks(
         view.read(topics.PITFALLS_FILE), cfg.get_str("language", "preset"), known

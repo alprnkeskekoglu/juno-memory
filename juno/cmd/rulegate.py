@@ -1,10 +1,10 @@
 """Rule verbs through the write gate (upstream #1182).
 
-`rule add|change|remove|move` write each file with `gate.commit`, so every one takes a write id
-that `juno undo` reverts; the second file of a verb (the old line kept in the rule history, the
-source file of a move) is linked to the first and reverted with it. The user's quote is the
-evidence, as for `rule pin`. Rule writes are not counted by `run_max` and skip the model-text
-check, as before: a rule is the user's own words, checked by the quote.
+`rule add|change|remove|move|triggers` write each file with `gate.commit`, so every one takes a
+write id that `juno undo` reverts; the second file of a verb (the old line kept in the rule
+history, the source file of a move) is linked to the first and reverted with it. The user's quote
+is the evidence, as for `rule pin`. Rule writes are not counted by `run_max` and skip the
+model-text check, as before: a rule is the user's own words, checked by the quote.
 """
 
 import os
@@ -12,7 +12,7 @@ import os
 from juno import config
 from juno.adapters import fs, gate
 from juno.cmd import write
-from juno.core import rulehistory
+from juno.core import rulehistory, topics
 from juno.core.ledger import Segment
 from juno.core.vaultfmt import RuleEntry
 
@@ -51,18 +51,36 @@ def keep(
     index: int,
     entry: RuleEntry,
     quote: str,
+    more: list[str] | None = None,
 ) -> None:
-    """Append the old line of rule `index` to the rule history, linked to the rule write. The file
-    is made with its header outside the gate first, so the first history line is an edit, not a
-    created file a later line would keep `juno undo` from reverting."""
+    """Append the old line of rule `index` to the rule history, linked to the rule write; `more`
+    are lines the same write adds."""
+    old = rulehistory.line(write.today(), what, parent.rel, index, str(parent.id), entry.line)
+    append(cfg, seg, parent, [old, *(more or [])], quote)
+
+
+def left_file(cfg: config.Config, rel: str, text: str, wid: str | None) -> list[str]:
+    """The history line of a rule file that went with its last rule, with its triggers (#124);
+    empty while the file is there. `text` is what the file held before."""
+    if gate.read(cfg, rel):
+        return []
+    found = topics.file_triggers(text, write.preset(cfg))
+    return [rulehistory.file_line(write.today(), rel, str(wid), found)]
+
+
+def append(
+    cfg: config.Config, seg: Segment, parent: gate.Result, entries: list[str], quote: str
+) -> None:
+    """Add lines to the rule history in one write linked to `parent`. The file is made with its
+    header outside the gate first, so the first history line is an edit, not a created file a
+    later line would keep `juno undo` from reverting."""
     rel = rulehistory.HISTORY
     path = gate.vault_file(cfg, rel)
     if not os.path.exists(path):
         fs.atomic_write(path, rulehistory.HEADER.encode("utf-8"))
-    entry_line = rulehistory.line(
-        write.today(), what, parent.rel, index, str(parent.id), entry.line
-    )
-    text = rulehistory.appended(gate.read(cfg, rel), entry_line)
+    text = gate.read(cfg, rel)
+    for entry in entries:
+        text = rulehistory.appended(text, entry)
     commit(cfg, seg, "history", rel, text, quote, link=parent.id)
 
 

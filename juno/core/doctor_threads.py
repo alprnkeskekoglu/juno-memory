@@ -31,3 +31,23 @@ def near_cap(open_lines: int, cap: int) -> list[Check]:
             "close settled ones so new threads are still recorded",
         )
     ]
+
+
+def refused(count: int, open_lines: int, cap: int, held: int, days: int) -> Check:
+    """`thread add` refusals of the last `days` days for the file cap: a warning only while the
+    file is at its cap now (#123), else a line about the past that asks for nothing."""
+    if open_lines < cap:
+        return (
+            "INFO",
+            "threads",
+            f"{count} new threads were refused in the last {days} days while threads.md was at "
+            f"its cap; {open_lines} open lines now (cap {cap})",
+        )
+    waiting = f", {held} held until a slot frees" if held else ""
+    return (
+        "WARN",
+        "threads",
+        f"threads.md is full; {count} threads were refused in the last {days} days{waiting}; "
+        'close a settled one: juno thread close --line <n> --was "<words of the line>" '
+        '--evidence "<your words>"',
+    )
