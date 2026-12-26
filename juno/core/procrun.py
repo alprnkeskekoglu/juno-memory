@@ -139,8 +139,9 @@ def joined(runs: Sequence[dict[str, Any]], row: dict[str, Any]) -> dict[str, Any
     ):
         return {**old, **({"t": row["t"]} if "t" in row else {})}
     if old and old.get("outcome") == row["outcome"] == "ok" and old.get("sha") == row.get("sha"):
-        marks = {*(old.get(FIXED) or ()), *(row.get(FIXED) or ())}  # a later card saw other steps
-        return {**row, FIXED: sorted(marks)} if marks else row
+        # Never both: each card's steps agree on the arguments, two cards' steps may not (#133).
+        marks = max(old.get(FIXED) or [], row.get(FIXED) or [], key=len)
+        return {**row, FIXED: marks} if marks else row
     return row
 
 
