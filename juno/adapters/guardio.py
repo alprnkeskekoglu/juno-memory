@@ -1,6 +1,7 @@
 """`<state>/guards.json`: which guards the user accepted, and the check before a Bash call (#119).
 
-Per pitfall name: `status` (`active` or `off`), `sha` (of the accepted pattern), `t` (when it
+Per pitfall name: `status` (`active`, `off`, or
+`candidate` once a changed pattern was noticed), `sha` (of the accepted pattern), `t` (when it
 became active), `windows` (the times it was active, which a replay leaves out), the `replay`
 counts it was accepted with, and how often it denied a command and how often that command was sent
 again. Never a command, an error text or the pattern itself."""
@@ -86,6 +87,27 @@ def turn_off(cfg: config.Config, row: guards.Row, now: float | None = None) -> N
             record.update(status=guards.OFF, windows=closed(record, stamp))
 
     update(cfg, change)
+
+
+def close_changed(cfg: config.Config, preset: str, now: float) -> None:
+    """A guard whose pattern changed denies nothing: end its active time, so that the calls from
+    here on count in a replay of the new pattern."""
+    records = load(cfg)
+    if not any(r.get("status") == guards.ACTIVE for r in records.values()):
+        return
+    changed = {
+        row.key
+        for row in guards.rows(pitfalls_text(cfg), records, preset)
+        if row.status != guards.ACTIVE and row.record.get("status") == guards.ACTIVE
+    }
+
+    def change(fresh: dict[str, guards.Record]) -> None:
+        for key in changed & set(fresh):
+            if fresh[key].get("sha") == records[key].get("sha"):
+                fresh[key].update(status=guards.CANDIDATE, windows=closed(fresh[key], now))
+
+    if changed:
+        update(cfg, change)
 
 
 def windows(record: guards.Record) -> list[tuple[float, float | None]]:

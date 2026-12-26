@@ -5,11 +5,11 @@ import time
 from collections.abc import Mapping
 
 from juno import config
-from juno.adapters import guardio, guardreplayio
+from juno.adapters import guardio, guardpropose, guardreplayio, queues
 from juno.cmd import write
 from juno.core import guards, topics
 from juno.core.digest import clip
-from juno.core.errors import EVIDENCE, FORMAT, MISSING, Refused
+from juno.core.errors import CONFLICT, EVIDENCE, FORMAT, MISSING, Refused
 
 TEXT_CHARS = 100
 MAX_DAYS = 3650
@@ -136,7 +136,28 @@ def do_accept(cfg: config.Config, args: argparse.Namespace) -> int:
             "the user typed or an AskUserQuestion answer the user chose",
             EVIDENCE,
         )
-    print(accepted(row, guardreplayio.accept(cfg, row, args.days)))
+    make_active(cfg, row, args.days)
+    return 0
+
+
+def make_active(cfg: config.Config, row: guards.Row, days: int | None = None) -> None:
+    result = guardreplayio.accept(cfg, row, days)
+    guardpropose.settle(cfg, row)
+    print(accepted(row, result))
+
+
+def accept_items(cfg: config.Config, ids: list[str]) -> int:
+    """`juno rule accept` for pending guard proposals: the same replay and limits."""
+    seg = write.guard(cfg)
+    items = queues.pending_by_id(queues.read(cfg, queues.RULES), queues.RULES, ids)
+    write.require_chosen(cfg, seg, items)
+    for item in items:
+        row = usable_row(cfg, str(item.get("pitfall")))
+        if guards.sha(row.pattern) != item.get("sha"):
+            raise Refused(
+                f"the guard of {row.name} changed since {item['id']} was queued", CONFLICT
+            )
+        make_active(cfg, row)
     return 0
 
 

@@ -44,6 +44,10 @@ def accept(
     return result
 
 
+def sample(cfg: config.Config, command: str) -> str:
+    return guardreplay.sample(command, os.path.expanduser("~"), cfg.privacy_prefixes())
+
+
 def days_of(cfg: config.Config, asked: int | None) -> int:
     return max(asked or cfg.get_int("guards", "replay_days"), 1)
 
@@ -167,7 +171,7 @@ def measured_lines(found: Measured, row: guards.Row, days: int) -> list[str]:
 def lines(result: Result, name: str, samples: bool) -> list[str]:
     tally, reader = result.tally, result.scan.reader
     out = [
-        f"{name}: {reader.calls} Bash calls in {len(tally.sessions)} sessions of the last "
+        f"{name}: {tally.calls} Bash calls in {len(tally.sessions)} sessions of the last "
         f"{result.days} days"
         + (f"; {tally.left_out} calls while it was active left out" if tally.left_out else "")
     ]

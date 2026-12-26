@@ -53,7 +53,6 @@ class Reader:
 
     broken: int = 0
     unknown: int = 0
-    calls: int = 0
     seen: set[str] = field(default_factory=set)
     open: dict[str, tuple[str, float | None]] = field(default_factory=dict)
 
@@ -95,7 +94,6 @@ class Reader:
                 call = self.result(item, session, stamp, agent)
                 if call is not None:
                     found.append(call)
-        self.calls += len(found)
         return found
 
     def used(self, item: dict[str, Any], stamp: float | None) -> None:
@@ -158,6 +156,7 @@ class Tally:
     hidden: int = 0  # failed ones that hid their exit code
     agents: int = 0
     left_out: int = 0
+    calls: int = 0
     knows_error: bool = True
     samples: dict[str, list[str]] = field(default_factory=dict)
     sessions: set[str] = field(default_factory=set)
@@ -168,6 +167,7 @@ class Tally:
         self.knows_error = self.shows_error is not None
 
     def add(self, call: Call) -> None:
+        self.calls += 1
         if self.while_active(call.t):
             self.left_out += 1
             return
@@ -234,6 +234,15 @@ class Window:
         if call.failed and shows_error(call.output):
             self.failures += 1
             self.hit_sessions.add(call.session)
+
+
+def proposed(raw: object, failed: Sequence[str], search: patterns.Search) -> str:
+    """The guard the session-end model proposed, "" unless it is usable and matches a command
+    that failed in the segment, as a guard would read it."""
+    pattern = raw.strip() if isinstance(raw, str) else ""
+    if not patterns.usable(pattern) or privacy.scan(pattern):
+        return ""
+    return pattern if any(search(pattern, guardview.blank(c)) for c in failed) else ""
 
 
 def verdict(counts: dict[str, int], min_failed: int, max_share: float) -> list[str]:

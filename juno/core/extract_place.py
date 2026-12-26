@@ -238,6 +238,11 @@ def apply_facts(
     return texts, written, dict(dropped)
 
 
+def no_guard(lines: list[str], index: int | None) -> bool:
+    found = pitfallfmt.parse(lines[index]) if index is not None else None
+    return found is not None and not found.guard
+
+
 def apply_pitfalls(
     text: str,
     items: list[object],
@@ -245,6 +250,7 @@ def apply_pitfalls(
     sid8: str,
     today: str,
     search: patterns.Search = patterns.search,
+    guard_of: Callable[[object], str] = lambda _: "",
 ) -> tuple[str | None, list[dict[str, Any]], dict[str, int]]:
     written: list[dict[str, Any]] = []
     dropped: Counter[str] = Counter()
@@ -255,14 +261,15 @@ def apply_pitfalls(
     for item in items[:PITFALLS_CONSIDERED]:
         problem, value = pitfall_item(item, digest, search)
         key = fold.fold(value["text"].rstrip(".")) if value else ""
-        if problem is None and key in known:
+        guard = guard_of(item.get("guard")) if value and isinstance(item, dict) else ""
+        near = pitfalldup.find(lines, value["text"], value["evidence"]) if value else None
+        if problem is None and key in known and not (guard and no_guard(lines, near)):
             problem = "duplicate"
         elif problem is None and len(written) >= PITFALLS_PER_RUN:
             problem = "capped"
         if problem or value is None:
             dropped[problem or "invalid"] += 1
             continue
-        near = pitfalldup.find(lines, value["text"], value["evidence"])
         if near is not None:
             lines[near] = pitfalldup.merge(
                 lines[near],
@@ -271,6 +278,7 @@ def apply_pitfalls(
                 value["evidence"],
                 sid8,
                 today,
+                guard=guard,
                 error=value["error"],
             )
             known.add(key)
@@ -282,6 +290,7 @@ def apply_pitfalls(
             trig,
             f"{value['evidence']}; segment {sid8}",
             today,
+            guard=guard,
             error=value["error"],
         )
         line = pitfallfmt.render(fields)

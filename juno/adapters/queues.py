@@ -90,6 +90,9 @@ def write(cfg: config.Config, queue: Queue, items: list[Item]) -> None:
     store.state_dir(cfg, "cards")
     if load(cfg, queue) is None:
         set_aside(cfg, queue)
+    for item in items:
+        if item.get("status") != "pending":
+            item.pop("commands", None)  # past commands of a guard proposal, shown to decide on it
     doc = {"v": VERSION, "items": items}
     text = json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     fs.atomic_write(path(cfg, queue), text.encode("utf-8"), 0o600)

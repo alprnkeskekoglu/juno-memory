@@ -183,7 +183,9 @@ class Replay(ReplayCase):
         old = now - 10 * DAY
         self.log(*self.failed(6, t=old), mtime=old)
         self.log(*self.failed(2, 6, t=old), *self.failed(1, 8), name="p/s-2.jsonl")
-        self.assertEqual(self.counts(self.replay("--days", "5"))[0], 1)
+        out = self.replay("--days", "5")
+        self.assertEqual(self.counts(out)[0], 1)
+        self.assertIn(": 1 Bash calls in 1 sessions", out)
         self.assertEqual(self.counts(self.replay("--days", "20"))[0], 9)
 
     def test_the_time_limit_gives_a_partial_result_that_says_so(self) -> None:

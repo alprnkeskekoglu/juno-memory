@@ -80,6 +80,7 @@ class Segment:
         self.rules = rules or Rules()
         self.turns = self.tools = self.since_turns = self.since_tools = 0
         self.fails = 0
+        self.fail_keys: Counter[str] = Counter()  # error key (core/errorkey): times seen
         self.edits: Counter[str] = Counter()
         self.ticket_edits: Counter[str] = Counter()
         self.tickets: Counter[str] = Counter()
@@ -233,6 +234,8 @@ class Segment:
 
     def on_fail(self, rec: Record) -> None:
         self.fails += 1
+        if isinstance(rec.get("err"), str):
+            self.fail_keys[rec["err"]] += 1
 
     @property
     def prompts(self) -> dict[str, str]:

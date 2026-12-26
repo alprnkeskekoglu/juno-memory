@@ -18,6 +18,19 @@ def error_class(payload: dict[str, Any]) -> str:
     return "other"
 
 
+def seen_error(payload: dict[str, Any], kind: str) -> dict[str, str]:
+    """The key of a failed command's error, to count how often it comes back (#119)."""
+    error = payload.get("error")
+    if payload.get("tool_name") != agentcalls.TOOL or not isinstance(error, str):
+        return {}
+    if kind == "interrupt" or (kind == "denied" and not error.lstrip().startswith("Exit code")):
+        return {}
+    from juno.core import errorkey  # late: only for a failed command
+
+    key = errorkey.of(error)
+    return {"err": key} if key else {}
+
+
 def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None:
     agentcalls.clear(cfg, payload)
     kind = error_class(payload)
@@ -29,6 +42,7 @@ def handle(payload: dict[str, Any], cfg: config.Config) -> dict[str, Any] | None
             "tool": str(payload.get("tool_name") or "-")[:80],
             "class": kind,
             "agent": bool(payload.get("agent_id")),
+            **seen_error(payload, kind),
         },
     )
     if kind == "interrupt":

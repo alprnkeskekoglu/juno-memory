@@ -122,6 +122,8 @@ def judge(pattern: str, record: Record) -> tuple[str, str]:
         return INVALID, broken
     if not record:
         return CANDIDATE, "not accepted yet"
+    if record.get("status") == CANDIDATE:
+        return CANDIDATE, "its pattern changed after it was accepted; accept it again"
     if record.get("sha") != sha(pattern):
         return CANDIDATE, "its pattern changed since it was accepted"
     if record.get("status") == ACTIVE:
