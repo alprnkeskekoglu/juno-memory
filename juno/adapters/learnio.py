@@ -91,6 +91,7 @@ def apply(
     run: str | None = None,
     commands: list[tuple[str, bool]] | None = None,
     searches: list[Search] | None = None,
+    failures: list[tuple[str, str]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     ctx = Ctx(
         cfg,
@@ -103,6 +104,7 @@ def apply(
         run=run or "card-" + secrets.token_hex(4),
         commands=commands or [],
         searches=searches or [],
+        failures=failures or [],
     )
     ctx.result["run"] = ctx.run
     try:

@@ -18,6 +18,7 @@ DAY = 86400
 TRIGGERS_KIND = "triggers"
 STAGED_KIND = "staged"
 OVERFLOW_KIND = "overflow"
+GUARD_KIND = "guard"
 STAGED_DAYS = 7
 PROPOSE_BATCH = "triggers-propose"
 PROPOSE_MAX = 200
@@ -51,6 +52,49 @@ def is_staged(item: Item) -> bool:
 
 def is_overflow(item: Item) -> bool:
     return item.get("kind") == OVERFLOW_KIND
+
+
+def is_guard(item: Item) -> bool:
+    return item.get("kind") == GUARD_KIND
+
+
+def guard_id(name: str, sha: str) -> str:
+    return digest_id("r", GUARD_KIND, name, sha)
+
+
+def was_decided(queue: list[Item], sha: str) -> bool:
+    """The user already settled this pattern, also when its pitfall was reworded since."""
+    return any(
+        is_guard(i) and i.get("sha") == sha and i.get("status") in ("accepted", "rejected")
+        for i in queue
+    )
+
+
+def add_guard(queue: list[Item], item: Item) -> bool:
+    """Queue one guard proposal (#119): one pending item per pitfall, refreshed when the mistake
+    comes back, and never again for a pattern that was decided."""
+    if was_decided(queue, item["sha"]):
+        return False
+    fresh = not any(i["id"] == item["id"] for i in pending(queue))
+    queue[:] = [
+        i
+        for i in queue
+        if i["id"] != item["id"]
+        and not (is_guard(i) and i.get("status") == "pending" and i["pitfall"] == item["pitfall"])
+    ]
+    queue.append(item)
+    return fresh
+
+
+def guard_lines(item: Item) -> list[str]:
+    """A guard proposal for `juno rule pending`: what it matched, and past commands."""
+    state = "may be accepted" if item.get("ready") else f"not ready: {item.get('why')}"
+    return [
+        f"{item['id']} · guard of {item.get('pitfall')} · {item.get('rule')} · "
+        f"{item.get('lesson')} · matched {item.get('failed')} failed and {item.get('succeeded')} "
+        f"successful commands · {state} · past commands:",
+        *(f"  $ {command}" for command in item.get("commands") or []),
+    ]
 
 
 def overflow_id(rel: str, lines: list[str]) -> str:
@@ -192,6 +236,7 @@ def ordinary_pending(items: list[Item]) -> list[Item]:
         and not in_proposal_batch(i)
         and not is_staged(i)
         and not is_overflow(i)
+        and not is_guard(i)
     ]
 
 
@@ -311,7 +356,12 @@ def chosen(sources: list[tuple[str, str]], cid: str, preset: str = "none") -> bo
 
 def rules_nudge(items: list[Item]) -> str:
     items = [
-        i for i in items if not in_import_batch(i) and not in_proposal_batch(i) and not is_staged(i)
+        i
+        for i in items
+        if not in_import_batch(i)
+        and not in_proposal_batch(i)
+        and not is_staged(i)
+        and (i.get("ready") or not is_guard(i))
     ]
     if not items:
         return ""
@@ -332,6 +382,15 @@ def rules_nudge(items: list[Item]) -> str:
                 f"- {item['id']} · {item.get('file')} · {item.get('rule')} · proposed because the "
                 "section is over the pack budget, not from a prompt; `juno rule pending` lists "
                 "the lines, files and triggers"
+            )
+            lines.append(clip(inject.neutralize(said), 600))
+            continue
+        if is_guard(item):
+            said = (
+                f"- {item['id']} · guard · {item.get('lesson')} · {item.get('rule')} · proposed "
+                f"because the mistake came back; it matched {item.get('failed')} failed and "
+                f"{item.get('succeeded')} successful past commands; show the user some before "
+                f"asking: {' | '.join((item.get('commands') or [])[:2])}"
             )
             lines.append(clip(inject.neutralize(said), 600))
             continue

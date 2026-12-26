@@ -49,6 +49,7 @@ SCANNED = (
     "juno/core/doctor_dups.py",
     "juno/core/doctor_links.py",
     "juno/core/doctor_pinned.py",
+    "juno/core/doctor_pitfalls.py",
     "juno/core/doctor_profiles.py",
     "juno/core/doctor_ruledup.py",
     "juno/core/doctor_tickets.py",

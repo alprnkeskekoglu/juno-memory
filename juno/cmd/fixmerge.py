@@ -37,6 +37,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         gone = [lines[n - 1] for n in sorted(numbers)]
         bullet = lines[first].startswith("- ") and not text.startswith("- ")
         lines[first] = ("- " if bullet else "") + text
+        fix.check_patterns(rel, lines[first])
         for n in sorted(numbers, reverse=True):
             if n - 1 != first:
                 del lines[n - 1]

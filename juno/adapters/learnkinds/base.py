@@ -25,6 +25,7 @@ class Ctx:
     turns_total: int = 0
     run: str = ""
     commands: list[tuple[str, bool]] = field(default_factory=list)  # (Bash command, failed)
+    failures: list[tuple[str, str]] = field(default_factory=list)  # (command as typed, output)
     searches: list[Search] = field(default_factory=list)  # vault searches with their hits
 
     def extra(self) -> dict[str, object]:

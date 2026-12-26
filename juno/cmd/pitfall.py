@@ -4,16 +4,46 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import dupack, gate, triggervet
 from juno.cmd import dupnotice, gateio, write
-from juno.core import dupcand, pitfalldup, pitfallfmt, topics, writegate
-from juno.core.errors import FORMAT, Refused
+from juno.core import dupcand, patterns, pitfalldup, pitfallfmt, topics, writegate
+from juno.core.errors import FORMAT, LENGTH, Refused
 
 REL = "pitfalls.md"
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--triggers", help="comma separated trigger words (omit for a general one)")
+    parser.add_argument(
+        "--error",
+        help="regular expression for the error text of a failed call; the pitfall then comes with "
+        "that failure instead of before every matching call",
+    )
+    parser.add_argument(
+        "--guard",
+        help="regular expression for the wrong form of a Bash command, quoted text left out "
+        "(write --guard='...' when it starts with a dash); a candidate until it is accepted",
+    )
     gateio.evidence_option(parser)
     parser.add_argument("text", help="the recurring mistake and the correct behaviour")
+
+
+def pattern_of(cfg: config.Config, raw: str | None, flag: str) -> str:
+    """A usable pattern as typed, "" without the flag; refuses one the hooks could not run."""
+    if raw is None:
+        return ""
+    why = patterns.problem(raw)
+    if why:
+        raise Refused(f"{flag} {raw!r} is not usable: {why}", FORMAT)
+    return gate.scan_line(cfg, raw, flag)
+
+
+def with_patterns(line: str, guard: str, error: str) -> str:
+    """The line with the patterns given on the command line; the others stay."""
+    fields = pitfallfmt.parse(line)
+    if fields is None:
+        return line
+    return pitfallfmt.render(
+        fields._replace(guard=guard or fields.guard, error=error or fields.error)
+    )
 
 
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
@@ -21,6 +51,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     text = gate.scan_line(cfg, args.text, "pitfall")
     gate.anchor(cfg, seg, args.evidence, user_only=False)
     evidence = gate.scan_line(cfg, args.evidence, "evidence")
+    guard = pattern_of(cfg, args.guard, "--guard")
+    error = pattern_of(cfg, args.error, "--error")
     found = topics.split_triggers(args.triggers, write.preset(cfg))
     for trigger in found:
         problem = topics.trigger_problem(trigger)
@@ -30,7 +62,9 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
     found = vetted.kept
     shown = ", ".join(found[: topics.MAX_TRIGGERS]) or "-"
     line = pitfallfmt.render(
-        pitfallfmt.Fields(text, shown, f"{evidence}; segment {seg.seg8}", write.today())
+        pitfallfmt.Fields(
+            text, shown, f"{evidence}; segment {seg.seg8}", write.today(), guard, error
+        )
     )
     with write.locked(cfg):
         current = gate.read(cfg, REL)
@@ -38,9 +72,10 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         apart = dupcand.apart(rows, text, acked)
         near = dupcand.find(rows, text, found, evidence, preset, skip=apart)
         if near is not None:
-            rows[near] = pitfalldup.merge(
+            merged = pitfalldup.merge(
                 rows[near], text, found, evidence, seg.seg8, write.today(), write.preset(cfg)
             )
+            line = rows[near] = with_patterns(merged, guard, error)
             new = writegate.join(rows)
         elif apart:  # a line said to be another lesson is not replaced by its look-alike
             near = max(i for i, row in enumerate(rows) if row.startswith("- ")) + 1
@@ -49,6 +84,12 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         else:
             new, _ = writegate.add_item(current, line, write.preset(cfg), base="# Pitfalls\n\n")
         written = dupcand.text_of(line if near is None else new.splitlines()[near])
+        if len(line) > topics.PITFALL_LINE_CHARS:
+            raise Refused(
+                f"the pitfall line would have {len(line)} characters (at most "
+                f"{topics.PITFALL_LINE_CHARS}); shorten the text, the evidence or a pattern",
+                LENGTH,
+            )
         res = gate.commit(cfg, seg, "pitfall", REL, new, evidence)
     triggervet.report(vetted)
     code = gateio.report(res, "pitfall written to")

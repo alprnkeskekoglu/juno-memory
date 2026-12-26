@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from juno import config
 from juno.adapters import gate
 from juno.cmd import gateio, write
-from juno.core import fold, writegate
-from juno.core.errors import CONFLICT, LENGTH, MISSING, USAGE, Refused
+from juno.core import fold, patterns, writegate
+from juno.core.errors import CONFLICT, FORMAT, LENGTH, MISSING, USAGE, Refused
 
 NEW_MAX = 800
 WAS_MIN = 8
@@ -59,6 +59,13 @@ def locate(cfg: config.Config, ref: str, was: str, forget: bool) -> tuple[str, l
     return rel, lines, number - 1
 
 
+def check_patterns(rel: str, line: str) -> None:
+    """A pitfall line keeps only patterns the hooks can run (#126)."""
+    why = patterns.line_problem(line) if rel == "pitfalls.md" else None
+    if why:
+        raise Refused(why, FORMAT)
+
+
 def do(cfg: config.Config, args: argparse.Namespace) -> int:
     if args.distinct:
         from juno.cmd import fixdistinct
@@ -81,6 +88,7 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         rel, lines, index = locate(cfg, args.ref, args.was[0], forget=False)
         bullet = lines[index].startswith("- ") and not text.startswith("- ")
         lines[index] = ("- " if bullet else "") + text
+        check_patterns(rel, lines[index])
         res = gate.commit(cfg, seg, "fix", rel, writegate.join(lines), evidence)
     return gateio.report(res, "line corrected in")
 

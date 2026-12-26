@@ -61,15 +61,15 @@ def merge(
     today: str,
     preset: str = "none",
     guard: str = "",
-    error: str = "",
     keep_text: bool = False,
 ) -> str:
     """Update `old` with a new sighting: longer text (and its evidence) wins, triggers unite, and
-    the line keeps the guard and error pattern it has (the new ones fill an empty place).
+    the line keeps the patterns it has (`guard` fills an empty place, an error pattern never comes
+    with a merge: it changes how the line is delivered).
 
     The old text and evidence stay with `keep_text`, when only a model said the two are one
     lesson, and whenever the line has a pattern: that was written for this text. A line that would
-    grow too long takes the date alone."""
+    grow too long goes without the new triggers, or takes the date alone."""
     have, kept = split(old), pitfallfmt.parse(old)
     if have is None or kept is None:
         return old
@@ -78,22 +78,22 @@ def merge(
     keep_old = keep_text or bool(kept.guard or kept.error) or longer
     chosen = old_text if keep_old else text
     proof = f"{old_evidence if keep_old else evidence}; segment {sid8}"
-    seen: dict[str, str] = {}
-    for trigger in [*old_triggers, *triggers]:
-        seen.setdefault(fold.fold(trigger, preset), trigger)
-    shown = ", ".join(list(seen.values())[: topics.MAX_TRIGGERS]) or "-"
-    row = pitfallfmt.render(
-        pitfallfmt.Fields(
-            chosen,
-            shown,
-            kept.evidence if keep_text else proof,
-            today,
-            kept.guard or guard,
-            kept.error or error,
+    for extra in (triggers, []):
+        seen: dict[str, str] = {}
+        for trigger in [*old_triggers, *extra]:
+            seen.setdefault(fold.fold(trigger, preset), trigger)
+        row = pitfallfmt.render(
+            pitfallfmt.Fields(
+                chosen,
+                ", ".join(list(seen.values())[: topics.MAX_TRIGGERS]) or "-",
+                kept.evidence if keep_text else proof,
+                today,
+                kept.guard or guard,
+                kept.error,
+            )
         )
-    )
-    if len(row) <= topics.PITFALL_LINE_CHARS:
-        return row
+        if len(row) <= topics.PITFALL_LINE_CHARS:
+            return row
     return pitfallfmt.render(kept._replace(date=today))
 
 

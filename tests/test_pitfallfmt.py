@@ -60,12 +60,10 @@ class Merge(unittest.TestCase):
         self.assertEqual(fields.triggers, "--include, grep")
 
     def test_a_new_pattern_fills_an_empty_place_only(self) -> None:
-        row = pitfalldup.merge(
-            PLAIN, "Quote it", [], "again", "9999aaaa", "2026-02-02", guard="g", error="e"
-        )
+        row = pitfalldup.merge(PLAIN, "Quote it", [], "again", "9999aaaa", "2026-02-02", guard="g")
         fields = pitfallfmt.parse(row)
         assert fields is not None
-        self.assertEqual((fields.guard, fields.error), ("g", "e"))
+        self.assertEqual((fields.guard, fields.error), ("g", ""))
         kept = pitfallfmt.parse(
             pitfalldup.merge(FULL, "Quote it", [], "x y", "9999aaaa", "2026-02-02", guard="g")
         )
