@@ -7,9 +7,20 @@ from collections import Counter
 
 from juno.adapters import forgotten, overflowio, queues
 from juno.adapters.vaultview import DiskVault
-from juno.core import itemblock, knowblock, knowunits, mdscan, owners, packs, taskdigest
+from juno.core import (
+    dupcand,
+    guards,
+    itemblock,
+    knowblock,
+    knowunits,
+    mdscan,
+    owners,
+    packs,
+    taskdigest,
+)
 from tests.support import slack, timing
 from tests.support.decision_vault import build
+from tests.support.guardcase import pitfall
 from tests.support.write import WriteCase
 from tests.test_item_blocks import HEAD, KNOW, QUOTE
 from tests.test_overflow_subjects import REL, Base, profile
@@ -305,6 +316,13 @@ class Scan(Base):
         ):
             got = "".join("01"[x] for x in mdscan.scan(text.split("\n")).code)
             self.assertEqual(got, code, text)
+
+    def test_pitfalls_are_counted_by_the_same_lines(self) -> None:
+        row, note = pitfall("Run the slow job alone"), "<!-- old:\n" + pitfall("Gone") + "\n-->\n"
+        text = f"# Pitfalls\n\n{note}A\u2028B\f\n{row}\r\n{row}\r\n"
+        want = [(7, len(row)), (8, len(row))]
+        self.assertEqual([(x.number, x.size) for x in guards.lines(text)], want)
+        self.assertEqual(dupcand.pairs(text), [(7, 8)])
 
     @timing
     def test_deep_and_long_files_are_read_in_linear_time(self) -> None:

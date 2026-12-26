@@ -87,8 +87,8 @@ def lines(text: str, preset: str = "none") -> list[Line]:
     """Every pitfall of pitfalls.md in file order, also one without a guard."""
     return [
         Line(topics.pitfall_name(f["text"], preset), f["text"], f["guard"], number, f, len(line))
-        for number, line in enumerate(mdscan.live_rows(text), 1)
-        if line.startswith("- ") and (f := topics.pitfall_line(line, preset))
+        for number, row in enumerate(mdscan.live_rows(text), 1)
+        if (line := row.rstrip("\r")).startswith("- ") and (f := topics.pitfall_line(line, preset))
     ]
 
 
