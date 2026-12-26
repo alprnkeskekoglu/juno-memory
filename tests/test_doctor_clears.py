@@ -120,6 +120,8 @@ class Threads(Base):
 class RuleTriggers(Base):
     def triggers(self, *argv: str) -> tuple[int, str]:
         words = f"set the triggers of that rule to {argv[1]}"
+        if argv[0] == "--add":
+            words = f"add {argv[1]} to the triggers of that rule"
         self.prompt(words, "pid00090")
         return self.said(words, *argv)
 

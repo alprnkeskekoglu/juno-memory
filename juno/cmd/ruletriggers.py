@@ -20,7 +20,13 @@ from juno.core.ledger import Segment
 
 
 def check_order(
-    cfg: config.Config, seg: Segment, quote: str, old: list[str], new: list[str], whole: bool
+    cfg: config.Config,
+    seg: Segment,
+    quote: str,
+    old: list[str],
+    new: list[str],
+    left: list[str],
+    topic: str,
 ) -> None:
     """The quote is a part of an order for this change, typed or chosen (`triggerorder`)."""
     preset = write.preset(cfg)
@@ -28,14 +34,14 @@ def check_order(
     folded = fold.fold(quote, preset)
     sources = [fold.fold(text, preset) for _, text in seg.quote_sources()]
     if any(
-        folded in text and triggerorder.orders(text, folded, old, new, whole) for text in sources
+        folded in text and triggerorder.orders(text, folded, old, new, left, topic)
+        for text in sources
     ):
         return
     raise Refused(
-        "the quote does not order these triggers: it must say what to do with the triggers (set, "
-        "add, remove) and name each one that comes or goes, with no question and no negation. Ask "
-        "the user with AskUserQuestion, with an option "
-        f"labelled `Set the triggers to: {', '.join(new)}`, and quote that option",
+        "the quote does not order this change of the triggers, or says more than that. These words "
+        f"do, as a sentence of their own: `{triggerorder.option(new)}`. Ask the user with "
+        "AskUserQuestion, with an option labelled so, and quote that option",
         EVIDENCE,
     )
 
@@ -75,7 +81,8 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
         if set(triggers) == set(old):
             print(f"Juno: {scope.relpath} already has these triggers; nothing written")
             return 0
-        check_order(cfg, seg, quote, old, triggers, whole)
+        left = [t for t in topics.split_triggers(raw, preset) if t not in triggers]
+        check_order(cfg, seg, quote, old, triggers, left, scope.name.partition(":")[2])
         new = topics.set_triggers(text, scope.name, triggers)
         res = rulegate.commit(cfg, seg, "triggers", scope.relpath, new, quote)
         if whole:
