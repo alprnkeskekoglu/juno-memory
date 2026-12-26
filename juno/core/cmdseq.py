@@ -97,6 +97,17 @@ def shapes(command: str) -> set[str]:
     return {s for s in (part_shape(t) for t in parts(command)) if s}
 
 
+def names(command: str) -> set[str]:
+    """What a person calls the command: its shapes, and the interpreter of an inline script
+    (`perl -pi -e ...` is perl), which has no shape."""
+    found = shapes(command)
+    for tokens in parts(command):
+        name = name_of(tokens[0])
+        if INTERPRETER_RE.match(name) and not part_shape(tokens):
+            found.add(name)
+    return found
+
+
 def counts(command: str) -> bool:
     """A command that can stand in a flow or fail meaningfully: not only look-around parts."""
     return bool(shape(command))

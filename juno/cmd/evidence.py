@@ -5,7 +5,7 @@ excerpts. `--confirm` takes the doubtful mark off the lines of a write."""
 import argparse
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from juno import config
@@ -34,8 +34,8 @@ def source_line(item: Mapping[str, Any]) -> str:
     return f"{where}; the transcript is gone, this excerpt is what is left"
 
 
-def reasons_of(marks: Mapping[str, Mapping[str, Any]], key: str) -> list[str]:
-    return [evidence.REASONS.get(r, r) for r in marks.get(key, {}).get("reasons") or []]
+def said(reasons: Iterable[str]) -> list[str]:
+    return [evidence.REASONS.get(r, r) for r in reasons]
 
 
 def missing(cfg: config.Config, wid: str) -> str:
@@ -58,14 +58,15 @@ def show(cfg: config.Config, args: argparse.Namespace, wid: str) -> int:
     except OSError as exc:
         store.log_error(cfg, "evidence.opened", exc)
     if entry is None:
-        doubtful = [r for k, d in marks.items() if d.get("id") == wid for r in reasons_of(marks, k)]
+        live = evidenceio.live_doubts(cfg).values()
+        doubtful = said(r for d in live if d.get("id") == wid for r in d["reasons"])
         text = missing(cfg, wid) + (f"\nunconfirmed: {'; '.join(doubtful)}" if doubtful else "")
         write.emit(args, {"id": wid, "lines": [], "note": text}, f"Juno: {text}")
         return 0
     out = [f"{wid} · {entry.get('rel')} · {day(entry)}"]
     lines = []
     for key, line in entry["lines"].items():
-        reasons: list[str] = reasons_of(marks, key)
+        reasons = said(evidenceio.reasons_of(marks, entry.get("rel"), key))
         by = line.get("by")
         out.append(f"- {line.get('text')}")
         out += [f"  unconfirmed: {'; '.join(reasons)}"] if reasons else []
@@ -83,11 +84,9 @@ def day(entry: Mapping[str, Any]) -> str:
 
 def listing(cfg: config.Config, args: argparse.Namespace) -> int:
     rows = evidenceio.writes(cfg)
-    marks = evidenceio.doubts(cfg)
-    doubtful = [
-        {"id": d.get("id"), "rel": d.get("rel"), "reasons": reasons_of(marks, k)}
-        for k, d in marks.items()
-        if d.get("reasons")
+    doubtful: list[dict[str, Any]] = [
+        {"id": d.get("id"), "rel": d.get("rel"), "reasons": said(d["reasons"])}
+        for d in evidenceio.live_doubts(cfg).values()
     ]
     live = [
         {"id": w, "rel": e.get("rel"), "text": x.get("text"), "excerpt": item.get("text")}
@@ -97,11 +96,7 @@ def listing(cfg: config.Config, args: argparse.Namespace) -> int:
         for item in (x.get("excerpts") or [])[-1:]
     ][:LISTED]
     out = [f"doubtful lines: {len(doubtful)}"]
-    out += [
-        f"  {d['id']} {d['rel']}: {'; '.join(reasons_of(marks, k))}"
-        for k, d in marks.items()
-        if d.get("reasons")
-    ]
+    out += [f"  {d['id']} {d['rel']}: {'; '.join(d['reasons'])}" for d in doubtful]
     out.append(f"newest excerpts: {len(live)}")
     out += [f"  {x['id']} {x['rel']}: {x['text']}\n    {x['excerpt']}" for x in live]
     write.emit(args, {"doubtful": doubtful, "excerpts": live}, "\n".join(out))

@@ -121,6 +121,7 @@ class Segment:
         self.pref_seen: list[Record] = []
         self.asks: dict[str, bool] = {}
         self.answers: dict[tuple[str, int], str] = {}
+        self.quoted: dict[str, str] = {}  # what this process quoted from a source, by its id
         self.title: str | None = None
         self.last_msg = ""
         self.dirty = False

@@ -7,7 +7,8 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from juno.core import cmdseq, fold, pitfallfmt, privacy
+from juno.core import cmdseq, doubt, fold, pitfallfmt, privacy
+from juno.core.doubt import disputes as disputes
 from juno.core.linekey import SOURCE_RE, key, source_start, statement
 from juno.core.redact import redact
 
@@ -26,11 +27,10 @@ REASONS = {
 }
 RATE_DAYS = 14
 MATCH_SHARE = 0.6
-SAME_SUBJECT = 0.6
+MIN_WORDS = 2  # a sentence of the user must share with a line it is kept for
 SRC_USER_RE = re.compile(r"(?:^| · src: )user ([\w-]+)")
 TOKEN_RE = re.compile(r"[\w./-]{4,}")
-NUMBER_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)*(?![\w])")
-NEGATION_RE = re.compile(r"\b(?:never|not|no|don't|cannot|can't|without|isn't|doesn't)\b", re.I)
+SENTENCE_RE = re.compile(r"(?<=[.!?;])\s+|\n+")
 
 
 class Run(NamedTuple):
@@ -77,14 +77,53 @@ def run_excerpt(run: Run, prefixes: Sequence[str], home: str = "") -> str:
     return head + ("…" + tail[-(room - 1) :] if len(tail) > room else tail or "(no output)")
 
 
+def sentences(text: str) -> list[str]:
+    return [x for part in SENTENCE_RE.split(text) if (x := " ".join(part.split()))]
+
+
+def supporting(text: str, quote: str) -> str:
+    """The sentences of a prompt that hold the quote, without their neighbours: those may name
+    people or things that have nothing to do with the line."""
+    parts = sentences(text)
+    folded = [fold.fold(x, "tr") for x in parts]
+    at = " ".join(folded).find(fold.fold(quote, "tr"))
+    if at < 0 or not quote:
+        return ""
+    end = at + len(fold.fold(quote, "tr"))
+    kept, pos = [], 0
+    for part, flat in zip(parts, folded, strict=True):
+        if pos < end and pos + len(flat) > at:
+            kept.append(part)
+        pos += len(flat) + 1
+    return " ".join(kept)
+
+
+def closest(text: str, line: str, preset: str) -> str:
+    """The sentence of a prompt that says most of what the line says; "" when none does."""
+    about = set(doubt.content(line, preset))
+    best = max(
+        sentences(text), key=lambda x: len(about & set(doubt.content(x, preset))), default=""
+    )
+    return best if len(about & set(doubt.content(best, preset))) >= MIN_WORDS else ""
+
+
 def words_excerpt(text: str, quote: str, prefixes: Sequence[str], home: str = "") -> str:
-    """The user's words, cut around `quote` when they are long."""
-    safe = clean(text, prefixes, home)
+    """The user's sentence that holds `quote`, cut around it when it is long; "" when the privacy
+    scan finds something in it: the excerpt is a copy, so nothing is lost but the copy."""
+    said = supporting(text, quote)
+    if not said or privacy.scan(said, prefixes):
+        return ""
+    safe = clean(said, prefixes, home)
     room = EXCERPT_CHARS - len('user: ""')
-    at = max(safe.casefold().find(clean(quote, prefixes, home).casefold()), 0) if quote else 0
+    at = max(safe.casefold().find(clean(quote, prefixes, home).casefold()), 0)
     start = max(min(at - room // 4, len(safe) - room), 0)
     shown = safe[start:]
     return f'user: "{clip("…" + shown[1:] if start else shown, room)}"'
+
+
+def given(text: str, prefixes: Sequence[str], home: str = "") -> str:
+    """The evidence as it was given, when no command and no prompt holds it."""
+    return "" if privacy.scan(text, prefixes) else clip(clean(text, prefixes, home), EXCERPT_CHARS)
 
 
 def tokens(text: str) -> set[str]:
@@ -114,29 +153,20 @@ def match(runs: Sequence[Run], proof: str, said: str) -> int | None:
     return best[1] if best else None
 
 
-def unresolved(runs: Sequence[Run], index: int) -> bool:
-    """No later related command passed. A look-around command has no failure to resolve."""
+def unresolved(
+    runs: Sequence[Run], index: int, line: str = "", stopwords: Collection[str] = ()
+) -> bool:
+    """No later related command passed, nor another one that the line names as the way to go. A
+    look-around command has no failure to resolve."""
     failed = runs[index]
     if not failed.failed or not cmdseq.counts(failed.command):
         return False
     return not any(
-        not r.failed and cmdseq.related(failed.command, r.command) for r in runs[index + 1 :]
+        cmdseq.related(failed.command, r.command)
+        or doubt.answered(failed.command, r.command, line, stopwords)
+        for r in runs[index + 1 :]
+        if not r.failed
     )
-
-
-def words(text: str, preset: str, stopwords: Collection[str]) -> set[str]:
-    return fold.meaningful_words(text, preset, stopwords)
-
-
-def disputes(new: str, old: str, preset: str, stopwords: Collection[str]) -> bool:
-    """Two statements on the same subject of which one denies the other or gives another number."""
-    a, b = words(new, preset, stopwords), words(old, preset, stopwords)
-    if min(len(a), len(b)) < 3 or len(a & b) < SAME_SUBJECT * min(len(a), len(b)):
-        return False
-    if bool(NEGATION_RE.search(new)) != bool(NEGATION_RE.search(old)):
-        return True
-    have, had = set(NUMBER_RE.findall(new)), set(NUMBER_RE.findall(old))
-    return bool(have and had) and not have & had
 
 
 def merged(groups: Sequence[Sequence[Mapping[str, Any]]]) -> list[dict[str, Any]]:

@@ -1,0 +1,201 @@
+"""When is a vault line doubtful (#129)? Three readings of text, each strict: a wrong mark costs the
+trust in every mark, and a missed one leaves the line as it was before marks existed.
+
+- `disputes`: two lines say the same but for one value, one pair of opposites or a negation. A
+  second difference (another service, staging and production, one more condition) means that both
+  can be true. A name in the place of another ("uses redis", "uses postgres") says too little.
+- `denies`: a prompt says that the line is wrong. A cue word alone does not ("push it again"): the
+  sentence must speak about the line, and call it wrong or state the opposite.
+- `answered`: a failure that no later run of the same command resolved, but whose line names
+  another command that passed. "npm test fails here, use pnpm test" is a finished lesson.
+
+English and Turkish negations are both read; `fold.stem_preset` says which language a text is in.
+The counts over labelled lines are in tests/test_doubt.py."""
+
+import re
+from collections import Counter
+from collections.abc import Collection, Iterable
+
+from juno.core import cmdseq, correctioncue, fold
+
+NOT = "<not>"
+MIN_SHARED = 2
+COVERED = 0.6  # of a line's words that "don't X" must repeat to be about that line
+TOKEN_RE = re.compile(r"[^\W_][\w.:/%-]*(?:'\w+)?")
+VALUE_RE = re.compile(r"\d[\w.:%-]*$")
+SENTENCE_RE = re.compile(r"[.!?;](?:\s+|$)|\n")
+CLAUSE_RE = re.compile(r"[,:()](?:\s+|$)|\s[-\u2013\u2014]\s")
+NUMBERS = frozenset(
+    "one two three four five six seven eight nine ten "
+    "bir iki uc dort bes alti yedi sekiz dokuz on".split()
+)
+# Words that change nothing about what a line claims: articles, auxiliaries, "now".
+FILLER = frozenset(
+    "a an the is are was were be been do does did must should can could may will would has have "
+    "always now currently instead just also any at all "
+    "artik simdi hep her zaman da de".split()
+)
+NEGATIONS = {
+    "none": frozenset("not no never cannot without".split()),
+    "tr": frozenset("degil asla hic yok".split()),
+}
+OPPOSITES = frozenset(
+    frozenset(pair.split("/"))
+    for pair in (
+        "enabled/disabled enable/disable on/off up/down true/false open/closed allowed/forbidden "
+        "allowed/denied required/optional public/private sync/async included/excluded "
+        "supported/unsupported valid/invalid safe/unsafe with/without "
+        "acik/kapali aktif/pasif zorunlu/opsiyonel dogru/yanlis senkron/asenkron"
+    ).split()
+)
+# Folded Turkish verbs: gerekmez, calisamaz, gerekmiyor and their positive forms to one stem.
+TR_NOT_RE = re.compile(r"(?<=\w\w)(?:y?[ae])?(?:m[ae]z|m[iu]yor)(?:l[ae]r)?$")
+TR_IS_RE = re.compile(r"(?<=\w\w\w)(?:y?[ae]bil)?(?:[iuae]?r|[iu]yor)(?:l[ae]r)?$")
+WRONG_RE = re.compile(
+    r"^(?:no )?(?:wrong|incorrect|not (?:true|right|correct))$"
+    r"|(?<!something )(?<!what )\b(?:is|are|was|were|'s|'re) "
+    r"(?:wrong|incorrect|false|not (?:true|right|correct))$"
+)
+WRONG_TR_RE = re.compile(
+    r"(?:^|\b(?:bu|o|su|satir|not|bilgi|kayit) )(?:yanlis|hatali|dogru degil)$"
+)
+NO_RE = re.compile(r"^(?:no|nope|hayir|yok)$")
+
+
+def words(text: str, preset: str) -> list[str]:
+    """The words of a text in order, folded; a negation of any form is NOT."""
+    language = fold.stem_preset(text, preset)
+    out: list[str] = []
+    for raw in TOKEN_RE.findall(fold.fold(text, "tr").replace("\u2019", "'")):
+        word = raw.rstrip(".:-/")
+        if word in NEGATIONS["none"] or word.endswith("n't") or word in NEGATIONS["tr"]:
+            out.append(NOT)
+            continue
+        base = word.partition("'")[0]
+        if language == "tr" and base not in NUMBERS:
+            stem = TR_NOT_RE.sub("", base)
+            if stem != base:
+                out += [plain(stem), NOT]
+                continue
+            base = TR_IS_RE.sub("", base)
+        out.append(base if base in FILLER else plain(base))
+    return [w for w in out if w]
+
+
+def plain(word: str) -> str:
+    """`needs` and `need`, `approvals` and `approval` are one word."""
+    return word[:-1] if len(word) > 3 and word.endswith("s") and word[-2] not in "su" else word
+
+
+def value(word: str) -> bool:
+    return bool(VALUE_RE.match(word)) or word in NUMBERS
+
+
+def content(text: str, preset: str) -> list[str]:
+    return [w for w in words(text, preset) if w not in FILLER and w != NOT]
+
+
+def negative(text: str, preset: str) -> bool:
+    return words(text, preset).count(NOT) % 2 == 1
+
+
+def names_subject(text: str, word: str, preset: str) -> bool:
+    """`Migration 0042 adds ...`: the number is part of the name, not what the line claims."""
+    found = [w for w in words(text, preset) if w not in ("a", "an", "the")]
+    return word in found[:2]
+
+
+def disputes(new: str, old: str, preset: str, stopwords: Collection[str] = ()) -> bool:
+    """Two statements that cannot both hold. `stopwords` is not needed: a dropped word may be the
+    one difference that makes both true."""
+    a, b = Counter(content(new, preset)), Counter(content(old, preset))
+    if len(a & b) < MIN_SHARED:
+        return False
+    only_a, only_b = list((a - b).elements()), list((b - a).elements())
+    if negative(new, preset) != negative(old, preset):
+        return not only_a and not only_b
+    if len(only_a) != 1 or len(only_b) != 1:
+        return False
+    x, y = only_a[0], only_b[0]
+    if value(x) and value(y):
+        return not (names_subject(new, x, preset) or names_subject(old, y, preset))
+    return frozenset((x, y)) in OPPOSITES
+
+
+def pieces(text: str) -> list[list[str]]:
+    """The sentences of a prompt, each as its clauses."""
+    found = [[c.strip() for c in CLAUSE_RE.split(s) if c.strip()] for s in SENTENCE_RE.split(text)]
+    return [s for s in found if s]
+
+
+def calls_wrong(clause: str) -> bool:
+    text = fold.fold(clause, "tr").replace("\u2019", "'").strip(" .!?")
+    text = re.sub(r"(?<=\w)'(s|re)\b", r" '\1", text).replace(" 's", "'s").replace(" 're", "'re")
+    text = re.sub(r"'s\b", " is", re.sub(r"'re\b", " are", text))
+    text = re.sub(r"\bisn't\b", "is not", text)
+    return bool(WRONG_RE.search(text) or WRONG_TR_RE.search(text))
+
+
+def says_no(clause: str) -> bool:
+    return bool(NO_RE.match(fold.fold(clause, "tr").strip(" .!?")))
+
+
+def denies(prompt: str, line: str, cues: Iterable[str], preset: str) -> bool:
+    """Whether a prompt typed after the line was written says that the line is wrong. `cues`:
+    the configured `correction_cues`, for "don't use the staging queue" after "Use the staging
+    queue"."""
+    cues = list(cues)
+    about = set(content(line, preset))
+    negated = negative(line, preset)
+    before: list[str] = []
+    for sentence in pieces(prompt):
+        said = " ".join(sentence)
+        # "That's wrong. The push needs ...": a short verdict speaks about the next sentence too.
+        verdicts = [*before, *sentence]
+        shared = about & set(content(said, preset))
+        if len(shared) >= MIN_SHARED:
+            if any(calls_wrong(c) for c in verdicts):
+                return True
+            rest = ", ".join(c for c in sentence if not says_no(c))
+            opposite = negative(rest, preset) != negated or other_value(rest, line, preset)
+            if opposite and any(says_no(c) for c in verdicts):
+                return True
+            if any(forbids(c, about, negated, cues, preset) for c in sentence):
+                return True
+        before = sentence if len(sentence) == 1 and not shared else []
+    return False
+
+
+def other_value(said: str, line: str, preset: str) -> bool:
+    have = {w for w in content(said, preset) if value(w)}
+    had = {w for w in content(line, preset) if value(w)}
+    return bool(have and had) and not have & had
+
+
+def forbids(
+    clause: str, about: set[str], negated: bool, cues: Collection[str], preset: str
+) -> bool:
+    """`don't use X` where the line says to use X: the clause repeats the line and adds nothing.
+    "don't push before the remote is configured" adds a condition, so it is no denial."""
+    if negated or not correctioncue.addresses_assistant(clause, cues, preset):
+        return False
+    folded = fold.fold(clause, "tr")
+    turkish = [w for w in fold.WORD_RE.findall(folded) if w in {fold.fold(c, "tr") for c in cues}]
+    if not negative(clause, preset) and not any(w.endswith(("ma", "me")) for w in turkish):
+        return False
+    said = set(content(clause, preset)) - set(turkish) - {"for", "in", "to", "icin"}
+    return said <= about and len(said) >= COVERED * len(about - {"for", "in", "to", "icin"})
+
+
+def answered(failed: str, passed: str, line: str, stopwords: Collection[str]) -> bool:
+    """`passed` is another command than `failed`, and the line names it: by a word of its name
+    (`pnpm`, `deploy.sh`) that the failed command does not have, or as a whole (`make test`)."""
+    said = [raw.rstrip(".:-/") for raw in TOKEN_RE.findall(fold.fold(line, "tr"))]
+    text = f" {' '.join(said)} "
+    stop = {fold.fold(w, "tr") for w in stopwords}
+    old = {w for name in cmdseq.names(failed) for w in name.split()}
+    for name in cmdseq.names(passed):
+        new = [w for w in name.split() if w not in old]
+        if new and (f" {name} " in text or any(w in said and w not in stop for w in new)):
+            return True
+    return False
