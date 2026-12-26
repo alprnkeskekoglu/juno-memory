@@ -264,9 +264,30 @@ def commit(
     from juno.adapters import indexsync  # late: index imports the vault view
 
     indexsync.note(cfg)
+    follow_evidence(cfg, seg, wid, verb, rel, old, "" if delete else new_text, evidence, extra)
     if rel.startswith("procedures/"):
         sync_skills(cfg)
     return Result(wid, rel, True)
+
+
+def follow_evidence(
+    cfg: config.Config,
+    seg: Segment,
+    wid: str,
+    verb: str,
+    rel: str,
+    old: str,
+    new: str,
+    proof: str,
+    extra: dict[str, object] | None,
+) -> None:
+    """The excerpts behind the changed lines (#129); the vault write stands whatever happens."""
+    from juno.adapters import evidenceio  # late: only a write pays for it
+
+    try:
+        evidenceio.follow(cfg, seg, wid, verb, rel, old, new, proof, dict(extra or {}))
+    except Exception as exc:
+        store.log_error(cfg, "evidence", exc)
 
 
 def sync_skills(cfg: config.Config) -> None:

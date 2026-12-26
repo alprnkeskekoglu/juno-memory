@@ -87,6 +87,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "shadow_days": 365,
         "asks_days": 365,
         "usage_days": 365,
+        "evidence_days": 365,
         "arm_segments_days": 365,
         "error_log_bytes": 1048576,
     },
@@ -126,6 +127,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "recall": {"auto": True},
     "greeting": {"show": True},
     "glossary": {"learn": True},
+    "judge": {"enabled": True, "mute": False},
+    "evidence": {"store": True, "suffix": False},
     "threads": {
         "scan": True,
         "stale_days": 14,

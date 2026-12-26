@@ -122,7 +122,10 @@ def active_topics(cfg: config.Config, sid: object) -> list[str]:
 
 
 def main_holds(cfg: config.Config, sid: object, name: str) -> bool:
-    path = marker(cfg, sid, None, name.removesuffix(".again"))
+    return held_by(marker(cfg, sid, None, name.removesuffix(".again")))
+
+
+def held_by(path: str | None) -> bool:
     return path is not None and os.path.exists(path)
 
 
@@ -282,10 +285,12 @@ def for_text(
     hits = itemgate.screen(cfg, sid, agent, hits, found, hook)
     review = procrunio.reviewing(cfg) if any(h[0].startswith("procedure-") for h in hits) else None
     skills = invocable_skills(cfg, view, hits, agent, review or frozenset())
-    return topics.render(
+    shown = topics.render(
         view, topics.ordered(hits), claimer(cfg, sid, agent, found, hook, cwd, skills), budget, 0,
         again, review or frozenset(), skills, found, itemgate.marks(cfg, hits),
     )  # fmt: skip
+    itemgate.note_shown(cfg, sid, shown)
+    return shown
 
 
 def for_tool(cfg: config.Config, payload: dict[str, Any], budget: int) -> str:
@@ -325,5 +330,7 @@ def for_subagent(cfg: config.Config, sid: object, agent: object, budget: int) ->
     return blocks
 
 
-def general_block(cfg: config.Config) -> str:
-    return topics.general_block(DiskVault(cfg), preset_of(cfg))
+def general_block(cfg: config.Config, sid: object = None) -> str:
+    """`sid`: the session it is shown to; without one (doctor's dry render) no arm applies."""
+    text = topics.general_block(DiskVault(cfg), preset_of(cfg), itemgate.general_marks(cfg))
+    return itemgate.general(cfg, sid, text) if sid else text

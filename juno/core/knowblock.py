@@ -1,8 +1,8 @@
 """The block a matched knowledge file injects: its title and a few of its lines."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
-from juno.core import vaultfmt
+from juno.core import linekey, vaultfmt
 from juno.core.inject import neutralize
 from juno.core.procblock import short
 from juno.core.view import VaultView
@@ -10,8 +10,19 @@ from juno.core.view import VaultView
 SUMMARY_LINES = 2
 
 
-def knowledge_block(view: VaultView, relpath: str, found: Collection[str] = ()) -> str:
-    """`found`: the triggers that matched the call."""
+def shown_line(line: str, marks: Mapping[str, str] | None) -> str:
+    mark = marks.get(linekey.key(line)) if marks else ""
+    return neutralize(short(line)) + (f" ({mark})" if mark else "")
+
+
+def knowledge_block(
+    view: VaultView,
+    relpath: str,
+    found: Collection[str] = (),
+    marks: Mapping[str, str] | None = None,
+) -> str:
+    """`found`: the triggers that matched the call; `marks`: line key (`core/linekey`) -> the
+    suffix of a doubtful line."""
     text = view.read(relpath)
     if view.hidden(relpath, text):
         return ""
@@ -29,4 +40,4 @@ def knowledge_block(view: VaultView, relpath: str, found: Collection[str] = ()) 
             :SUMMARY_LINES
         ]
     head = f"[Knowledge · {relpath}{view.stale_mark(relpath)}] {neutralize(short(title))}"
-    return "\n".join([head] + [neutralize(short(p)) for p in picked])
+    return "\n".join([head] + [shown_line(p, marks) for p in picked])
