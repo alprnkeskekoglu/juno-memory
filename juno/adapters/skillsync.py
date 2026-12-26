@@ -4,7 +4,8 @@ The vault is the source of truth: a qualifying procedure is rendered (`core/skil
 undone, archived, hidden or unverified one has its skill removed. Juno touches only the
 directories its manifest (`<state>/skills.json`) says it wrote; a `juno-<slug>` folder it did
 not write is left alone and reported. A copy that drifted from what Juno wrote is backed up and
-regenerated. `[skills] export = false` removes every owned skill.
+regenerated. `[skills] export = false` removes every owned skill. A procedure with a script the user
+accepted (`procscripts`, #133) has it in `scripts/<slug>.py` of its folder, under the same rules.
 """
 
 import contextlib
@@ -13,13 +14,14 @@ import os
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from juno import config
-from juno.adapters import fs, proccurator, procrunio, store, vaultview
-from juno.core import procearn, procfmt, skillfmt, vaultfmt
+from juno.adapters import fs, proccurator, procrunio, procscripts, store, vaultview
+from juno.core import procearn, procfmt, procscript, skillfmt, vaultfmt
 
 MANIFEST = "skills.json"
+DRIFT_DAYS = 7  # how long doctor names a script that was changed and put back
 EXPORTED = ("test", "user")
 
 
@@ -29,6 +31,12 @@ class Report:
     removed: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # a juno-<slug> folder Juno did not write
     drifted: list[str] = field(default_factory=list)
+    scripts: list[str] = field(default_factory=list)  # whose script drifted, a part of `drifted`
+
+
+class Skill(NamedTuple):
+    content: str  # the SKILL.md
+    script: str = ""
 
 
 def root(cfg: config.Config) -> str:
@@ -49,13 +57,23 @@ def load(cfg: config.Config) -> dict[str, Any]:
     return data
 
 
+def drift(data: Mapping[str, Any]) -> dict[str, float]:
+    """slug -> when its script was last found changed in the skill folder and put back, for
+    `DRIFT_DAYS`."""
+    now = time.time()
+    found = data.get("script_drift")
+    pairs = found.items() if isinstance(found, dict) else ()
+    fresh = (int, float)
+    return {str(s): t for s, t in pairs if isinstance(t, fresh) and now - t < DRIFT_DAYS * 86400}
+
+
 def save(cfg: config.Config, data: dict[str, Any]) -> None:
     fs.ensure_private_dir(cfg.state)
     fs.atomic_write(manifest_path(cfg), json.dumps(data, sort_keys=True).encode(), 0o600)
 
 
-def signature(cfg: config.Config) -> str:
-    """Changes when a procedure file or the export settings change."""
+def signature(cfg: config.Config, owned: Mapping[str, Any]) -> str:
+    """Changes when a procedure file, an exported script or the export settings change."""
     folder = os.path.join(cfg.vault, "procedures")
     parts = [
         cfg.get_str("skills", "model_invocation"),
@@ -70,11 +88,19 @@ def signature(cfg: config.Config) -> str:
         parts.append(f"runs:{stat.st_mtime_ns}:{stat.st_size}")
     try:
         for name in sorted(os.listdir(folder)):
-            if name.endswith(".md"):
+            if name.endswith((".md", ".py")):
                 stat = os.stat(os.path.join(folder, name))
                 parts.append(f"{name}:{stat.st_mtime_ns}:{stat.st_size}")
     except OSError:
         pass
+    for slug, entry in sorted(owned.items()):
+        if isinstance(entry, dict) and entry.get("script"):
+            path = script_file(cfg, slug, folder_of(slug, entry))
+            try:
+                stat = os.stat(path)
+                parts.append(f"script:{slug}:{stat.st_mtime_ns}:{stat.st_size}")
+            except OSError:
+                parts.append(f"script:{slug}:gone")
     return "|".join(parts)
 
 
@@ -119,9 +145,9 @@ def changed_note(worth: procearn.Standing) -> str:
     return skillfmt.provisional(worth.step) if worth.level == procearn.PROVISIONAL else ""
 
 
-def wanted(cfg: config.Config) -> dict[str, str]:
-    """slug -> rendered SKILL.md for every procedure that qualifies, pinned first, newest next,
-    up to `max_exported`.
+def wanted(cfg: config.Config) -> dict[str, Skill]:
+    """slug -> the skill for every procedure that qualifies, pinned first, newest next, up to
+    `max_exported`.
 
     Claude Code lists each model-invocable skill's name and description in every session, within
     a budget of about 1% of the context window, and drops descriptions of the least used skills
@@ -159,12 +185,13 @@ def wanted(cfg: config.Config) -> dict[str, str]:
     ranked.sort(key=lambda r: (r[0], r[2]), reverse=True)
     kept = ranked[: cfg.get_int("skills", "max_exported")]
     kept.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
-    out: dict[str, str] = {}
+    out: dict[str, Skill] = {}
+    owned = load(cfg)["skills"]
     review = procrunio.reviewing(cfg)
     every = slugs(cfg)
     budget = cfg.get_int("skills", "listing_chars")
     for _, _, _, slug, text in kept:
-        fields, _ = vaultfmt.parse_frontmatter(text)
+        fields, body = vaultfmt.parse_frontmatter(text)
         chars = desc_chars(cfg, fields)
         verified = str(fields.get("verified") or "")
         name = skillfmt.skill_name(slug, every)
@@ -176,7 +203,12 @@ def wanted(cfg: config.Config) -> dict[str, str]:
             budget -= cost
         rel = f"procedures/{slug}.md"
         note = "" if slug in review else changed_note(worth[slug])
-        out[slug] = skillfmt.render(slug, rel, text, may, chars, slug in review, name, note)
+        script = procscripts.look(cfg, slug, text)
+        if script.span and blocked(script_file(cfg, slug, name), owned.get(slug)):
+            script = procscripts.Script()
+        shown = procscript.in_skill(body, script.span, slug) if script.span else ""
+        content = skillfmt.render(slug, rel, text, may, chars, slug in review, name, note, shown)
+        out[slug] = Skill(content, script.text)
     return out
 
 
@@ -196,6 +228,49 @@ def skill_file(cfg: config.Config, slug: str, folder: str = "") -> str:
     return os.path.join(root(cfg), folder or skillfmt.skill_name(slug, slugs(cfg)), "SKILL.md")
 
 
+def folder_of(slug: str, entry: Mapping[str, Any]) -> str:
+    return str(entry.get("dir") or skillfmt.PREFIX + slug)
+
+
+def script_file(cfg: config.Config, slug: str, folder: str) -> str:
+    return procscripts.skill_path(os.path.join(root(cfg), folder), slug)
+
+
+def blocked(path: str, entry: Mapping[str, Any] | None) -> bool:
+    """Something of the user stands where the script would go: a file Juno did not write, or a
+    linked folder."""
+    known = bool(entry and entry.get("script"))
+    return os.path.islink(os.path.dirname(path)) or (os.path.lexists(path) and not known)
+
+
+def sync_script(
+    cfg: config.Config, slug: str, folder: str, entry: Mapping[str, Any], text: str, report: Report
+) -> None:
+    """Bring `scripts/<slug>.py` to `text`, "" for none. One that drifted is backed up first."""
+    path = script_file(cfg, slug, folder)
+    was = str(entry.get("script") or "")
+    if (not was and not text) or os.path.islink(os.path.dirname(path)):
+        return
+    current = fs.read_bytes(path) or b""
+    if current and was and fs.sha256(current) != was:
+        backup(cfg, slug, current, ".py")
+        report.scripts.append(slug)
+        if slug not in report.drifted:
+            report.drifted.append(slug)
+    if text and (current != text.encode("utf-8") or os.path.islink(path)):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.islink(path):
+            os.remove(path)  # never write through a link
+        fs.atomic_write(path, text.encode("utf-8"), 0o644)
+        if slug not in report.written:
+            report.written.append(slug)
+    elif not text:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+        with contextlib.suppress(OSError):
+            os.rmdir(os.path.dirname(path))
+
+
 def remove(cfg: config.Config, slug: str, folder: str = "") -> None:
     path = skill_file(cfg, slug, folder)
     with contextlib.suppress(OSError):
@@ -204,11 +279,12 @@ def remove(cfg: config.Config, slug: str, folder: str = "") -> None:
         os.rmdir(os.path.dirname(path))  # only when empty: a file the user added stays
 
 
-def backup(cfg: config.Config, slug: str, text: str) -> None:
+def backup(cfg: config.Config, slug: str, text: str | bytes, suffix: str = ".md") -> None:
     folder = os.path.join(cfg.state, "backups", "skills")
     fs.ensure_private_dir(folder)
-    name = f"{skillfmt.PREFIX}{slug}-{int(time.time())}.md"
-    fs.atomic_write(os.path.join(folder, name), text.encode("utf-8"), 0o600)
+    name = f"{skillfmt.PREFIX}{slug}-{int(time.time())}{suffix}"
+    raw = text.encode("utf-8") if isinstance(text, str) else text
+    fs.atomic_write(os.path.join(folder, name), raw, 0o600)
 
 
 def reconcile(cfg: config.Config) -> Report:
@@ -218,11 +294,13 @@ def reconcile(cfg: config.Config) -> Report:
     owned: dict[str, Any] = data["skills"]
     want = wanted(cfg)
     every = slugs(cfg)
-    for slug, content in want.items():
+    for slug, (content, script) in want.items():
         folder = skillfmt.skill_name(slug, every)
-        old = str(owned.get(slug, {}).get("dir") or skillfmt.PREFIX + slug)
+        old = folder_of(slug, owned.get(slug, {}))
         if slug in owned and old != folder:  # renamed (no more juno-juno-…): drop the old folder
+            sync_script(cfg, slug, old, owned[slug], "", report)
             remove(cfg, slug, old)
+            owned[slug] = {**owned[slug], "script": ""}
         path = skill_file(cfg, slug, folder)
         current = store.read_text(path)
         if slug not in owned and os.path.exists(os.path.dirname(path)):
@@ -235,17 +313,21 @@ def reconcile(cfg: config.Config) -> Report:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             fs.atomic_write(path, content.encode("utf-8"), 0o644)
             report.written.append(slug)
+        sync_script(cfg, slug, folder, owned.get(slug, {}), script, report)
         owned[slug] = {"sha": skillfmt.sha(content), "t": round(time.time(), 3), "dir": folder}
+        owned[slug] |= {"script": skillfmt.sha(script)} if script else {}
     for slug in [s for s in owned if s not in want]:
-        folder = str(owned[slug].get("dir") or skillfmt.PREFIX + slug)
+        folder = folder_of(slug, owned[slug])
         current = store.read_text(skill_file(cfg, slug, folder))
         if current and skillfmt.sha(current) != owned[slug].get("sha"):
             backup(cfg, slug, current)
             report.drifted.append(slug)
+        sync_script(cfg, slug, folder, owned[slug], "", report)
         remove(cfg, slug, folder)
         del owned[slug]
         report.removed.append(slug)
-    data["sig"] = signature(cfg)
+    data["sig"] = signature(cfg, owned)
+    data["script_drift"] = drift(data) | {s: round(time.time(), 3) for s in report.scripts}
     data["skipped"] = report.skipped
     save(cfg, data)
     return report
@@ -253,7 +335,8 @@ def reconcile(cfg: config.Config) -> Report:
 
 def maybe_reconcile(cfg: config.Config) -> Report | None:
     """Reconcile only when a procedure file or the settings changed since the last pass."""
-    if load(cfg).get("sig") == signature(cfg):
+    data = load(cfg)
+    if data.get("sig") == signature(cfg, data["skills"]):
         return None
     return reconcile(cfg)
 

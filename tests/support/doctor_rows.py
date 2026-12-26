@@ -117,6 +117,10 @@ def noisy_procedure(case: WriteCase) -> None:
     fires(case, "procedure-ship", "deploy")
 
 
+def stray_script(case: WriteCase) -> None:
+    case.put("procedures/ship.py", "print('typed by hand')\n")
+
+
 def full_threads(case: WriteCase) -> None:
     lines = "".join(f"- [t{n}] question {n} · since 2026-12-01\n" for n in range(30))
     case.put("threads.md", "# Threads\n\n" + lines)
@@ -406,6 +410,14 @@ EXTRA_ROWS = (
             "triggers: [make release-train]",
         ),
         noisy_procedure,
+    ),
+    Row(
+        "procedure script",
+        "juno procedures script {}",
+        "procedure scripts",
+        "is named by no procedure",
+        ("procedures", "script", "ship", "--remove", "--evidence", QUOTE),
+        stray_script,
     ),
     Row(
         "threads full",

@@ -10,6 +10,7 @@ from unittest import mock
 from juno.adapters import evidenceio, reportio, store
 from juno.core import evidence, linekey
 from tests import test_overflow_subjects as moves
+from tests.support import slack, timing
 from tests.test_evidence import ERROR, Verbs
 
 LOCK = "Invoice worker needs the ledger lock"
@@ -190,11 +191,12 @@ class Life(Verbs):
 
     # A busy lock.
 
+    @timing
     def test_a_busy_lock_costs_little_and_leaves_one_log_line(self) -> None:
         with evidenceio.locked(self.cfg):
             started = time.monotonic()
             wid = self.pitfall()
-            self.assertLess(time.monotonic() - started, 1.5)
+            self.assertLess(time.monotonic() - started, slack(1.5))
         self.assertIn(LESSON, self.get("pitfalls.md"))
         self.assertNotIn(wid, evidenceio.writes(self.cfg))
         log = store.read_text(os.path.join(self.sb.state, "hook-errors.log")).splitlines()

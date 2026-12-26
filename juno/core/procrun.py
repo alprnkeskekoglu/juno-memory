@@ -31,6 +31,7 @@ LED = "led"
 NOISE = (IRRELEVANT, "unused", LED)  # what a full window drops first, in this order
 NO_USE = (IRRELEVANT, LED)  # rows that are no sign of use for the curator
 KEEP = 10
+FIXED = "fixed"  # in a clean row: hashes of the steps that ran exactly as written (#133)
 
 
 def steps_of(body: str) -> list[str]:
@@ -137,6 +138,9 @@ def joined(runs: Sequence[dict[str, Any]], row: dict[str, Any]) -> dict[str, Any
         or row["outcome"] == IRRELEVANT
     ):
         return {**old, **({"t": row["t"]} if "t" in row else {})}
+    if old and old.get("outcome") == row["outcome"] == "ok" and old.get("sha") == row.get("sha"):
+        marks = {*(old.get(FIXED) or ()), *(row.get(FIXED) or ())}  # a later card saw other steps
+        return {**row, FIXED: sorted(marks)} if marks else row
     return row
 
 

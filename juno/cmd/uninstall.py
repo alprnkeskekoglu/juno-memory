@@ -70,6 +70,7 @@ def remove_skills(cfg: config.Config, dry: bool) -> None:
     for slug in owned:
         folder = str(skills[slug].get("dir") or f"juno-{slug}")
         if not dry:
+            skillsync.sync_script(cfg, slug, folder, skills[slug], "", skillsync.Report())
             skillsync.remove(cfg, slug, folder)
         say(f"skills: {'would remove' if dry else 'removed'} {folder}")
     if owned and not dry:
