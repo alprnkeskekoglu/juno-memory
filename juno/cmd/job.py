@@ -181,7 +181,10 @@ def forget_row(
 ) -> gate.Result:
     topic = check_topic(row.get("topic"))
     rel = f"knowledge/{topic}.md"
-    private_fields(rel, gate.read(cfg, rel))
+    text = gate.read(cfg, rel)
+    if not text:
+        raise Refused(f"{rel} is not in the vault (its last line may be archived)", MISSING)
+    private_fields(rel, text)
     number = row.get("line")
     if not isinstance(number, int) or isinstance(number, bool) or number < 1:
         raise Refused("a forget row needs a line number", USAGE)

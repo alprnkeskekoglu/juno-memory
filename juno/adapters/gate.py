@@ -20,6 +20,8 @@ from juno.core import (
 from juno.core.errors import CAP, EVIDENCE, FORMAT, PATH, Refused
 from juno.core.ledger import Segment
 
+BEFORE_MAX = 64 * 1024  # a larger file is undone by lines, as before
+
 
 @dataclass(frozen=True)
 class Result:
@@ -194,6 +196,19 @@ def model_safe(new_text: str, old: str, rel: str) -> str:
     return "".join(lines)
 
 
+def exact_before(path: str, old: str) -> dict[str, object]:
+    """The old text as it was when its lines alone cannot rebuild it (CRLF, a BOM, no newline at
+    the end), so `juno undo` gives the bytes back; {} for a plain file, the usual case."""
+    raw = fs.read_bytes(path)
+    if not raw or len(raw) > BEFORE_MAX:
+        return {}
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return {}
+    return {} if text == "\n".join(old.splitlines()) + "\n" else {"before": text}
+
+
 def commit(
     cfg: config.Config,
     seg: Segment,
@@ -225,6 +240,7 @@ def commit(
         return Result(None, rel, False)
     if run_cap and not engine and not (extra and "of" in extra):
         check_run_cap(cfg, seg)
+    before = exact_before(path, old)
     store.backup(cfg, path)
     if delete:
         os.unlink(path)
@@ -244,6 +260,7 @@ def commit(
             "evidence": evidence,
             "after": fs.sha256(new_text.encode("utf-8")),
             "hunks": writegate.encode(writegate.hunks(old, new_text)),
+            **before,
             **({"engine": True} if engine else {}),
             **(extra or {}),
         },

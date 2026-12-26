@@ -1,9 +1,9 @@
 import argparse
 
 from juno import config
-from juno.adapters import gate, guardio
+from juno.adapters import forgotten, gate, guardio
 from juno.cmd import fix, forget, gateio, write
-from juno.core import consolidate, topics, writegate
+from juno.core import consolidate, emptyfile, topics, writegate
 from juno.core.errors import LENGTH, USAGE, Refused
 
 
@@ -35,27 +35,26 @@ def do(cfg: config.Config, args: argparse.Namespace) -> int:
             raise Refused("the lines are not in the same section of the file", USAGE)
         first = min(numbers) - 1
         gone = [lines[n - 1] for n in sorted(numbers)]
+        original = gate.read(cfg, rel)
         bullet = lines[first].startswith("- ") and not text.startswith("- ")
         lines[first] = ("- " if bullet else "") + text
         fix.check_patterns(rel, lines[first])
         for n in sorted(numbers, reverse=True):
             if n - 1 != first:
                 del lines[n - 1]
-        res = gate.commit(cfg, seg, "merge", rel, writegate.join(lines), evidence)
+        # A merged line that says nothing (`Links: ...`) empties the file, as a forget would.
+        empty = emptyfile.empty(rel, "\n".join(lines))
+        new = "" if empty else writegate.join(lines)
+        res = gate.commit(cfg, seg, "merge", rel, new, evidence, delete=empty)
         day = write.today()
-        archive = forget.ARCHIVE.format(month=day[:7])
         kept = [f"{old} · forgotten {day} · from {rel} · {res.id}" for old in gone]
-        old_archive = gate.read(cfg, archive) or "# Forgotten lines\n\n"
-        gate.commit(
-            cfg,
-            seg,
-            "merge-archive",
-            archive,
-            writegate.join([*old_archive.splitlines(), *kept]),
-            evidence,
-            extra={"link": res.id},
-            run_cap=False,
-        )
+        if empty:
+            kept[-1] = emptyfile.archive_line(gone[-1], "forgotten", day, rel, res.id, original)
+        forgotten.keep(cfg, seg, "merge-archive", kept, evidence, res.id)
+        note = forget.left_note(cfg, rel)
     if rel == topics.PITFALLS_FILE:
         guardio.after_write(cfg)
-    return gateio.report(res, f"{len(numbers)} lines merged into one in")
+    code = gateio.report(res, f"{len(numbers)} lines merged into one in")
+    if note:
+        print(note)
+    return code

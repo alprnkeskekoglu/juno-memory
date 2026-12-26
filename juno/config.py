@@ -169,6 +169,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
             "procedures",
             "overflow",
         ],
+        "overflow_apply": False,
         "promote_days": 7,
         "promote_days_global": 14,
     },

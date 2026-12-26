@@ -1,5 +1,5 @@
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from juno.core import links
 from juno.core.vaultfmt import is_archived, is_private, kind_of, parse_frontmatter
@@ -21,12 +21,17 @@ def link_checks(files: Mapping[str, str]) -> list[Check]:
     return scan_links(files)[0]
 
 
-def scan_links(files: Mapping[str, str]) -> tuple[list[Check], list[str]]:
+def scan_links(
+    files: Mapping[str, str], left: Collection[str] = ()
+) -> tuple[list[Check], list[str]]:
     """The link checks and the notes nothing links to (sorted by folder).
 
     Wikilinks and local Markdown links (see links.refs): missing files WARN with a ghost
     summary, missing #headings WARN separately, and INFO counts (never names) for links into
-    private or archived notes and for notes nothing links to."""
+    private or archived notes and for notes nothing links to. `left` names the files that went to
+    the archive with their last line (#124): a link to one is history, not a broken link."""
+    past = {r.casefold() for r in left}
+    past_stems = {r.rsplit("/", 1)[-1] for r in past}
     by_rel = {r[:-3].casefold(): r for r in files}
     by_md = {r.casefold(): r for r in files}
     stems: dict[str, list[str]] = {}
@@ -42,7 +47,7 @@ def scan_links(files: Mapping[str, str]) -> tuple[list[Check], list[str]]:
     heads: dict[str, links.Headings] = {}
     broken: list[tuple[str, int, str]] = []
     bad_heads: list[tuple[str, int, str]] = []
-    wikis = mds = shared = to_hidden = 0
+    wikis = mds = shared = to_hidden = to_left = 0
     linked_in: set[str] = set()
     for rel, text in sorted(files.items()):
         for ref in links.refs(rel, text):
@@ -62,6 +67,12 @@ def scan_links(files: Mapping[str, str]) -> tuple[list[Check], list[str]]:
             else:
                 mds += 1
             if not found:
+                target = ref.path.casefold()
+                if wiki:
+                    target = target.removesuffix(".md") + ".md"
+                if target in past or (wiki and "/" not in target and target in past_stems):
+                    to_left += 1
+                    continue
                 shown = f"[[{ref.path}]]" if wiki else f"({ref.shown.partition('#')[0]})"
                 broken.append((rel, ref.line, shown))
                 continue
@@ -100,6 +111,9 @@ def scan_links(files: Mapping[str, str]) -> tuple[list[Check], list[str]]:
         )
     if shared:
         out.append(("INFO", "links", SHARED_LINKS % shared))
+    if to_left:
+        said = f"{to_left} links point to files archived with their last line (not broken)"
+        out.append(("INFO", "links", said))
     if to_hidden:
         said = (
             f"{to_hidden} links from visible notes point to private or archived notes (not listed)"

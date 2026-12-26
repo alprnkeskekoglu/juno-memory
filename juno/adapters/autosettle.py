@@ -180,7 +180,11 @@ def staged_write(p: Pass, item: Item) -> str | None:
 
 def overflow_move(p: Pass, item: Item) -> str | None:
     """A Gotchas overflow move (#85): the profile write and its knowledge files, one run row each
-    and one settled approval. Every check runs again; a refusal writes nothing."""
+    and one settled approval. Every check runs again; a refusal writes nothing. Off until the user
+    has read some plans and sets `overflow_apply` (#117); lines for a file the user made always
+    wait for them."""
+    if not p.cfg.get_bool("autonomy", "overflow_apply"):
+        return None
     from juno.adapters import overflowio  # late: heavy, only for this kind
 
     extra: dict[str, object] = {
@@ -196,7 +200,7 @@ def overflow_move(p: Pass, item: Item) -> str | None:
         return None
     p.counts["overflow"] = p.counts.get("overflow", 0) + 1
     p.left -= 1
-    return WROTE
+    return HELD if item.get("groups") else WROTE
 
 
 def learn_pref(p: Pass, item: Item) -> str | None:

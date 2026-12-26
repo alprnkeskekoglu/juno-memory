@@ -74,6 +74,18 @@ def expected(setting: str, preset: str) -> str:
     return ""
 
 
+def spoken(setting: str, preset: str, prompts: Sequence[str]) -> str:
+    """The language the user talks to Claude in, when it is not English ('' otherwise): the one
+    the config names, else under `multi` Turkish when most of the typed prompts look Turkish.
+    Vault text is always English (core.md), so '' also means: the same as the vault."""
+    if setting in LANGUAGES:
+        return setting
+    if preset != "multi":
+        return PRESET_LANGUAGE.get(preset, "")
+    turkish = sum(fold.looks_turkish(text) for text in prompts)
+    return "tr" if turkish * 2 > len(prompts) else ""
+
+
 def name(lang: str) -> str:
     return LANGUAGES.get(lang, lang)
 

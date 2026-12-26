@@ -1,0 +1,245 @@
+{
+ "questions": [
+  {
+   "id": "hold-tr-s-01",
+   "lang": "tr",
+   "question": "tidegate'in canary'sini yüzde kaçla başlatıyorduk",
+   "expect": [
+    "knowledge/tidegate-canary.md"
+   ]
+  },
+  {
+   "id": "hold-tr-s-02",
+   "lang": "tr",
+   "question": "brasskey'de refresh token'ın ömrü kaç gün",
+   "expect": [
+    "knowledge/brasskey-token-lifetime.md"
+   ]
+  },
+  {
+   "id": "hold-tr-s-03",
+   "lang": "tr",
+   "question": "flaky testleri quarantine'e hangi durumda alıyoruz",
+   "expect": [
+    "knowledge/cogwheel-flaky-quarantine.md"
+   ]
+  },
+  {
+   "id": "hold-tr-s-04",
+   "lang": "tr",
+   "question": "mossbank'taki dashboard'lar saat kaçta yenileniyor",
+   "expect": [
+    "knowledge/mossbank-dashboard-refresh.md"
+   ]
+  },
+  {
+   "id": "hold-tr-q-01",
+   "lang": "tr",
+   "question": "yedekleri ne zaman siliyorduk",
+   "expect": [
+    "decisions/backup-retention.md"
+   ]
+  },
+  {
+   "id": "hold-tr-q-02",
+   "lang": "tr",
+   "question": "etiketleri kim atıyor",
+   "expect": [
+    "decisions/release-tagging.md"
+   ]
+  },
+  {
+   "id": "hold-tr-x-01",
+   "lang": "tr",
+   "question": "şifresini unutan kullanıcıya giden posta niye geç ulaşıyordu",
+   "expect": [
+    "notes/2026-03-27-reset-mail-delay.md"
+   ]
+  },
+  {
+   "id": "hold-tr-x-02",
+   "lang": "tr",
+   "question": "aynı kişi iki kere kayıtlıysa hangisini tutuyoruz",
+   "expect": [
+    "knowledge/mossbank-duplicate-customers.md"
+   ]
+  },
+  {
+   "id": "hold-tr-x-03",
+   "lang": "tr",
+   "question": "mağaza incelemesine göndermeden önce neleri deniyoruz",
+   "expect": [
+    "procedures/store-submission.md"
+   ]
+  },
+  {
+   "id": "hold-tr-x-04",
+   "lang": "tr",
+   "question": "dövizli faturada kuru hangi tarihten alıyoruz",
+   "expect": [
+    "knowledge/coppermill-exchange-rate.md"
+   ]
+  },
+  {
+   "id": "hold-tr-x-05",
+   "lang": "tr",
+   "question": "iş görüşmesinde adaylara neler soruyoruz",
+   "expect": [
+    "knowledge/interview-loop.md"
+   ]
+  },
+  {
+   "id": "hold-tr-x-06",
+   "lang": "tr",
+   "question": "çok uzun belgelerde bellek neden şişiyordu",
+   "expect": [
+    "notes/2026-08-29-large-document-memory.md"
+   ]
+  },
+  {
+   "id": "hold-en-n-01",
+   "lang": "en",
+   "question": "why did retries make the outage worse",
+   "expect": [
+    "notes/2026-08-07-retry-storm.md"
+   ]
+  },
+  {
+   "id": "hold-en-n-02",
+   "lang": "en",
+   "question": "what do we do with spam that gets through to the inbox",
+   "expect": [
+    "knowledge/deskbell-spam.md"
+   ]
+  },
+  {
+   "id": "hold-en-n-03",
+   "lang": "en",
+   "question": "the last release is broken, how do I go back to the previous one",
+   "expect": [
+    "procedures/roll-back-release.md"
+   ]
+  },
+  {
+   "id": "hold-en-n-04",
+   "lang": "en",
+   "question": "what columns am I supposed to add to a new warehouse table",
+   "expect": [
+    "knowledge/mossbank-table-columns.md"
+   ]
+  },
+  {
+   "id": "hold-en-n-05",
+   "lang": "en",
+   "question": "how does larkpost decide which translation someone gets",
+   "expect": [
+    "knowledge/larkpost-template-language.md"
+   ]
+  },
+  {
+   "id": "hold-en-n-06",
+   "lang": "en",
+   "question": "what did people complain about most in the spring retro",
+   "expect": [
+    "notes/2026-04-24-spring-retrospective.md"
+   ]
+  },
+  {
+   "id": "hold-en-n-07",
+   "lang": "en",
+   "question": "can someone sign up without a mouse, only with the keyboard",
+   "expect": [
+    "knowledge/reedpane-signup-accessibility.md"
+   ]
+  },
+  {
+   "id": "hold-en-k-01",
+   "lang": "en",
+   "question": "HLK-203",
+   "expect": [
+    "handoffs/HLK-203.md"
+   ]
+  },
+  {
+   "id": "hold-en-k-02",
+   "lang": "en",
+   "question": "what does scripts/rekey.sh do",
+   "expect": [
+    "knowledge/brasskey-key-rotation.md"
+   ]
+  },
+  {
+   "id": "hold-en-k-03",
+   "lang": "en",
+   "question": "which pages get hreflang tags",
+   "expect": [
+    "knowledge/reedpane-alternate-languages.md",
+    "handoffs/reedpane.md"
+   ]
+  },
+  {
+   "id": "hold-en-k-04",
+   "lang": "en",
+   "question": "why did we raise the header limit in ZQT-562",
+   "expect": [
+    "handoffs/ZQT-562.md"
+   ]
+  },
+  {
+   "id": "hold-en-k-05",
+   "lang": "en",
+   "question": "why does the export job set umask 077",
+   "expect": [
+    "notes/2026-07-18-export-umask.md"
+   ]
+  },
+  {
+   "id": "hold-ctl-tr-01",
+   "lang": "tr",
+   "question": "akşam yemeğinde hangi çorbayı yapıyorduk",
+   "control": true
+  },
+  {
+   "id": "hold-ctl-tr-02",
+   "lang": "tr",
+   "question": "uçak biletini ne zaman almıştık",
+   "control": true
+  },
+  {
+   "id": "hold-ctl-tr-03",
+   "lang": "tr",
+   "question": "yüzme kursu hangi gün başlıyor",
+   "control": true
+  },
+  {
+   "id": "hold-ctl-tr-04",
+   "lang": "tr",
+   "question": "yıllık izin talebini nereye yazıyoruz",
+   "control": true
+  },
+  {
+   "id": "hold-ctl-en-01",
+   "lang": "en",
+   "question": "what is a good marinade for grilled chicken",
+   "control": true
+  },
+  {
+   "id": "hold-ctl-en-02",
+   "lang": "en",
+   "question": "which chess opening did we study last week",
+   "control": true
+  },
+  {
+   "id": "hold-ctl-en-03",
+   "lang": "en",
+   "question": "what was the salary band for the new designer",
+   "control": true
+  },
+  {
+   "id": "hold-ctl-en-04",
+   "lang": "en",
+   "question": "which vendor records our video calls",
+   "control": true
+  }
+ ]
+}

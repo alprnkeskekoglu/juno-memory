@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from juno.adapters import agentcalls, guardio, topicsio
-from juno.core import guards, topics
+from juno.core import guards, trigshape
 from juno.handlers import pre_tool_use
 from tests.support import patched_environ, slack, timing
 from tests.support.guardcase import (
@@ -239,7 +239,7 @@ class Speed(GuardCase):
             samples = []
             for _ in range(21):
                 re.purge()  # each hook is a new process and compiles every pattern
-                topics._patterns.clear()
+                trigshape._patterns.clear()
                 started = time.perf_counter()
                 self.assertEqual(pre_tool_use.ask_guards(cfg, payload), (None, ""))
                 samples.append((time.perf_counter() - started) * 1000)

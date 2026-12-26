@@ -17,7 +17,7 @@ from juno.core import (
 )
 from juno.core.errors import CAP, CONFLICT, EVIDENCE, FORMAT, MISSING, USAGE, Refused
 from juno.core.ledger import Segment
-from juno.core.overflow import moved_provenance
+from juno.core.movedates import moved_provenance
 
 URL_RE = re.compile(r"^https?://[^\s·]{4,200}$")
 MAX_URLS = 2
@@ -69,6 +69,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="a fragment of each line as it is now, one per line, in the order of the lines",
     )
     gateio.evidence_option(move)
+    over = sub.add_parser(
+        "overflow", help="plan the move of the Gotchas lines a repo pack cuts, and queue it"
+    )
+    over.add_argument("--repo", help="only this repo's profile")
+    over.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
 
 
 def provenance(cfg: config.Config, seg: Segment, args: argparse.Namespace) -> str:
@@ -176,15 +181,12 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
                     f"line {number} of {profile} is not a bullet under ## Gotchas", FORMAT
                 )
             moved.append(line)
-        valid_from, verified, sources = moved_provenance(lines, moved, src, write.today())
         head = writegate.frontmatter(
             {
                 "title": f"{repo} {slug}",
                 "topic": f"{repo}-{slug}",
                 "repos": f"[{repo}]",
-                "sources": f"[{', '.join(sources)}]",
-                "valid_from": valid_from,
-                "verified": verified,
+                **moved_provenance(lines, moved, src, write.today()),
             }
         )
         body = f"{head}\n# {repo}-{slug}\n\n" + "\n".join(moved) + "\n"
@@ -204,7 +206,12 @@ def do_move(cfg: config.Config, args: argparse.Namespace) -> int:
     return gateio.report(res, f"{len(numbers)} lines moved to {rel} from")
 
 
+def do_overflow(cfg: config.Config, args: argparse.Namespace) -> int:
+    from juno.cmd import overflowplan  # late: only this action plans a move
+
+    return overflowplan.do(cfg, args)
+
+
 def run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
-    return gateio.run_verb(
-        args, env, {"triggers": do_triggers, "move": do_move}.get(args.action, do)
-    )
+    actions = {"triggers": do_triggers, "move": do_move, "overflow": do_overflow}
+    return gateio.run_verb(args, env, actions.get(args.action, do))

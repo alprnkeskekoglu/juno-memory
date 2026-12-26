@@ -75,4 +75,6 @@ def deliver(cfg: config.Config, payload: dict[str, Any], kind: str) -> str:
         return True
 
     budget = cfg.get_int("caps", "hook_output_chars")
-    return topics.render(DiskVault(cfg), hits, claim, budget, marks=itemgate.marks(cfg, hits))
+    text = topics.render(DiskVault(cfg), hits, claim, budget, marks=itemgate.marks(cfg, hits))
+    itemgate.note_shown(cfg, sid, text)
+    return text

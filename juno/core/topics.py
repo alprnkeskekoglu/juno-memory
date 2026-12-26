@@ -13,6 +13,7 @@ from juno.core.procblock import STEP_RE as STEP_RE
 from juno.core.procblock import procedure_block as procedure_block
 from juno.core.procblock import short as short
 from juno.core.procfmt import procedure_text as procedure_text
+from juno.core.trigshape import pattern as pattern
 from juno.core.view import VaultView
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
@@ -59,7 +60,6 @@ GENERIC_TRIGGERS = frozenset(
 )
 
 Entry = list[Any]
-_patterns: dict[str, re.Pattern[str]] = {}
 
 
 def topic_slug(name: str) -> str | None:
@@ -252,15 +252,6 @@ def build_entries(files: list[tuple[str, str]], preset: str = "none") -> list[En
         if triggers and found_name:
             entries.append([KNOWLEDGE_PREFIX + found_name.group(1), relpath, triggers])
     return [e for e in entries if e[2] or len(e) > 3]
-
-
-def pattern(trigger: str) -> re.Pattern[str]:
-    compiled = _patterns.get(trigger)
-    if compiled is None:
-        left = r"(?<![^\W_])" if trigger[0].isalnum() else ""
-        right = r"(?![^\W_])" if trigger[-1].isalnum() else ""
-        compiled = _patterns[trigger] = re.compile(left + re.escape(trigger) + right)
-    return compiled
 
 
 def search_text(text: str, preset: str = "none") -> str:
@@ -555,9 +546,9 @@ def render(
         elif len(hit) > 3:
             block = pitfall_block(view, hit[3])
         else:
-            block = knowledge_block(
-                view, relpath, (found or {}).get(name, ()), (marks or {}).get(name)
-            )
+            fired = (found or {}).get(name, ())
+            doubts = (marks or {}).get(name)
+            block = knowledge_block(view, relpath, fired, doubts, budget=budget - used)
         if block and len(hit) > 3 and (marks or {}).get(name):
             block += f" ({(marks or {})[name]})"
         label = RULES_LABEL if is_topic else CONTEXT_LABEL

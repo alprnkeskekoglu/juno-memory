@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from juno.cmd import init
-from juno.core import shim
+from juno.core import migrate, shim
 from tests.support import SandboxCase, realistic_settings
 
 
@@ -87,7 +87,7 @@ class Init(SandboxCase):
         self.init()
         with open(os.path.join(self.sb.vault, "juno-brain.toml"), "rb") as handle:
             data = tomllib.load(handle)
-        self.assertEqual(data["schema_version"], 12)
+        self.assertEqual(data["schema_version"], migrate.CODE_SCHEMA_VERSION)
         self.assertRegex(str(data["created"]), r"^\d{4}-\d{2}-\d{2}$")
         self.assertTrue(os.path.isfile(os.path.join(self.sb.vault, "core.md")))
         self.assertEqual(os.path.getsize(os.path.join(self.sb.vault, "rules", "global.md")), 0)
@@ -142,7 +142,7 @@ class Init(SandboxCase):
     def test_newer_schema_refused(self) -> None:
         self.init()
         with open(os.path.join(self.sb.vault, "juno-brain.toml"), "w", encoding="utf-8") as handle:
-            handle.write("schema_version = 13\n")
+            handle.write(f"schema_version = {migrate.CODE_SCHEMA_VERSION + 1}\n")
         self.assertEqual(self.init()[0], 2)
 
     def test_dry_run_writes_nothing(self) -> None:

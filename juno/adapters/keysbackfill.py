@@ -1,11 +1,12 @@
 import os
 import sys
+import time
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from juno import config
 from juno.adapters import fs, index, keysio, modelcall
-from juno.core import cardfmt, search, vaultfmt
+from juno.core import cardfmt, replylang, search, vaultfmt
 from juno.core import keys as keycore
 
 SYSTEM = (
@@ -25,13 +26,20 @@ class Scan(NamedTuple):
     total: int
     keyed: int
     reasons: dict[str, int]
+    unsaid: list[dict[str, Any]]  # rows with facts and no keys asked for in the language yet
 
 
-def scan(cfg: config.Config) -> Scan:
+def spoken(cfg: config.Config) -> str:
+    """The language the config names for the conversation, '' when it is English or not named."""
+    return replylang.spoken(cfg.get_str("language", "reply"), cfg.get_str("language", "preset"), [])
+
+
+def scan(cfg: config.Config, lang: str = "") -> Scan:
     have = keysio.load_rows(keysio.keys_path(cfg.state))
     todo: list[Passage] = []
     retry: list[Passage] = []
     reasons: dict[str, int] = {}
+    unsaid: dict[str, dict[str, Any]] = {}  # by hash: two files may hold one passage
     total = keyed = 0
     for rel, path, sig, dev in index.walk(cfg.vault):
         try:
@@ -51,12 +59,14 @@ def scan(cfg: config.Config) -> Scan:
                 todo.append((rel, h, raw))
             elif row["facts"]:
                 keyed += 1
+                if lang and lang not in row.get("said", {}):
+                    unsaid[h] = row
             else:
                 why = str(row.get("why") or "none")
                 reasons[why] = reasons.get(why, 0) + 1
                 if not row.get("retried"):
                     retry.append((rel, h, raw))
-    return Scan(todo, retry, total, keyed, reasons)
+    return Scan(todo, retry, total, keyed, reasons, list(unsaid.values()))
 
 
 def missing(cfg: config.Config) -> tuple[list[Passage], int, int]:
@@ -94,11 +104,72 @@ def run_batch(
     return keyed, len(batch) - keyed, cost
 
 
+def said_batch(
+    cfg: config.Config,
+    batch: list[dict[str, Any]],
+    budget: float,
+    model: str,
+    call: Call,
+    lang: str,
+) -> tuple[int, int, float]:
+    """Ask for the keys in `lang` of rows that have facts. An answered row is stored even with no
+    usable key, so it is asked once; a row the answer leaves out is asked by the next run."""
+    ids = [str(i) for i in range(1, len(batch) + 1)]
+    fence = "facts-" + os.urandom(6).hex()
+    items = [(pid, row["facts"]) for pid, row in zip(ids, batch, strict=True)]
+    prompt = keycore.said_prompt(items, fence, replylang.name(lang))
+    answer, cost = call(cfg, prompt, budget, model=model, system=SYSTEM)
+    got = keycore.answer_map(answer)
+    rows = []
+    for pid, row in zip(ids, batch, strict=True):
+        if pid in got:
+            keys = keycore.check_said(got[pid], len(row["facts"]) * keycore.SAID_MAX)
+            said = {**row.get("said", {}), lang: keys}
+            rows.append({**row, "said": said, "t": int(time.time())})
+    keysio.append(cfg.state, rows)
+    filled = sum(1 for r in rows if r["said"][lang])
+    return filled, len(batch) - filled, cost
+
+
+def spend[T](
+    out: dict[str, Any],
+    todo: list[T],
+    max_usd: float,
+    floor: float,
+    names: tuple[str, str],
+    run: Callable[[list[T], float], tuple[int, int, float]],
+) -> None:
+    """Run `todo` in batches until the money or the model stops it. A batch is on disk before the
+    next one starts, so an interrupted run never repeats a finished one."""
+    batches = [todo[i : i + keycore.BATCH] for i in range(0, len(todo), keycore.BATCH)]
+    out["batches"] += len(batches)
+    for number, batch in enumerate(batches, 1):
+        left = max_usd - out["cost_usd"]
+        if left < floor:
+            out["stopped"] = "max-usd"
+            return
+        try:
+            good, bad, cost = run(batch, min(BATCH_USD, left))
+        except cardfmt.Failed as exc:
+            out["cost_usd"] = round(out["cost_usd"] + exc.cost, 4)
+            out["stopped"] = f"model: {exc}"[:160]
+            return
+        out[names[0]] += good
+        out[names[1]] += bad
+        out["cost_usd"] = round(out["cost_usd"] + cost, 4)
+        out["calls"] += 1
+        sys.stderr.write(
+            f"batch {number}/{len(batches)}: {good} {names[0]}, {bad} {names[1]}, "
+            f"${out['cost_usd']:.2f} spent\n"
+        )
+
+
 def backfill(
     cfg: config.Config,
     limit: int | None,
     max_usd: float,
     call: Call = modelcall.call_model,
+    lang: str = "",
 ) -> dict[str, Any]:
     fs.ensure_private_dir(cfg.state)
     model = cfg.get_str("keys", "model") or cfg.get_str("handoff", "model") or "sonnet"
@@ -106,40 +177,36 @@ def backfill(
     with fs.locked(os.path.join(cfg.state, "keys.lock"), 0.2):
         found = scan(cfg)
         again = frozenset(h for _, h, _ in found.retry)
-        todo = found.todo + found.retry
-        total = found.total
-        todo = todo[:limit] if limit is not None else todo
-        batches = [todo[i : i + keycore.BATCH] for i in range(0, len(todo), keycore.BATCH)]
-        out: dict[str, Any] = {"passages": total, "pending": len(todo), "keyed": 0, "dropped": 0}
-        out.update(batches=len(batches), cost_usd=0.0, calls=0, stopped=None, model=model)
-        for number, batch in enumerate(batches, 1):
-            left = max_usd - out["cost_usd"]
-            if left < floor:
-                out["stopped"] = "max-usd"
-                break
-            try:
-                keyed, dropped, cost = run_batch(
-                    cfg, batch, min(BATCH_USD, left), model, call, again
-                )
-            except cardfmt.Failed as exc:
-                out["cost_usd"] = round(out["cost_usd"] + exc.cost, 4)
-                out["stopped"] = f"model: {exc}"[:160]
-                break
-            out["keyed"] += keyed
-            out["dropped"] += dropped
-            out["cost_usd"] = round(out["cost_usd"] + cost, 4)
-            out["calls"] += 1
-            sys.stderr.write(
-                f"batch {number}/{len(batches)}: {keyed} keyed, {dropped} dropped, "
-                f"${out['cost_usd']:.2f} spent\n"
-            )
+        todo = (found.todo + found.retry)[:limit]
+        out: dict[str, Any] = {"passages": found.total, "pending": len(todo)}
+        out.update(keyed=0, dropped=0, batches=0, cost_usd=0.0, calls=0, stopped=None, model=model)
+        spend(
+            out,
+            todo,
+            max_usd,
+            floor,
+            ("keyed", "dropped"),
+            lambda batch, usd: run_batch(cfg, batch, usd, model, call, again),
+        )
+        if not lang or out["stopped"]:
+            return out
+        rows = scan(cfg, lang).unsaid[:limit]  # with the passages just keyed
+        out.update(said=0, said_none=0, language=lang)
+        spend(
+            out,
+            rows,
+            max_usd,
+            floor,
+            ("said", "said_none"),
+            lambda batch, usd: said_batch(cfg, batch, usd, model, call, lang),
+        )
     return out
 
 
-def status(cfg: config.Config) -> dict[str, Any]:
-    found = scan(cfg)
+def status(cfg: config.Config, lang: str = "") -> dict[str, Any]:
+    found = scan(cfg, lang)
     empty = sum(found.reasons.values())
-    return {
+    out = {
         "total": found.total,
         "keyed": found.keyed,
         "empty": empty,
@@ -147,3 +214,6 @@ def status(cfg: config.Config) -> dict[str, Any]:
         "retry": len(found.retry),
         "reasons": found.reasons,
     }
+    if lang:
+        out.update(language=lang, said=found.keyed - len(found.unsaid), unsaid=len(found.unsaid))
+    return out

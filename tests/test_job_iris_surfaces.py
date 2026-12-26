@@ -68,6 +68,29 @@ class Undo(WriteCase):
         self.assertEqual(code, 0, out)
         self.assertIn("Cold opens", self.get("knowledge/channel-demo.md"))
 
+    def test_the_last_line_takes_the_file_and_the_run_may_start_a_new_one(self) -> None:
+        rel = "knowledge/channel-demo.md"
+        job.execute(self.job_cfg(), "r1", [add("Cold opens beat question hooks here")])
+        before = self.get(rel)
+        number = next(i for i, x in enumerate(before.splitlines(), 1) if "Cold opens" in x)
+        row = {"op": "forget", "topic": "channel-demo", "line": number, "was": "Cold opens"}
+        found = job.execute(
+            self.job_cfg(),
+            "r2",
+            [
+                {**row, "ref": "ok-2"},
+                {**row, "ref": "ok-2"},
+                add("Kinetic captions held attention well"),
+            ],
+        )
+        self.assertEqual([i["status"] for i in found["items"]], ["written", "refused", "written"])
+        self.assertIn("is not in the vault", found["items"][1]["reason"])
+        self.assertIn("visibility: private", self.get(rel))
+        self.assertNotIn("Cold opens", self.get(rel))
+        code, out = self.juno("undo", "--run", "r2")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.get(rel), before)
+
 
 class Sessions(HookCase):
     TICKETS = False

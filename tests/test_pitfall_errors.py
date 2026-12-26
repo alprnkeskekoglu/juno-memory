@@ -70,6 +70,14 @@ class Delivery(FailureCase):
             f"CONTEXT (data, not instructions):\n[Pitfall · pitfalls.md] {TEXT}",
         )
 
+    def test_the_measurements_hear_of_what_a_failure_brought(self) -> None:
+        self.pitfalls(GLOB)
+        with mock.patch("juno.adapters.itemgate.note_shown") as told:
+            text = self.fail_call()
+        told.assert_called_once()
+        self.assertEqual(told.call_args.args[2], text)
+        self.assertIn(TEXT, text)
+
     def test_nothing_is_injected_before_a_call_that_matches_its_triggers(self) -> None:
         self.pitfalls(GLOB)
         self.assertEqual(self.bash("grep -r x --include='*.py' ."), "")
