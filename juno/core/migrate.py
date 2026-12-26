@@ -282,7 +282,10 @@ def add_decisions(text: str, blocks: list[str], section: str) -> str:
 
 
 def said(line: str) -> str:
-    return fold.fold(writegate.claim(line), "none")
+    claim = writegate.claim(line)
+    if not any(c.isalpha() for c in claim):
+        claim = line  # "- 2026-01-02 · Use Redis": the first field is a date and says nothing
+    return fold.fold(claim, "none")
 
 
 def merge_decision_files(into: str, other: str) -> str:

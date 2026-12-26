@@ -14,6 +14,7 @@ from juno.core import (
     knowblock,
     knowunits,
     mdscan,
+    migrate,
     owners,
     packs,
     taskdigest,
@@ -151,6 +152,13 @@ class Merged(Base):
 
 class Moved(WriteCase):
     TICKETS = True
+
+    def test_two_decisions_that_begin_with_one_date_both_stay(self) -> None:
+        have = "# D\n\n## Current\n- 2026-01-02 · Use Postgres for orders\n"
+        new = "- 2026-01-02 · Use Redis for sessions"
+        text = migrate.add_decisions(have, [new], "Current")
+        self.assertIn(new, text)
+        self.assertEqual(migrate.add_decisions(text, [new], "Current"), text)
 
     def test_migrate_decisions_keeps_every_line(self) -> None:
         build(self.sb.vault)
