@@ -64,6 +64,14 @@ QUALIFIERS = {
         "ilk/son",
     ),
 }
+SIDES = {
+    language: [
+        {word: n for n, side in enumerate(group.split("/")) for word in side.split()}
+        for group in groups
+    ]
+    for language, groups in QUALIFIERS.items()
+}
+SIDES["none"] += [{word: n for n, word in enumerate(sorted(pair))} for pair in OPPOSITES]
 VERSION_RE = re.compile(r"v?\d[\w.:%-]*$")
 # Folded Turkish verbs: gerekmez, calisamaz, gerekmiyor and their positive forms to one stem.
 TR_NOT_RE = re.compile(r"(?<=\w\w)(?:y?[ae])?(?:m[ae]z|m[iu]yor)(?:l[ae]r)?$")
@@ -141,16 +149,14 @@ def disputes(new: str, old: str, preset: str, stopwords: Collection[str] = ()) -
 
 def differ(a: str, b: str, preset: str) -> bool:
     """Whether two lines, however alike, are about different cases: other numbers or versions, the
-    other of two opposites, another place or time (`QUALIFIERS`), a negation only one of them has
-    or that stands at another word ("X, not Y" and "Y, not X"). What one line only adds is no
-    difference."""
+    other of two opposites, another place or time (`QUALIFIERS`), a word that only one of
+    them negates ("X, not Y" and "Y, not X"). What one line only adds is no difference."""
     language = "tr" if "tr" in (fold.stem_preset(a, preset), fold.stem_preset(b, preset)) else ""
     one, two = ([w for w in words(t, preset) if w not in FILLER] for t in (a, b))
-    if negated_words(one, language) != negated_words(two, language):
+    no_one, no_two = (Counter(negated_words(t, language)) for t in (one, two))
+    if says(two, no_one - no_two) or says(one, no_two - no_one):
         return True
-    groups = [*QUALIFIERS["none"], *(QUALIFIERS["tr"] if language else ())]
-    sides = [{w: n for n, side in enumerate(g.split("/")) for w in side.split()} for g in groups]
-    sides += [{w: n for n, w in enumerate(sorted(pair))} for pair in OPPOSITES]
+    sides = SIDES["none"] + (SIDES["tr"] if language else [])
     if any(
         not in_order([g[w] for w in one if w in g], [g[w] for w in two if w in g]) for g in sides
     ):
@@ -164,7 +170,12 @@ def negated_words(found: list[str], language: str) -> list[str]:
     """The word each negation belongs to: the next one, in Turkish the one before."""
     step = -1 if language else 1
     padded = ["", *found, ""]
-    return sorted(padded[i + step] for i, w in enumerate(padded) if w == NOT)
+    return [padded[i + step] for i, w in enumerate(padded) if w == NOT and padded[i + step]]
+
+
+def says(found: list[str], negated: Iterable[str]) -> bool:
+    """Whether a text has one of the words the other one negates; endings may differ."""
+    return any(w.startswith(n) or (len(w) > 2 and n.startswith(w)) for n in negated for w in found)
 
 
 def in_order(a: Sequence[object], b: Sequence[object]) -> bool:

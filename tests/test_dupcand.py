@@ -509,6 +509,7 @@ class OtherCase(unittest.TestCase):
         a = "In zsh, quote a glob that may match nothing"
         for b in (
             "In zsh, always quote a glob that may match nothing, or the command stops",
+            "In zsh, quote a glob that may match nothing, or the command does not start",
             "In zsh, quote a glob that may match nothing before you run 2 commands in one line",
         ):
             self.assertEqual(self.merges(a, b), {True}, b)

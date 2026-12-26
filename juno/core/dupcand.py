@@ -142,10 +142,8 @@ def same_failure(
     if have is None:
         return False
     old_text, old_triggers, old_evidence = have
-    if doubt.differ(old_text, text, preset):
-        return False
     if pitfalldup.near_text(old_text, text, preset):
-        return True
+        return not doubt.differ(old_text, text, preset)
     old, new = (
         "; ".join(p for p in proof.split("; ") if names_error(normalised(p, preset)))
         for proof in (old_evidence, evidence)
@@ -155,7 +153,8 @@ def same_failure(
     named = stems(" ".join([*old_triggers, *triggers, old_evidence, evidence]), preset)
     cues = ERROR_CUE_RE.findall(fold.fold(f"{old_text} {text}", preset))
     common = stems(" ".join([*cues, *topics.GENERIC_TRIGGERS]), preset)
-    return bool((stems(old_text, preset) & stems(text, preset)) - named - common)
+    lesson = (stems(old_text, preset) & stems(text, preset)) - named - common
+    return bool(lesson) and not doubt.differ(old_text, text, preset)
 
 
 def same_lines(x: str, y: str, preset: str = "none") -> bool:
