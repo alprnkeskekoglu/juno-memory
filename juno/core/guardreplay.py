@@ -11,8 +11,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
+from juno.core import commandmask, guards, guardview, patterns, privacy, topics
 from juno.core import eval as evalcore
-from juno.core import guards, guardview, patterns, privacy, topics
 from juno.core.digest import DENIAL_RE, clip, text_of
 from juno.core.redact import redact
 
@@ -207,12 +207,12 @@ class Tally:
 
 def sample(command: str, home: str = "", prefixes: Sequence[str] = ()) -> str:
     """One command, safe to print: heredoc bodies left out (a file's content, which can be a key),
-    secrets and personal data masked, on one line. It is shortened last, so that no secret is cut
-    to a piece that is not recognised."""
+    secrets (short ones too, see `commandmask`) and personal data masked, on one line. It is
+    shortened last, so that no secret is cut to a piece that is not recognised."""
     text = guardview.without_heredocs(command)
     if home:
         text = text.replace(home, "~")
-    text = privacy.mask(redact(text), prefixes)[0]
+    text = privacy.mask(commandmask.mask(redact(text)), prefixes)[0]
     return clip(" ".join(text.split()), SAMPLE_CHARS)
 
 

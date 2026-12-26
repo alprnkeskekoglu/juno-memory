@@ -155,6 +155,25 @@ class Proposal(Count):
             start = self.payload("SessionStart", source="startup", session_id=OTHER_SID)
             self.assertNotIn(body, json.dumps(self.hook("session_start", start)))
 
+    def test_a_short_secret_in_a_command_reaches_no_file_and_no_context(self) -> None:
+        secret = "hunter2"
+        command = f"PGPASSWORD={secret} mysql -p{secret}; curl -H 'Cookie: s={secret}' h; {WRONG}"
+        self.end_run(self.session(6, command=command))
+        self.assertEqual([i["failed"] for i in self.items()], [6])  # matched on the real text
+        self.assertNotIn(secret, json.dumps(self.items()))
+        start = self.payload("SessionStart", source="startup", session_id=OTHER_SID)
+        self.assertNotIn(secret, json.dumps(self.hook("session_start", start)))
+
+    def test_the_line_about_a_repeated_error_hides_a_short_secret(self) -> None:
+        self.write("pitfalls.md", pitfall(guard="", error="no matches found") + "\n")
+        secret = "hunter2"
+        self.end_run(self.session(3, command=f"PGPASSWORD={secret} {WRONG}"))
+        prompt = self.calls[-1]["prompt"]
+        lines = [x for x in prompt.splitlines() if "· command:" in x]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("command: PGPASSWORD=[masked]", lines[0])
+        self.assertNotIn(secret, lines[0])
+
     def test_a_partial_reading_alone_does_not_hold_the_proposal_back(self) -> None:
         def stop(cfg: Any, scan: Any, since: float, seconds: float) -> Any:
             for n in range(6):
