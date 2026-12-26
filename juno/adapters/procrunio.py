@@ -500,7 +500,9 @@ def track(
         row |= {"outcome": result, "how": HOW.get(found.src, way), "src": found.src}
         row |= {"led": found.led} if found.led else {}
         if result == "ok":
-            row[procrun.FIXED] = procscript.fixed_marks(steps, [(r, bad) for r, _, bad in commands])
+            row[procrun.FIXED] = procscript.fixed_marks(
+                procscript.steps_of(body), [(r, bad) for r, _, bad in commands]
+            )
         judged.append(Judged(slug, row, steps, said and script_row(row, script.text, said)))
         for number, broke, fixed in fixes[:2]:
             lines.append(

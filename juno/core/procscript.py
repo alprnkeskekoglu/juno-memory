@@ -13,21 +13,26 @@ changed file or a forged sha never reaches the skill folder.
 
 import re
 import shlex
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
-from juno.core import cmdlocal, procmatch, procrun, skillfmt
+from juno.core import cmdlocal, cmdseq, procmatch, procrun, skillfmt
 
 LEAST, RUNS = 3, 3
+MANY = 50  # ways to give the arguments their values that are followed
 Part = tuple[str, str]  # literal text, or "" and the name of the argument that stands there
 Token = tuple[Part, ...]
 
-# A step whose words hold one of these needs somebody to look or decide.
-HELD = frozenset(
-    "approval approve approved ask asks confirm confirmation confirmed decide decision if manual "
-    "manually permission review unless until user wait when whether".split()
+# The words before a scripted command. A list of the words that make a step a decision ("after
+# sign-off", "onay verirse") never ends, so this is the list of those that do not.
+LABEL = frozenset(
+    "a an and build check checks checksum code compare compile count diff do execute file files "
+    "find format get hash it its last length lines lint list measure of old one page print project "
+    "run same show size status sum test tests the them these this type typecheck types up verify "
+    "version with".split()
 )
-WORD_RE = re.compile(r"[a-z]+")
+LABEL_RE = re.compile(r"((?:[A-Za-z]+ ){0,4}[A-Za-z]+)(?::? )", re.A)
 STAND_IN = "\ue000{}\ue001"
 STAND_IN_RE = re.compile("\ue000(.*?)\ue001")
 RESERVED = frozenset({"h", "help"})
@@ -92,6 +97,15 @@ def steps_of(body: str) -> list[str]:
     return steps
 
 
+def bare(step: str) -> bool:
+    """The step is only its command, or a label of plain words and the command: nothing after
+    it, no number, no punctuation but the label's colon, no word that is not on the list."""
+    before, _, after = procmatch.CODE_RE.sub("\0", step.strip()).partition("\0")
+    label = LABEL_RE.fullmatch(before)
+    words = label.group(1).casefold().split() if label else []
+    return after in ("", ".") and (not before or (bool(words) and set(words) <= LABEL))
+
+
 def held(step: str) -> str:
     """Why this step stays in the skill text; "" when a script may run it."""
     found = command_of(step)
@@ -99,11 +113,10 @@ def held(step: str) -> str:
         return "it has more lines than its command"
     if found is None:
         return "it is not one backticked command that runs without a shell"
-    around = set(WORD_RE.findall(procmatch.CODE_RE.sub(" ", step).casefold()))
-    if around & HELD:
-        return f"it asks for a decision ({', '.join(sorted(around & HELD))})"
     if not cmdlocal.allowed([sample(t) for t in found.tokens]):
         return "its command is not known to only look, check or build"
+    if not bare(step):
+        return "its text says more than a plain label before the command"
     return ""
 
 
@@ -119,47 +132,100 @@ def mark(fixed: Fixed) -> str:
 # what a run may look like
 
 
-def split(command: str) -> list[str]:
-    """The parts between `&&`, `;` and line ends outside quotes, each without a `2>&1` and a
-    `| tail` or `| head` that only shorten what is shown."""
-    out, quote, start = [], "", 0
+# From here on a part may run somewhere else, with other settings, or only sometimes.
+MOVES = (
+    cmdseq.SHELL_WORDS
+    | cmdseq.LEADS
+    | {
+        *("cd", "pushd", "popd", "export", "source", ".", "eval", "exec", "alias", "unset", "trap"),
+    }
+)
+
+
+def plain_parts(command: str) -> list[list[str]]:
+    """The arguments of each part that ran like a step on its own: those of the last `&&` chain,
+    since the exit code of whatever stands before a `;` or in a pipe was not seen. None when any
+    part is no simple command (`(cd web`, `make lint || true`) or changes where or how the next
+    ones run."""
+    out: list[list[str]] = []
+    quote, start = "", 0
+    ends: list[tuple[str, bool]] = []
     for i, char in enumerate(command):
         if quote:
             quote = "" if char == quote else quote
         elif char in "'\"":
             quote = char
         elif char in ";\n" or command.startswith("&&", i):
-            out.append(command[start:i])
+            ends.append((command[start:i], char == "&"))
             start = i + (2 if char == "&" else 1)
-    out.append(command[start:])
-    return [
-        re.sub(r"(?:\s*2>&1)?(?:\s*\|\s*(?:tail|head)(?:\s+-[\w ]+)?)?\s*$", "", p) for p in out
-    ]
+    ends.append((command[start:], True))
+    while ends and not ends[-1][0].strip():
+        ends.pop()  # a trailing `;` or line end hides nothing
+    for n, (part, chained) in enumerate(ends):
+        argv = cmdlocal.simple(re.sub(r"\s2>&1\s*$", "", part).strip())
+        if part.strip() and (not argv or argv[0] in MOVES):
+            return []
+        out += [argv] if argv else []
+        if not chained and n < len(ends) - 1:
+            out = []
+    return out
+
+
+def bound(fixed: Fixed, argv: Sequence[str]) -> dict[str, str] | None:
+    """The value of each argument when `argv` is the step's command, one value per name."""
+    if len(argv) != len(fixed.tokens):
+        return None
+    group = {name: f"a{n}" for n, name in enumerate(fixed.names)}
+    seen: set[str] = set()
+    rows = []
+    for token in fixed.tokens:
+        row = ""
+        for text, name in token:
+            row += (
+                re.escape(text)
+                if text
+                else (f"(?P={group[name]})" if name in seen else f"(?P<{group[name]}>[^\0]+)")
+            )
+            seen |= {name} if name else set()
+        rows.append(row)
+    match = re.fullmatch("\0".join(rows), "\0".join(argv), re.S)
+    return {name: match[g] for name, g in group.items()} if match else None
 
 
 def fits(fixed: Fixed, command: str) -> bool:
-    """A part of `command` is the step's command with some value for each argument. After a `cd`
-    it ran somewhere else than a script would."""
-    for part in split(command):
-        argv = cmdlocal.simple(part.strip())
-        if argv and argv[0] in ("cd", "pushd"):
-            return False
-        if len(argv) != len(fixed.tokens):
-            continue
-        if all(re.fullmatch(pattern(t), a, re.S) for t, a in zip(fixed.tokens, argv, strict=True)):
-            return True
-    return False
-
-
-def pattern(token: Token) -> str:
-    return "".join(re.escape(text) if text else ".+" for text, _ in token)
+    return any(bound(fixed, argv) is not None for argv in plain_parts(command))
 
 
 def fixed_marks(steps: Sequence[str], commands: Sequence[tuple[str, bool]]) -> list[str]:
-    """The marks of the steps some command (as typed, failed) of the run ran as they are."""
-    ran = [raw for raw, failed in commands if not failed]
-    found = [f for f in map(command_of, steps) if f]
-    return sorted({mark(f) for f in found if any(fits(f, raw) for raw in ran)})
+    """The marks of the steps some command (as typed, failed) of the run ran as they are. A name
+    must have one value in all of them: when it had two, a script with one argument would do
+    something else, and only the steps without arguments count."""
+    ran = [argv for raw, failed in commands if not failed for argv in plain_parts(raw)]
+    found = [f for f in (command_of(s) for s in steps if not held(s)) if f]
+    values = {f: [v for argv in ran if (v := bound(f, argv)) is not None] for f in found}
+    matched = [f for f in values if values[f]]
+    if not agree([values[f] for f in matched]):
+        matched = [f for f in matched if not f.names]
+    return sorted({mark(f) for f in matched})
+
+
+def agree(choices: Sequence[Sequence[Mapping[str, str]]]) -> bool:
+    """One of each can be picked so that no name has two values."""
+    count = Counter(name for rows in choices for name in (rows[0] if rows else ()))
+    shared = [
+        list(dict.fromkeys(tuple((n, v) for n, v in r.items() if count[n] > 1) for r in rows))
+        for rows in choices
+    ]
+    open_: set[tuple[tuple[str, str], ...]] = {()}  # what the steps so far can agree on
+    for rows in shared:
+        open_ = {
+            tuple(sorted({**dict(taken), **dict(row)}.items()))
+            for taken in open_
+            for row in rows[-MANY:]
+            if all(dict(taken).get(name, value) == value for name, value in row)
+        }
+        open_ = set(sorted(open_)[:MANY])
+    return bool(open_)
 
 
 # which steps
@@ -217,10 +283,12 @@ in a shell, and an argument is never read as an option.
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
 
+OUTSIDE = re.compile(r"^@|^[A-Za-z][A-Za-z0-9+.-]*:|://")
 TAIL = 2000  # characters of a command's output that are shown
 
 
@@ -246,8 +314,8 @@ def main():
         parser.add_argument("--" + name, required=True)
     value = {name.replace("_", "-"): given for name, given in vars(parser.parse_args()).items()}
     for name, given in value.items():
-        if not given or given[0] == "-" or "\\0" in given or "://" in given:
-            detail = "--" + name + " is empty, an option or an address"
+        if not given or given[0] == "-" or "\\0" in given or OUTSIDE.search(given):
+            detail = "--" + name + " is empty, an option, a file of options or an address"
             end(False, reason="bad arguments", detail=detail)
     todo = commands(value)
     for argv in todo:
@@ -295,30 +363,32 @@ def call(span: Span, folder: str, slug: str) -> str:
 
 
 def step_line(span: Span, slug: str) -> str:
-    """What the skill says in place of the scripted steps. The folder is a variable that Claude
-    Code fills in when it loads a skill."""
+    """What the skill says before the scripted steps. The folder is a variable that Claude Code
+    fills in when it loads a skill."""
     return (
         f"{span.first}. Steps {span.first} to {span.last} run as one command: "
         f"`{call(span, '${CLAUDE_SKILL_DIR}', slug)}`. It prints one JSON object. When `ok` is "
         f"false, `reason` says why and `command` which one stopped it (1 is step {span.first}): "
-        "fix the cause, then run that `argv` and the steps after it by hand."
+        "fix the cause, then run that step and the ones after it by hand. These are the steps "
+        "it runs, not to be run a second time:"
     )
 
 
 def in_skill(body: str, span: Span, slug: str) -> str:
-    """The procedure's body with the scripted steps as that one line; the others keep their
-    numbers."""
+    """The procedure's body with the call of the script before the scripted steps, which stay word
+    for word as a list under it. The others keep their numbers."""
     found = procrun.STEPS_RE.search(body)
     start, end = found.span(1) if found else (0, len(body))
     out, number = [], 0
     for line in body[start:end].split("\n"):
         number += procrun.STEP_RE.match(line) is not None
-        if not span.first <= number <= span.last:
+        step = procrun.STEP_RE.match(line)
+        if not step or not span.first <= number <= span.last:
             out.append(line)
-        elif number == span.first and procrun.STEP_RE.match(line):
+            continue
+        if number == span.first:
             out.append(step_line(span, slug))
-        elif not procrun.STEP_RE.match(line) and (line.strip() or number == span.last):
-            out.append(line)
+        out.append(f"   - step {number}: {step.group(1)}")
     return body[:start] + "\n".join(out) + body[end:]
 
 
@@ -339,11 +409,11 @@ class Said(NamedTuple):
 
 
 def said(output: str, failed: bool) -> Said:
-    """The JSON object a script printed. Only the reasons Juno writes are kept."""
-    ok = re.search(r'^\{"ok": true\b', output, re.M) is not None
-    if ok and not failed:
+    """The JSON object a script printed, also when a formatter spread it over lines. Only the
+    reasons Juno writes are kept."""
+    if not failed and re.search(r'^\{\s*"ok":\s*true\b', output, re.M):
         return Said(True)
-    found = re.search(r'^\{"ok": false, "reason": "([^"\\]*)"', output, re.M)
+    found = re.search(r'^\{\s*"ok":\s*false,\s*"reason":\s*"([^"\\]*)"', output, re.M)
     match = REASON_RE.fullmatch(found.group(1)) if found else None
     if match is None:
         return Said(False, NO_ANSWER)
@@ -351,8 +421,8 @@ def said(output: str, failed: bool) -> Said:
 
 
 def stuck(rows: Sequence[Mapping[str, Any]], sha: str) -> bool:
-    """The last two runs of this very script stopped for the same reason."""
-    last = [r for r in rows if r.get("sha") == sha][-2:]
+    """The last two runs of this very script that gave an answer stopped for the same reason."""
+    last = [r for r in rows if r.get("sha") == sha and r.get("reason") != NO_ANSWER][-2:]
     reasons = {r.get("reason") for r in last}
     return len(last) == 2 and len(reasons) == 1 and not any(r.get("ok") for r in last)
 

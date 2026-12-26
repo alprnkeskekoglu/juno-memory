@@ -66,9 +66,43 @@ class Marked(unittest.TestCase):
         self.assertTrue(procscript.scriptable(STEPS, rows))
         self.assertIsNone(procscript.scriptable(STEPS, [*rows, *old]))
 
-    def test_a_shortened_output_and_a_chain_are_the_same_command(self) -> None:
-        chain = ["wc -c a && shasum -a 256 a | tail -5", "diff a build/last.html 2>&1 | head -n 3"]
+    def test_a_chain_is_the_same_commands(self) -> None:
+        chain = ["wc -c a && shasum -a 256 a 2>&1", "echo x; diff a build/last.html"]
         self.assertTrue(procscript.scriptable(STEPS, self.rows(chain, chain, chain)))
+
+    def test_what_hid_the_exit_code_or_ran_elsewhere_is_not_the_step(self) -> None:
+        lint = procscript.command_of("Do `make lint`")
+        assert lint
+        for raw in ("(cd web; make lint)", "(cd web; make lint; make build)", "cd web; make lint",
+                    "cd web && make lint", "make lint | tail -5", "make lint | tail", "make lint || true",
+                    "make lint &", "make lint; echo done", "make lint\necho done", "env -C web make lint",
+                    "if cd web; then make lint; fi", "{ cd web\nmake lint\n}", "export CI=1 && make lint", "make lint && ls || true", "make lint && ls; ls", "make lint && ls | wc -l",
+                    "CI=1 make lint", "make lint > log", "for d in a b; do cd $d\nmake lint\ndone"):  # fmt: skip
+            self.assertFalse(procscript.fits(lint, raw), raw)
+        for raw in ("make lint", "make lint;", "make lint\n", "make lint 2>&1", "make lint && echo ok",
+                    "ls && make lint", "ls; make lint", "echo 'a; b' && make lint"):  # fmt: skip
+            self.assertTrue(procscript.fits(lint, raw), raw)
+
+    def test_one_name_has_one_value_in_a_command_and_in_a_run(self) -> None:
+        same = [
+            "Size: `wc -c <file>`",
+            "Sum: `shasum -a 256 <file>`",
+            "Compare: `diff <file> <file>`",
+        ]
+        two = [f"wc -c a{n}|shasum -a 256 b{n}|diff a{n} b{n}".split("|") for n in "123"]
+        self.assertIsNone(procscript.scriptable(same, self.rows(*two, steps=same)))
+        across = [*same[:2], "Lines: `wc -l <file>`"]
+        for third, found in (("wc -l a", False), ("wc -l b", False)):
+            ran = ["wc -c a", "shasum -a 256 b", third]
+            rows = self.rows(ran, ran, ran, steps=across)
+            self.assertIs(procscript.scriptable(across, rows) is not None, found)
+        loop = ["wc -c a", "wc -c b", "shasum -a 256 c", "shasum -a 256 b", "wc -l b", "wc -l a"]
+        self.assertTrue(procscript.scriptable(across, self.rows(loop, loop, loop, steps=across)))
+
+    def test_many_values_do_not_take_long_to_compare(self) -> None:
+        steps = [f"Size: `wc -c <a{n}> <a{n + 1}>`" for n in range(10)]
+        ran = [(f"wc -c f{i} g{j}", False) for i in range(30) for j in range(30)]
+        procscript.fixed_marks(steps, ran)
 
     def test_a_failed_command_is_no_clean_step(self) -> None:
         self.assertEqual(procscript.fixed_marks(STEPS, [("wc -c a", True)]), [])
@@ -96,10 +130,21 @@ class Marked(unittest.TestCase):
             steps = [*STEPS[2:4], f"Then `{command}`", *STEPS[2:4]]
             self.assertEqual(procscript.windows(steps), [], command)
 
-    def test_a_step_that_asks_for_a_decision_stays(self) -> None:
-        for step in ("If the size changed, run `wc -c a`", "Run `wc -c a` and wait for approval",
-                     "Ask the user, then `wc -c a`", "Read the page", "Run `wc -c a` or `wc -l a`"):  # fmt: skip
+    def test_text_that_is_more_than_a_plain_label_keeps_the_step_out(self) -> None:
+        for step in (
+            "Kullan\u0131c\u0131 onay verirse derle: `make build`", "After sign-off: `make build`",
+            "Only for a release: `make build`", "Optional: `make build`", "Onayl\u0131ysa: `make build`",
+            "Once approved: `make build`", "Never on a Friday: `make build`", "Skip on CI: `make build`",
+            "`wc -c a`: the number must be under 16000000", "`wc -c a`, then stop", "`wc -c a` (twice)",
+            "Run it 2 times: `wc -c a`", "Run it, print it: `wc -c a`", "Run it? `wc -c a`",
+            "Run it - `wc -c a`", "If the size changed, run `wc -c a`", "Run `wc -c a` and wait",
+            "Choose the variant, then `make build`", "Read the page", "Run `wc -c a` or `wc -l a`",
+            "Run the build of the project and the test: `make build`",
+        ):  # fmt: skip
             self.assertTrue(procscript.held(step), step)
+        for step in ("`make build`", "Run `make build`.", "Build and test it: `make build`",
+                     "Check its size with `wc -c a`", "Compare with the last one: `diff a b`"):  # fmt: skip
+            self.assertEqual(procscript.held(step), "", step)
 
     def test_a_step_with_more_lines_stays_and_loses_none(self) -> None:
         body = "## Steps\n\n1. `wc a`\n2. `wc b`\n3. `wc c`\n4. `wc d`{}\n\nSee [[page]]\n\n## Pitfalls\n- x\n"
@@ -108,11 +153,13 @@ class Marked(unittest.TestCase):
             self.assertEqual([(w.first, w.last) for w in procscript.windows(steps)], [(1, 3)], more)
             shown = procscript.in_skill(body.format(more), procscript.windows(steps)[0], "page")
             self.assertIn("4. `wc d`" + more, shown)
-            self.assertNotIn("wc b", shown)
+            self.assertIn("   - step 2: `wc b`", shown)
         whole = procscript.windows(procscript.steps_of(body.format("")))[0]
         self.assertEqual((whole.first, whole.last), (1, 4))
         shown = procscript.in_skill(body.format(""), whole, "page")
-        self.assertTrue(shown.endswith("by hand.\n\nSee [[page]]\n\n## Pitfalls\n- x\n"), shown)
+        self.assertTrue(
+            shown.endswith("   - step 4: `wc d`\n\nSee [[page]]\n\n## Pitfalls\n- x\n"), shown
+        )
 
     def test_a_placeholder_for_the_program_or_named_help_is_not_scripted(self) -> None:
         for step in (
@@ -181,6 +228,8 @@ class Script(unittest.TestCase):
             ("--page-file", ""),
             ("--page-file=-rf",),
             ("--page-file=https://a.example/b",),
+            ("--page-file", "@opts.txt"),
+            ("--page-file", "tcp:a.example:80"),
             ("--other", "x"),
             ("--page", "a"),
         ):
@@ -199,6 +248,12 @@ class Script(unittest.TestCase):
         scope: dict[str, object] = {"__name__": "x"}
         exec(procscript.text_of(span_of(steps)), scope)
         self.assertEqual(scope["commands"]({})[2], ["grep", 'a\\d"é{0}', "f"])  # type: ignore[operator]
+
+    def test_an_answer_that_a_formatter_spread_over_lines_is_read(self) -> None:
+        good, bad = {"ok": True, "output": []}, {"ok": False, "reason": "missing tool: wc"}
+        self.assertEqual(procscript.said(json.dumps(good, indent=4), False), procscript.Said(True))
+        said = procscript.said("x\n" + json.dumps(bad, indent=2), False)
+        self.assertEqual(said, procscript.Said(False, "missing tool: wc"))
 
     def test_only_reasons_juno_writes_are_kept(self) -> None:
         for output in ("", "Traceback", '{"ok": false, "reason": "token abc123"}', '{"ok": true}'):

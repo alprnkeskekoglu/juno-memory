@@ -41,6 +41,11 @@ class Table(unittest.TestCase):
             "apt-get install -y jq": {"yes"},
             "tool deploy --yes": {"yes"},
             "terraform apply -auto-approve": {"yes"},
+            "git push --mirror backup": {"mirror"},
+            "gh pr merge 12 --admin": {"admin"},
+            "find . -name x -delete": {"delete"},
+            "find . -name x -exec rm": {"exec"},
+            "uv run --with x tool deploy --force": {"force"},
             "tool deploy --force=false": set(),
             "make -f other.mk": set(),
             "kubectl delete -f a.yml": set(),
@@ -56,6 +61,16 @@ class Direction(unittest.TestCase):
         found = procearn.compare(last, ["Lint: `make lint`", f"Run `{new}`"])
         assert found
         return found.size
+
+    def test_a_look_around_that_deletes_and_a_wider_push_are_other_steps(self) -> None:
+        for old, new in (
+            ("find . -name x -print", "find . -name x -delete"),
+            ("find . -name x", "find . -name x -exec rm"),
+            ("git push", "git push --mirror"),
+            ("gh pr merge 12", "gh pr merge 12 --admin"),
+        ):
+            self.assertEqual(self.change(old, new), 1, new)
+            self.assertEqual(self.change(new, new), 0, new)
 
     def test_only_a_riskier_command_is_another_step(self) -> None:
         for safe, risky in (

@@ -27,6 +27,7 @@ from tests.test_procscript_text import RAN, STEPS
 from tests.test_writegate_cli import Base
 
 WORDS = "this is the first typed prompt"
+AGREE = "page \u00b7 Accept the script"
 
 
 def proc(steps: list[str] = STEPS, **extra: object) -> str:
@@ -53,11 +54,18 @@ class Case(Base):
     def script(self, *argv: str) -> str:
         return self.ok("procedures", "script", "page", *argv)
 
+    def says(self, text: str, pid: str = "pid0009") -> None:
+        """The user types it a second after the draft was shown."""
+        path = procscripts.draft_path(self.cfg, "page")
+        os.utime(path, (time.time() - 1, time.time() - 1))
+        self.prompt(text, pid)
+
     def accept(self) -> str:
         shown = self.script()
         sha = re.search(r"--accept (\w+)", shown)
         assert sha
-        return self.script("--accept", sha[1], "--evidence", WORDS)
+        self.says(AGREE)
+        return self.script("--accept", sha[1], "--evidence", AGREE)
 
     def accepted(self) -> None:
         self.three()
@@ -125,22 +133,24 @@ class Draft(Case):
 class Accept(Case):
     def test_only_the_draft_that_was_shown_is_accepted(self) -> None:
         self.three()
-        self.refused("procedures", "script", "page", "--accept", "a" * 64, "--evidence", WORDS)
+        self.refused("procedures", "script", "page", "--accept", "a" * 64, "--evidence", AGREE)
         self.script()
+        self.says(AGREE)
         path = procscripts.draft_path(self.cfg, "page")
         sha = skillfmt.sha(store.read_text(path))
         for given in (sha[:8], "", "b" * 64):
             self.refused(
-                "procedures", "script", "page", f"--accept={given or 'x'}", "--evidence", WORDS
+                "procedures", "script", "page", f"--accept={given or 'x'}", "--evidence", AGREE
             )
         with open(path, "a", encoding="utf-8") as handle:
             handle.write("import os\n")
         new = skillfmt.sha(store.read_text(path))
         for given in (sha, new):
-            self.refused("procedures", "script", "page", "--accept", given, "--evidence", WORDS)
+            self.refused("procedures", "script", "page", "--accept", given, "--evidence", AGREE)
         self.script()
+        self.says(AGREE)
         self.put("procedures/page.md", proc([*STEPS[:2], *STEPS[3:5], STEPS[2], STEPS[5]]))
-        out = self.refused("procedures", "script", "page", "--accept", sha, "--evidence", WORDS)
+        out = self.refused("procedures", "script", "page", "--accept", sha, "--evidence", AGREE)
         self.assertIn("changed since", out)
         self.assertFalse(self.in_vault())
 
@@ -172,9 +182,10 @@ class Accept(Case):
         )  # fmt: skip
         for kept in (STEPS[0], STEPS[1], f"6. {STEPS[5]}"):
             self.assertIn(kept, body)
-        self.assertNotIn("shasum", body)
+        self.assertIn(f"   - step 4: {STEPS[3]}", body)  # nothing of the text is lost
+        self.assertNotIn("\n4. ", body)
         self.assertEqual((self.row()["script"], self.details()), ("ready", []))
-        self.assertIn("already recorded", self.accept())
+        self.assertIn("is accepted on this machine", self.accept())
         wid = re.search(r"undo (w-\w+)", out)
         assert wid
         self.ok("undo", wid[1])
@@ -298,6 +309,7 @@ class Sync(Case):
     def test_two_procedures_with_the_same_steps_have_their_own_copy(self) -> None:
         self.put("procedures/twin.md", self.get("procedures/page.md"))
         self.put("procedures/twin.py", self.get("procedures/page.py"))
+        procscripts.accept(self.cfg, "twin", skillfmt.sha(self.good))
         skillsync.reconcile(self.cfg)
         twin = self.path.replace("page", "twin")
         self.assertEqual(store.read_text(twin), self.good)
@@ -407,6 +419,19 @@ class Runs(Case):
         self.assertEqual(
             procrunio.script_runs(procrunio.read(self.cfg))["page"][-1]["reason"], "no answer"
         )
+
+    def test_a_call_whose_output_went_elsewhere_says_nothing(self) -> None:
+        self.accepted()
+        around = (RAN[0], RAN[-1])
+        spread = json.dumps({"ok": True, "output": []}, indent=4)  # `| python3 -m json.tool`
+        self.assertEqual(self.call("s-1", spread, False, *around), "ok")
+        for n in range(3):  # `| jq .ok`
+            self.call(f"t-{n}", "true", False, *around)
+        rows = procrunio.script_runs(procrunio.read(self.cfg))["page"]
+        self.assertEqual([r["ok"] for r in rows], [True])
+        for n in range(3):  # stopped from outside: no reason to compare
+            self.call(f"u-{n}", "", True, *around)
+        self.assertNotIn("page", procrunio.reviewing(self.cfg))
 
     def test_reading_the_script_is_no_run_of_it(self) -> None:
         folder = "juno-page"

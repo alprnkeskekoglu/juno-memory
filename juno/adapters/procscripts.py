@@ -5,6 +5,7 @@ two are worth now. Only a `READY` script is copied to the skill folder, and what
 text Juno writes for the current steps, which is then the stored one byte for byte.
 """
 
+import json
 import os
 from typing import NamedTuple
 
@@ -17,7 +18,10 @@ CHANGED = "changed"  # the file is not the one the user accepted
 STALE = "stale"  # the scripted steps were edited since, or Juno writes scripts another way now
 MISSING = "missing"  # accepted, but the file is gone
 STRAY = "stray"  # a file the procedure does not name
+LINKED = "linked"  # a link, which Juno neither follows nor removes
+UNACCEPTED = "unaccepted"  # not accepted on this machine: made by hand, or a restored vault
 MAX_BYTES = 100_000
+KEPT = 10  # accepted versions per procedure
 
 
 class Script(NamedTuple):
@@ -40,18 +44,51 @@ def stored(cfg: config.Config, slug: str) -> bytes | None:
     return fs.read_bytes(path) or b""
 
 
+def is_link(cfg: config.Config, slug: str) -> bool:
+    return os.path.islink(os.path.join(cfg.vault, "procedures", f"{slug}.py"))
+
+
+def accepted_path(cfg: config.Config) -> str:
+    return os.path.join(cfg.state, "scripts", "accepted.json")
+
+
+def accepted(cfg: config.Config) -> dict[str, list[str]]:
+    """slug -> the sha256 of the scripts the user accepted on this machine, newest last. The vault
+    alone is no proof: whoever can write a file there can write a matching sha as well."""
+    try:
+        data = json.loads(store.read_text(accepted_path(cfg)) or "{}")
+    except ValueError:
+        return {}
+    pairs = data.items() if isinstance(data, dict) else ()
+    return {str(s): [str(v) for v in found] for s, found in pairs if isinstance(found, list)}
+
+
+def accept(cfg: config.Config, slug: str, sha: str) -> None:
+    """Older ones stay, so an undone change needs no second consent. Called under the vault lock."""
+    data = accepted(cfg)
+    data[slug] = [*(s for s in data.get(slug, []) if s != sha), sha][-KEPT:]
+    fs.ensure_private_dir(os.path.dirname(accepted_path(cfg)))
+    fs.atomic_write(accepted_path(cfg), json.dumps(data, sort_keys=True).encode("utf-8"), 0o600)
+
+
 def look(cfg: config.Config, slug: str, text: str) -> Script:
     """`text`: the procedure file, "" when there is none."""
     fields, body = vaultfmt.parse_frontmatter(text)
     sha, raw = procfmt.script_of(fields), stored(cfg, slug)
     if raw is None:
         return Script(MISSING if sha else "")
+    if is_link(cfg, slug):
+        return Script(LINKED)
     if not sha:
         return Script(STRAY)
     if fs.sha256(raw) != sha:
         return Script(CHANGED)
     span = procscript.written_for(procscript.steps_of(body), sha)
-    return Script(READY, span, procscript.text_of(span)) if span else Script(STALE)
+    if span is None:
+        return Script(STALE)
+    if sha not in accepted(cfg).get(slug, []):
+        return Script(UNACCEPTED)
+    return Script(READY, span, procscript.text_of(span))
 
 
 def problems(cfg: config.Config) -> dict[str, str]:
@@ -94,7 +131,12 @@ def run_rows(
             out.append((raw, text, failed))
             at.append(t)
             continue
-        last = procscript.said(output, failed)
+        answer = procscript.said(output, failed)
+        if answer.reason == procscript.NO_ANSWER and not failed:  # `| jq .ok`: nothing is known
+            out.append((raw, text, failed))
+            at.append(t)
+            continue
+        last = answer
         ran = [procscript.typed(f) for f in script.span.commands]
         if last.command > len(ran):  # not what this script can say
             last = procscript.Said(False, procscript.NO_ANSWER)
