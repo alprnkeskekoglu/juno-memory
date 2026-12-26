@@ -100,14 +100,17 @@ def with_support(ctx: Ctx, item: object) -> object | None:
 
 def repeated(ctx: Ctx, item: object, shown: dict[str, tuple[str, str]]) -> tuple[object, str]:
     """An item that names the shown line it repeats (`same_as`) becomes that line, so `record`
-    bumps it, and what became of the claim: `merged`, `unknown` (an id that was not shown) or
-    `unrelated` (nothing in common, `dupcand.related_self`). A refused claim is a new line."""
+    bumps it, and what became of the claim: `merged`, `unknown` (an id that was not shown),
+    `reversed` (the item also supersedes that line) or `unrelated` (nothing in common,
+    `dupcand.related_self`). A refused claim is a new line."""
     key = dupcand.clean_id(text_field(item.get("same_as"))) if isinstance(item, dict) else ""
     if not key or not isinstance(item, dict):
         return item, ""
     if key not in shown:
         return item, "unknown"
     name, text = shown[key]
+    if named_line(shown, text_field(item.get("supersedes"))) == text:
+        return item, "reversed"
     preset = ctx.cfg.get_str("language", "preset")
     if not dupcand.related_self(text, text_field(item.get("text")), preset):
         return item, "unrelated"

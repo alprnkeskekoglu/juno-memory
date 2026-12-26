@@ -160,6 +160,15 @@ class Self(Learn):
         out = self.learn("self", item, said=self.Q1)
         self.assertEqual((self.seen(), out["dropped"]), ([2], {"duplicate": 1}))
 
+    def test_a_line_named_as_both_repeated_and_reversed_is_reversed(self) -> None:
+        self.seed_self(self.OLD)
+        key = dupcand.line_id("s", self.OLD)
+        out = self.say("Wants it tied to one machine", same_as=key, supersedes=key)
+        self.assertEqual(out["same_as"], {"reversed": 1})
+        old, new = self.rows(self.REL)
+        self.assertIn("superseded", old)
+        self.assertIn("Wants it tied to one machine", new)
+
     def test_supersedes_takes_the_id_too(self) -> None:
         self.seed_self(self.OLD)
         self.say("Wants it tied to one machine", supersedes=dupcand.line_id("s", self.OLD))
