@@ -73,6 +73,13 @@ class Consent(Case):
         self.script("--accept", sha, "--evidence", AGREE)
         self.assertTrue(self.in_vault())
 
+    def test_a_question_before_the_chosen_answer_does_not_stand_in_its_way(self) -> None:
+        sha = self.shown()
+        self.says("what does the script do in step 3?")
+        self.answer(AGREE)
+        self.script("--accept", sha, "--evidence", AGREE)
+        self.assertTrue(self.in_vault())
+
     def test_a_draft_shown_again_keeps_its_time(self) -> None:
         sha = self.shown()
         self.says(AGREE)

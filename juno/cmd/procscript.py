@@ -105,17 +105,16 @@ def user(cfg: config.Config, args: argparse.Namespace) -> tuple[Segment, str]:
 
 def require_consent(cfg: config.Config, seg: Segment, slug: str, evidence: str) -> None:
     """The quoted words came after the draft was shown and name the procedure or the script, and
-    what the user last said about it since does not decline it (`guardconsent`, as for a guard)."""
+    what the user last said about it since accepts it (`guardconsent`, as for a guard)."""
     shown = os.path.getmtime(procscripts.draft_path(cfg, slug))
-    prompts = [text for pid, text in seg.prompts.items() if seg.prompt_t.get(pid, 0.0) > shown]
-    answers = [text for key, text in seg.answers.items() if seg.answer_t.get(key, 0.0) > shown]
+    said = guardconsent.in_order(seg, shown)
     preset = cfg.get_str("language", "preset")
     ids = (slug, slug.replace("-", " "), *SCRIPT_WORDS)
     named = re.compile(r"(?<![a-z0-9])(?:" + "|".join(map(re.escape, ids)) + r")(?![a-z0-9])")
     quote = guardconsent.plain(evidence, preset)
-    texts = [guardconsent.plain(text, preset) for text in (*prompts, *answers)]
+    texts = [guardconsent.plain(text, preset) for text in said]
     if not any(quote in text and named.search(text) for text in texts) or guardconsent.declined(
-        (prompts, answers), ids, preset=preset
+        [said], ids, preset=preset
     ):
         raise Refused(
             f"--evidence must be what the user typed or chose after the draft of {slug} was shown, "

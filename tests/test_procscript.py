@@ -54,11 +54,12 @@ class Case(Base):
     def script(self, *argv: str) -> str:
         return self.ok("procedures", "script", "page", *argv)
 
-    def says(self, text: str, pid: str = "pid0009") -> None:
-        """The user types it a second after the draft was shown."""
+    def says(self, text: str, pid: str = "") -> None:
+        """The user types it a second after the draft was shown, each time as a prompt of its own."""
+        self.said = getattr(self, "said", 0) + 1
         path = procscripts.draft_path(self.cfg, "page")
         os.utime(path, (time.time() - 1, time.time() - 1))
-        self.prompt(text, pid)
+        self.prompt(text, pid or f"said{self.said:04d}")
 
     def accept(self) -> str:
         shown = self.script()
