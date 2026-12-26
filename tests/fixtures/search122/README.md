@@ -8,6 +8,9 @@ question with no answer in the vault return nothing.
 | `notes.json` | A made-up vault, `{"notes": [{"path", "text"}]}`, 141 short notes in the file formats of docs/spec.md 4.2 |
 | `dev.json` | 24 questions and 8 controls to work with |
 | `holdout.json` | 24 questions and 8 controls for the final measurement |
+| `notes2.json` | 30 more notes, used together with `notes.json` by the two files below |
+| `dev2.json` | 71 questions and 7 controls, to work with |
+| `recall2.json` | 22 prompts that ask about past work, for the recall block |
 
 A question passes when one of its `expect` files is at rank 5 or better. A control passes when the search
 returns no result at all.
@@ -35,15 +38,25 @@ returns no result at all.
   has the same first four letters as a word of its note.
 - Projects, tickets, people and numbers are invented. Only common open tool and format names are real.
 
+## The second development set
+
+`dev2.json` and `recall2.json` come from the review of the first version of #122, which was tuned on
+`dev.json` alone and hid the right note of many of these questions. They are ordinary questions: 44
+English, 22 Turkish or mixed, 5 German or Spanish. Everything in them is invented. They are development
+sets like `dev.json`: report both.
+
 ## Running it
 
 `python -m tests.support.searchbench tests/fixtures/search122/notes.json
 tests/fixtures/search122/dev.json --preset tr` prints the totals. Before the change the development
 part gave hit@5 20/24 and 0 of 8 controls passed.
 
+For the second set add `--more-notes tests/fixtures/search122/notes2.json --prefix KLM`, and for
+`recall2.json` also `--recall --limit 3`.
+
 ## Rules
 
-1. Tune on `dev.json` only.
+1. Tune on `dev.json` and `dev2.json` only.
 2. Run the holdout once, at the end, for the code before and after the change, and report both numbers.
    Nobody tunes on it: do not change code, word lists or limits because of a holdout result.
 3. Do not edit a question, an `expect` list or a note to make a number better. A mistake in the set is
