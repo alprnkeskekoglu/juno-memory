@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from juno import config
-from juno.adapters import fs, patternrun, store, topicsio
+from juno.adapters import fs, itemgate, patternrun, store, topicsio
 from juno.adapters.vaultview import DiskVault
 from juno.core import guards, guardview, sessionkey, topics
 
@@ -241,7 +241,9 @@ def check(cfg: config.Config, payload: dict[str, Any]) -> Outcome:
     with contextlib.suppress(OSError):
         os.unlink(told)  # it was not denied, so sending it again is no second try
     count(cfg, [row.key for row in hits], "passed")
-    return Outcome(context=guards.reminder(lessons, limit))
+    context = guards.reminder(lessons, limit)
+    itemgate.note_shown(cfg, sid, context)
+    return Outcome(context=context)
 
 
 def take_denial(cfg: config.Config, sid: object, agent: object, key: str) -> bool:

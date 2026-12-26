@@ -4,13 +4,14 @@
 import json
 import unittest
 from typing import Any
+from unittest import mock
 
 from juno import config
 from juno.adapters import guardio, topicsio
 from juno.core import dupcand, guards, pitfalldup, pitfallfmt, topics
 from tests.support.bashlog import NO_MATCH, bash, save
 from tests.support.cardcase import CardCase, card, with_extract
-from tests.support.guardcase import PATTERN, TEXT, WRONG, activate, pitfall
+from tests.support.guardcase import PATTERN, TEXT, WRONG, GuardCase, activate, pitfall
 from tests.support.hooks import SID
 from tests.support.write import WriteCase
 
@@ -106,6 +107,21 @@ class CardRun(CardCase):
         self.merge(TEXT, guard=PATTERN, **claim)
         self.assertEqual([(f.text, f.guard) for f in self.fields()], [(other, ""), (TEXT, PATTERN)])
 
+    def test_a_line_that_was_given_an_accepted_pattern_never_takes_the_acceptance(self) -> None:
+        other = "A star that hits no file ends the whole command line"
+        for text, claim in ((other, {}), ("Any star needs quotes", {"same_as": other})):
+            with self.subTest(text):
+                rest = pitfall(other, guard="", triggers="--include")
+                self.seed(pitfall(triggers="zsh"), rest)
+                activate(self.cfg())
+                extra = {k: dupcand.line_id("p", v) for k, v in claim.items()}
+                self.merge(text, guard=PATTERN, triggers=["--include"], **extra)
+                found = [(f.text, f.guard) for f in self.fields()]
+                self.assertEqual(found, [(TEXT, PATTERN), (other, PATTERN)])
+                self.assertEqual(self.live(), [TEXT])
+                self.seed(self.read("pitfalls.md").splitlines()[-1])  # the accepted line goes
+                self.assertEqual(self.live(), [])
+
     def test_a_merge_leaves_the_delivery_of_a_line_as_it_was(self) -> None:
         self.seed(self.active_line(guard=""))
         before = topicsio.general_block(self.cfg())
@@ -122,6 +138,30 @@ class CardRun(CardCase):
         self.merge(TEXT, error="no matches found", guard=PATTERN)
         (line,) = self.fields()
         self.assertEqual((line.error, line.guard), ("no matches found", PATTERN))
+
+
+class Gate(GuardCase):
+    """Arms and mutes hold items back, never a guard."""
+
+    def test_no_arm_and_no_mute_switches_a_guard_off(self) -> None:
+        self.pitfalls(pitfall())
+        activate(self.cfg())
+        with (
+            mock.patch("juno.adapters.itemgate.screen", return_value=[]) as screen,
+            mock.patch("juno.adapters.itemgate.off_arm", return_value="no-pitfalls"),
+        ):
+            self.assertIn(TEXT, self.denied())
+        screen.assert_not_called()
+
+    def test_the_reminder_after_the_last_denial_is_counted(self) -> None:
+        self.pitfalls(pitfall())
+        activate(self.cfg())
+        with mock.patch("juno.adapters.itemgate.note_shown") as told:
+            for n in range(guards.DENIALS):
+                self.assertTrue(self.denied(f"{WRONG} {n}"))
+            told.assert_not_called()
+            self.assertEqual(self.denied(f"{WRONG} last"), "")
+        self.assertIn(TEXT, told.call_args.args[2])
 
 
 class ByHand(WriteCase):
@@ -167,6 +207,22 @@ class ByHand(WriteCase):
         )
         self.assertEqual(code, 0, out)
         self.assertEqual(live(self.get("pitfalls.md"), self.cfg), [TEXT])
+        code, out = self.juno("forget", "pitfalls.md:1", "--was", TEXT[:20], "--evidence", said)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(live(self.get("pitfalls.md"), self.cfg), [])
+
+    def test_a_line_added_beside_one_said_to_be_different_stays_a_candidate(self) -> None:
+        said = "hello there, this is the first typed prompt"
+        self.put("pitfalls.md", pitfall() + "\n")
+        activate(self.cfg)
+        self.put(dupcand.ACK_FILE, dupcand.add_acks("", "pitfalls.md", [TEXT, LONGER], {}))
+        code, out = self.juno("pitfall", f"--guard={PATTERN}", "--evidence", said, LONGER)
+        self.assertEqual(code, 0, out)
+        rows = guards.rows(self.get("pitfalls.md"), guardio.load(self.cfg), "multi")
+        self.assertEqual(
+            [(r.text, r.status) for r in rows],
+            [(TEXT, guards.ACTIVE), (LONGER, guards.CANDIDATE)],
+        )
         code, out = self.juno("forget", "pitfalls.md:1", "--was", TEXT[:20], "--evidence", said)
         self.assertEqual(code, 0, out)
         self.assertEqual(live(self.get("pitfalls.md"), self.cfg), [])

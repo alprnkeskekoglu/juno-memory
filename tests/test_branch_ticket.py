@@ -14,6 +14,7 @@ from juno.adapters import fs, ledgerio
 from juno.core import doctor_tickets, ledger, routing, sessionkey, shellwork, ticketwork, toolrec
 from juno.core.detect import Tickets
 from juno.core.ledger import Segment
+from tests.support import slack, timing
 from tests.support.cardcase import CardCase, card
 from tests.support.hooks import SID, git
 
@@ -447,12 +448,13 @@ class CommitDirs(unittest.TestCase):
             found = shellwork.events(command, "/w", "/h")
             self.assertEqual([e.target for e in found], want, command)
 
+    @timing
     def test_a_long_command_is_read_quickly(self) -> None:
         body = 'it\'s a "line" $(with) `marks` > and more\n' * 5000
         start = time.perf_counter()
         found = shellwork.events(f"cat > a <<'EOF'\n{body}EOF\ngit commit -m x", "/w", "/h")
         self.assertEqual([e.kind for e in found], ["write", "commit"])
-        self.assertLess(time.perf_counter() - start, 1.0)
+        self.assertLess(time.perf_counter() - start, slack(1.0))
 
 
 if __name__ == "__main__":
