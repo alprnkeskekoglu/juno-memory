@@ -69,3 +69,14 @@ The twelve `tr-x` questions cannot be found by matching words. They need a Turki
 somewhere else, such as a glossary or fact keys in the second language, and neither is in `notes.json`.
 A search without them reaches at most 18 of 24 in each part except by luck. That is a limit of the
 method, not a fault of the set, so do not add Turkish words to the notes to close it.
+
+## Result of the holdout
+
+Run once on 2026-12-26, before (65acc7e) and after (273e3cc) the change, `[keys] weight` 0:
+
+| Preset | hit@1 | hit@5 | Controls passed |
+|---|---|---|---|
+| `tr`, `multi` | 17/24 to 18/24 | 19/24 to 19/24 | 0/8 to 4/8 |
+| `none` | 17/24 to 17/24 | 18/24 to 18/24 | 0/8 to 2/8 |
+
+The set is used up: a later change needs new questions for an independent number.
